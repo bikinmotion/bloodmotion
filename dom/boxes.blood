@@ -492,23 +492,23 @@ pub fn Layout.adopt(mut l: Layout, parent: u32, b: u32) {
 }
 
 /// Collapses white space, applies `text-transform`, shapes, and finds the break points of every inline context.
-pub fn Layout.prepare(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet) needs { std.sys.Fs, std.sys.Stdio } {
-    l.prepare_from(s, mut f, files, sheet, 0)
+pub fn Layout.prepare(mut l: Layout, s: Vec<Style>, mut f: Fonts, mut files: Files, sheet: Sheet) needs { std.sys.Fs, std.sys.Stdio } {
+    l.prepare_from(s, mut f, mut files, sheet, 0)
 }
-pub fn Layout.prepare_from(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet, from: u64) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Layout.prepare_from(mut l: Layout, s: Vec<Style>, mut f: Fonts, mut files: Files, sheet: Sheet, from: u64) needs { std.sys.Fs, std.sys.Stdio } {
     for b in from..l.boxes.len() {
         let x = l.boxes[b]
         if x.kind != .Block || (!x.inline_ctx) { continue }
         let st = s[x.style.to_u64()]
-        let list = f.pick(files, sheet, st.inh)
-        let dots = if st.ellipsis || st.clamp > 0 { f.shape(files, list, st.inh, "…") } else { NONE }
+        let list = f.pick(mut files, sheet, st.inh)
+        let dots = if st.ellipsis || st.clamp > 0 { f.shape(mut files, list, st.inh, "…") } else { NONE }
         l.boxes[b].list = list
         l.boxes[b].dots = dots
         let items: Vec<Item> = []
         l.flatten(s, b.to_u32(), mut items)
-        l.boxes[b].mixed = l.prepare_items(s, mut f, files, sheet, st.inh, st.plain_way, mut items)
+        l.boxes[b].mixed = l.prepare_items(s, mut f, mut files, sheet, st.inh, st.plain_way, mut items)
         l.boxes[b].hyphen = NONE
-        for it in items { if it.kind == 0 && l.boxes[it.box.to_u64()].text.contains(SOFT) { l.boxes[b].hyphen = f.shape(files, list, st.inh, if f.has_glyph(list, 0x2010) { "\u{2010}" } else { "-" }); break } }
+        for it in items { if it.kind == 0 && l.boxes[it.box.to_u64()].text.contains(SOFT) { l.boxes[b].hyphen = f.shape(mut files, list, st.inh, if f.has_glyph(list, 0x2010) { "\u{2010}" } else { "-" }); break } }
         l.boxes[b].items = items
     }
 }
@@ -576,7 +576,7 @@ priv fn Layout.word_before(l: Layout, b: u32) -> bool {
     false
 }
 
-pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet, up: Inh, plain: bool, mut items: Vec<Item>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, mut files: Files, sheet: Sheet, up: Inh, plain: bool, mut items: Vec<Item>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     let all: str = ""
     let starts: Vec<u64> = []
     let space = true
@@ -591,21 +591,21 @@ pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: F
                 let sq = s[l.boxes[q].style.to_u64()]
                 let gap = space
                 let text = change_case(collapse(l.boxes[b].text, sq.inh, mut gap), sq.inh.case)
-                let list = f.pick(files, sheet, sq.inh)
+                let list = f.pick(mut files, sheet, sq.inh)
                 l.boxes[q].list = list
                 l.boxes[q].text = text.clone()
                 l.boxes[q].breaks = break_points(text, Inh { word_break: sq.inh.word_break })
-                if text.len() > 0 { let sh = f.shape(files, list, sq.inh, text); l.boxes[q].shaped = sh }
+                if text.len() > 0 { let sh = f.shape(mut files, list, sq.inh, text); l.boxes[q].shaped = sh }
             }
-            let list = f.pick(files, sheet, st.inh)
+            let list = f.pick(mut files, sheet, st.inh)
             l.boxes[b].list = list
-            if st.inh.sign != "" { f.ready_sign(files, list, st.inh) }
+            if st.inh.sign != "" { f.ready_sign(mut files, list, st.inh) }
             if st.inh.word_break != 0 { word_break = st.inh.word_break }
             if it.kind == 0 {
                 let text = collapse(l.boxes[b].text, st.inh, mut space)
                 text = if st.inh.case == 3 && (if all.len() > 0 { ends_word(all) } else { l.word_before(it.box) }) { let open = goes_on(text); "${text[0..open]}${change_case(text[open..].clone(), 3)}" } else { change_case(text, st.inh.case) }
                 l.boxes[b].text = text.clone()
-                if text.len() > 0 { let sh = f.shape(files, list, st.inh, text); l.boxes[b].shaped = sh }
+                if text.len() > 0 { let sh = f.shape(mut files, list, st.inh, text); l.boxes[b].shaped = sh }
                 if st.bullet > 4 {
                     let one = f.shaped[l.boxes[b].shaped.to_u64()].list.clone()
                     for i in 0..one.len() { one[i].adv = if i == 0 { st.inh.size * 0.66 } else { 0.0 } }
@@ -636,7 +636,7 @@ pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: F
         }
     }
     let mixed = up.rtl || has_rtl(all) || (marked && has_rtl(spoken))
-    if !mixed { l.join_shapes(s, mut f, files, items, starts, all) } else {
+    if !mixed { l.join_shapes(s, mut f, mut files, items, starts, all) } else {
         let levels = bidi_levels(if marked { spoken } else { all }, up.rtl, plain)
         for i in 0..items.len() {
             let b = items[i].box.to_u64()
@@ -646,7 +646,7 @@ pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: F
             if items[i].kind != 0 || l.boxes[b].text.len() == 0 { continue }
             l.boxes[b].levels = levels.slice(starts[i], starts[i] + l.boxes[b].text.len())
             let st = s[l.boxes[b].style.to_u64()]
-            l.boxes[b].shaped = f.shape_levels(files, l.boxes[b].list, st.inh, l.boxes[b].text, l.boxes[b].levels)
+            l.boxes[b].shaped = f.shape_levels(mut files, l.boxes[b].list, st.inh, l.boxes[b].text, l.boxes[b].levels)
         }
     }
     for it in items { let b = it.box.to_u64(); if it.kind == 0 && l.boxes[b].text.contains("\t") { l.set_tabs(s, mut f, it.box) } }
@@ -666,7 +666,7 @@ pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: F
 }
 
 /// Letters kern and join across inline elements that keep the same font and have no edge between them.
-priv fn Layout.join_shapes(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, items: Vec<Item>, starts: Vec<u64>, all: str) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Layout.join_shapes(mut l: Layout, s: Vec<Style>, mut f: Fonts, mut files: Files, items: Vec<Item>, starts: Vec<u64>, all: str) needs { std.sys.Fs, std.sys.Stdio } {
     let i: u64 = 0
     while i < items.len() {
         if items[i].kind != 0 || l.boxes[items[i].box.to_u64()].text.len() == 0 { i += 1; continue }
@@ -691,7 +691,7 @@ priv fn Layout.join_shapes(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Fi
         if parts.len() > 1 {
             let last = parts[parts.len() - 1]
             let (from, to) = (starts[i], starts[last] + l.boxes[items[last].box.to_u64()].text.len())
-            let whole = f.shape(files, l.boxes[first].list, st.inh, all[from..to].clone())
+            let whole = f.shape(mut files, l.boxes[first].list, st.inh, all[from..to].clone())
             for q in parts {
                 let b = items[q].box.to_u64()
                 l.boxes[b].shaped = f.slice(whole, starts[q] - from, starts[q] - from + l.boxes[b].text.len())

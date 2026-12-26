@@ -45,7 +45,7 @@ fn Stage.split(mut s: Stage, n: u64) -> Option<Crew> needs { std.sys.Fs, std.sys
         seat = w.split()
     }
     c.seat = seat.to_u64()
-    if seat > 0 { s.watch = Watch { at: 0, spent: [0; 9] }; c.rota.know.place = place_of(c.seat - 1, size, n) } else { c.size = w.made }
+    if seat > 0 { s.watch = Watch { at: 0, spent: [0; 9], on: false, cur: [0; 9] }; c.rota.know.place = place_of(c.seat - 1, size, n) } else { c.size = w.made }
     .Some(c)
 }
 /// The next unit for this copy, with how it got there and when it began.
@@ -92,7 +92,7 @@ fn Wake.next(mut w: Wake) -> i32 needs { std.sys.Clock, kilat.js.Vm } {
     code
 }
 /// Whether a new copy should begin. A film also takes one where a copy ended because it could not help any more: only a new one can begin further back.
-fn Wake.wants(mut w: Wake, mut r: Rota, film: bool) -> bool needs { kilat.js.Vm } {
+fn Wake.wants(mut w: Wake, mut r: Rota, film: bool) -> bool needs { kilat.js.Vm, std.sys.Env } {
     w.must = false
     if !w.short && (!film || w.last == GONE) { return false }
     r.look()
@@ -102,7 +102,7 @@ fn Wake.wants(mut w: Wake, mut r: Rota, film: bool) -> bool needs { kilat.js.Vm 
     let now = w.made - w.ended
     if now >= w.most || w.made >= 4 * w.most || (w.short && w.rest > 0) { return false }
     let left = kilat.js.Vm.spare()
-    (left < 0 || left > TO_BEGIN + TO_GO_ON * now.to_i64()) && r.help() is .Some(_)
+    (left < 0 || left > TO_BEGIN + TO_GO_ON * now.to_i64()) && r.help_min(if film { (std.num.parse_f64(std.sys.Env.var("BM_RESPAWN_MIN_GAIN_MS") ?? "200") ?? 200.0) * 1000.0 } else { TRIFLE }) is .Some(_)
 }
 /// Begins one more copy. Gives its number there, and 0 here.
 fn Wake.split(mut w: Wake) -> i32 needs { std.sys.Clock, kilat.js.Vm } {

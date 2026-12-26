@@ -16,18 +16,26 @@ pub struct Stage {
     found: Vec<str> = []
     /// How many microseconds decoders may need before each frame of the film can be drawn.
     early: Vec<f64> = []
-    /// This copy does what nobody else would. It stopped before all was done, because memory ran short.
     alone: bool = false, stopped: bool = false
-    watch: Watch = Watch { at: 0, spent: [0; 9] }
+    watch: Watch = Watch { at: 0, spent: [0; 9], on: false, cur: [0; 9] }
+    /// Per-frame duty rows (microseconds) when BM_TRACE is set, with the frame each row is for.
+    trace_rows: Vec<[i64; 9]> = []
+    trace_at: Vec<u64> = []
 }
 
 /// The processor time of a process, by what it was used for. `BM_TIME=1` makes every drawing process tell it.
+/// `BM_TRACE=1` also keeps one row per drawn frame: the same duties for that frame alone, in microseconds.
 @derive(Copy)
-struct Watch { at: i64, spent: [i64; 9] }
+struct Watch { at: i64, spent: [i64; 9], on: bool, cur: [i64; 9] }
 priv const DUTIES: [str; 9] = ["open", "look", "script", "key", "ready", "draw", "planes", "hand", "code"]
 /// Books what was used since the last call.
-fn Watch.lap(mut w: Watch, k: u64) needs { kilat.media.Pipe } { let now = kilat.media.spent(); w.spent[k] += now - w.at; w.at = now }
+fn Watch.lap(mut w: Watch, k: u64) needs { kilat.media.Pipe } { let now = kilat.media.spent(); w.spent[k] += now - w.at; if w.on { w.cur[k] += now - w.at }; w.at = now }
 fn Watch.tell(w: Watch) -> str { let v: str = "spent"; for i in 0..9u64 { v.push(" ${DUTIES[i]} ${w.spent[i] / 1000}") }; v }
+/// Starts the row of the next frame. What was booked before it (opening, looking, taking frames
+/// from others) stays in the totals only, so rows of a film with several processes do not add up to them.
+fn Watch.begin(mut w: Watch) { w.cur = [0; 9] }
+/// One trace row: frame, its time in milliseconds, then each duty in microseconds.
+fn Stage.trace_line(s: Stage, i: u64, row: [i64; 9]) -> str { let v: str = "trace frame $i t_ms ${(s.time(s.from + i) * 1000.0).to_i64()}"; for k in 0..9u64 { v.push(" ${DUTIES[k]} ${row[k]}") }; v }
 
 /// Where the font pack is: named by KILAT_FONTS, or next to the program, or one folder up as in a checkout.
 fn font_pack() -> str needs { std.sys.Fs, std.sys.Env, kilat.js.Vm } {
@@ -44,6 +52,7 @@ fn open_page(file: str, prelude: str, full: bool, before: str, scale: f64, clear
     let p = read_page(file)?
     p.prelude = prelude.clone()
     p.full = full
+    if (std.sys.Env.var("BM_PRELOAD_FOLDER") ?? "") != "" { p.paint.images.preload_folder(mut p.files) }
     start_page(mut p, before, scale, clear)
     p
 }
@@ -73,7 +82,7 @@ fn start_page(mut p: kilat.dom.Page, before: str, scale: f64, clear: bool) needs
 pub fn Stage.open(o: Order) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
     let p = read_page(o.file)?
     p.crowded = o.kind == "piece" && o.jobs != 1
-    if o.work != "" { p.lore = (o.lore(), "${o.work}/asked") }
+    if o.work != "" { p.lore = (o.lore(), "${o.work}/asked"); p.files.log = "${o.work}/inputs" }
     let roots = p.doc.select(0, kilat.dom.parse_selectors("[data-composition-id]"), false)
     let root = if roots.len() > 0 { roots[0] } else { p.doc.html }
     for r in roots { if p.doc.attr(r, "data-root") == "true" { root = r; break } }
@@ -94,6 +103,7 @@ pub fn Stage.open(o: Order) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.St
         let look = if mine == "" { LOOK.clone() } else { std.text.from_utf8(std.sys.Fs.read(mine)?) ?? "" }
         p.audit.push("\n;($look)(globalThis,${if o.kind == "check" { AUDITS } else { "null" }});")
     }
+    if (std.sys.Env.var("BM_PRELOAD_FOLDER") ?? "") != "" { p.paint.images.preload_folder(mut p.files) }
     start_page(mut p, before, scale, clear)
     let s = Stage { page: p, num, den, scale, w: w.to_u32(), h: h.to_u32(), all: 0, from: 0, to: 0, clear }
     s.all = frames_of(s.page.info[2], s.rate())
@@ -116,6 +126,11 @@ pub fn Stage.draw(mut s: Stage, t: f64, mut px: Vec<u8>) needs { std.sys.Fs, std
 fn Stage.shoot(mut s: Stage, mut px: Vec<u8>) needs { std.tasks.Tasks } {
     let scene = kilat.gfx.Scene { ops: std.mem.replace(mut s.page.paint.ops, []) }
     s.page.paint.raster.render(scene, s.w, s.h, s.ground(), mut px)
+}
+/// Draws what was recorded last, straight to I420 planes.
+fn Stage.shoot_i420(mut s: Stage, mut out: Vec<u8>) needs { std.tasks.Tasks } {
+    let scene = kilat.gfx.Scene { ops: std.mem.replace(mut s.page.paint.ops, []) }
+    s.page.paint.raster.render_i420(scene, s.w, s.h, s.ground(), mut out)
 }
 /// What lies under the page.
 fn Stage.ground(s: Stage) -> kilat.gfx.Color { let c: f32 = if s.clear { 0.0 } else { 1.0 }; kilat.gfx.Color { r: c, g: c, b: c, a: c } }

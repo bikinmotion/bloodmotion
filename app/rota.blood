@@ -112,9 +112,11 @@ fn Rota.near(r: Rota) -> Option<(u64, f64)> {
 priv fn Rota.tail(r: Rota, k: u64) -> u64 { let i = k; while i < r.know.start.len() && !r.know.start[i] { i += 1 }; i - k }
 /// Which unit ahead to go on with, out of a stretch that nobody has begun, and how long that one may last. Whoever comes from before it does the first part, this copy
 /// the rest, and it is best when both are done at the same time. Nothing when it takes longer to get there than the other one needs for everything.
-fn Rota.help(r: Rota) -> Option<(u64, f64)> {
+fn Rota.help(r: Rota) -> Option<(u64, f64)> { r.help_min(TRIFLE) }
+/// Like help, but a new process must promise at least `min_gain` microseconds (Dots seq 556).
+fn Rota.help_min(r: Rota, min_gain: f64) -> Option<(u64, f64)> {
     let (now, leaps, i) = (now_us().to_f64(), r.leaps(), r.at)
-    let (best, most): (Option<(u64, f64)>, f64) = (.None, TRIFLE)
+    let (best, most): (Option<(u64, f64)>, f64) = (.None, min_gain)
     while i < r.state.len() {
         let a = i
         while i < r.state.len() && r.state[i] == FREE { i += 1 }

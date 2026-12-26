@@ -2,7 +2,7 @@ namespace kilat.dom
 
 /// Where a page's files come from. Long `data:` addresses are taken out of the text when it is read and kept here.
 /// `made` holds what scripts put behind a `blob:` address. `pack` is the folder of the font pack; a page reaches it as `kilat-fonts:`.
-pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>> }
+pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>>, pub log: str = "", pub seen: Vec<str> = [] }
 
 pub const PACK: str = "kilat-fonts:"
 
@@ -67,23 +67,41 @@ pub fn unescape_url(s: str) -> str {
     std.text.from_utf8(out) ?? s.clone()
 }
 
+
+/// Records a resolved input path for the film manifest, once per process. The log is append-only; the parent dedupes.
+pub fn Files.note(mut f: Files, path: str) needs { std.sys.Fs } {
+    if f.log == "" || path == "" || f.seen.contains(path) { return }
+    f.seen.push(path.clone())
+    let b: Vec<u8> = []
+    for i in 0..path.len() { b.push(path.byte(i)) }
+    b.push(10u8)
+    add_line(f.log, b)
+}
+fn add_line(path: str, b: Vec<u8>) needs { std.sys.Fs } {
+    let .Some(h) = (try std.sys.Fs.open(path, .Append)).ok() else { return }
+    let _ = (try std.sys.Fs.write_all(h, b)).ok()
+    let _ = (try std.sys.Fs.close(move h)).ok()
+}
+
 /// The path of an address on disk.
-pub fn Files.path(f: Files, url: str) -> str needs { std.sys.Fs } {
-    if url.starts_with(PACK) { return "${f.pack}/${url[PACK.len()..]}" }
+pub fn Files.path(mut f: Files, url: str) -> str needs { std.sys.Fs } {
+    if url.starts_with(PACK) { let p = "${f.pack}/${url[PACK.len()..]}"; f.note(p); return p }
     let u = url.clone()
     if u.starts_with("file://") { u = u[7..].clone() }
     let cut = std.text.find(u, "?") ?? u.len()
     let hash = std.text.find(u, "#") ?? u.len()
     let name = unescape_url(u[0..std.num.min(cut, hash)].clone())
     // Scripts see the page in a folder of its own, so addresses they build lead back here.
-    if name.starts_with("/@page/") { return "${f.base}/${name[7..]}" }
+    if name.starts_with("/@page/") { let p = "${f.base}/${name[7..]}"; f.note(p); return p }
     // The page is the top of its site: `../` cannot lead out of it, as on a server.
     while name.starts_with("../") && !((try std.sys.Fs.exists("${f.base}/$name")).ok() ?? false) { name = name[3..].clone() }
-    if name.starts_with("/") { name } else { "${f.base}/$name" }
+    let p = if name.starts_with("/") { name } else { "${f.base}/$name" }
+    f.note(p)
+    p
 }
 
 /// The project's own copy of a script from a CDN: `assets/<name>` next to the page or in a folder above it, for a composition opened on its own.
-pub fn Files.nearby(f: Files, url: str) -> str needs { std.sys.Fs } {
+pub fn Files.nearby(mut f: Files, url: str) -> str needs { std.sys.Fs } {
     let from: u64 = 0
     let to = std.text.find(url, "?") ?? url.len()
     for i in 0..to { if url.byte(i) == '/' { from = i + 1 } }
@@ -91,13 +109,14 @@ pub fn Files.nearby(f: Files, url: str) -> str needs { std.sys.Fs } {
     if name == "" || name == "gsap" || name == "gsap.js" || name.starts_with("gsap@") { name = "gsap.min.js" }
     let up: str = "assets/$name"
     for _ in 0..6 {
+        f.note("${f.base}/$up")
         if (try std.sys.Fs.exists("${f.base}/$up")).ok() ?? false { return "${f.base}/$up" }
         up = "../$up"
     }
     "assets/$name"
 }
 
-pub fn Files.read(f: Files, url: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+pub fn Files.read(mut f: Files, url: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     if url.starts_with(BLOB) {
         let n = std.text.parse_u64(url[BLOB.len()..]) ?? 0
         return if n < f.blobs.len() { .Some(from_base64(f.blobs[n])) } else { .None }

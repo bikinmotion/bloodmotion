@@ -96,7 +96,7 @@ pub fn Cascade.raw(mut c: Cascade, d: Doc, n: u32, which: u8, prop: str, inherit
 }
 
 /// `getComputedStyle(node)[prop]`.
-pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     p.style()
     let at = n.to_u64()
     let sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }
