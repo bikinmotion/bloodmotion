@@ -13,6 +13,10 @@
 
 <a href="https://bikinmotion.id/motion-engine"><img src="examples/launch-film.webp" width="100%" alt="Seven seconds of the bloodmotion launch film: particles, WebGL glass and a GSAP timeline, all rendered from an HTML page to video without a browser"></a>
 
+Sponsored by
+
+<a href="https://kenari.id"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/sponsors/kenari-on-canvas.svg"><img src="docs/sponsors/kenari.svg" height="48" alt="kenari"></picture></a>
+
 </div>
 
 bloodmotion is an open source HTML to video renderer. You write a web page the [HyperFrames](https://github.com/heygen-com/hyperframes) way, and the program draws every frame itself and writes the film with its sound. It has its own HTML and CSS engine, so there is no browser to install or start.
@@ -190,6 +194,10 @@ Everything is written in [Blood](https://github.com/anomalyco/blood): the HTML a
 </details>
 
 Found a hole? Report it privately, as [SECURITY.md](.github/SECURITY.md) says. A page can run scripts and read your files, so only render pages you trust.
+
+## Sponsors
+
+[kenari](https://kenari.id) is an LLM gateway: one endpoint for the OpenAI and the Anthropic API, many model providers behind it, billed in Indonesian rupiah.
 
 ## Licence
 
