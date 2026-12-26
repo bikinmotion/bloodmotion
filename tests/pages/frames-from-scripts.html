@@ -6,14 +6,15 @@
 <script>
 const root = document.getElementById('root'), $ = id => document.getElementById(id);
 const make = (x, y) => { const f = document.createElement('iframe'); f.style.left = x + 'px'; f.style.top = y + 'px'; return f; };
-const text = (color, word) => `<style>*{text-rendering:geometricPrecision}</style><body style="margin:0;background:${color};font:20px sans-serif">${word}</body>`;
+// no letters: a frame takes them from the fonts of the system
+const text = (color, wide) => `<body style="margin:0;background:${color}"><p style="margin:0;width:${wide}px;height:20px;background:#024"></p></body>`;
 // the address after the frame is on the page, before it, as an attribute, and a text
 let f = make(5, 5); root.appendChild(f); f.src = './lib/framed.html';
 f = make(165, 5); f.src = 'lib/framed.html'; root.appendChild(f);
 f = make(5, 115); root.appendChild(f); f.setAttribute('src', 'lib/framed.html');
-f = make(165, 115); root.appendChild(f); f.srcdoc = text('#7bd', 'a text');
+f = make(165, 115); root.appendChild(f); f.srcdoc = text('#7bd', 50);
 // frames that already show something
-$('changed').srcdoc = text('#8c6', 'another');
+$('changed').srcdoc = text('#8c6', 80);
 $('stripped').removeAttribute('srcdoc');
 $('emptied').srcdoc = ''; $('emptied').removeAttribute('srcdoc');
 // a size that comes after the address
@@ -23,5 +24,5 @@ let d = document.createElement('div'); d.appendChild(make(5, 225)).src = 'lib/fr
 d = document.createElement('div'); root.appendChild(d); d.innerHTML = '<iframe src="lib/framed.html" style="left:165px;top:225px"></iframe>';
 d.insertAdjacentHTML('beforeend', '<iframe src="lib/framed.html" style="left:325px;top:225px"></iframe>');
 // a script that looks into the frame when it has been loaded
-f = make(485, 225); f.onload = () => { f.contentDocument.querySelector('p').textContent = 'loaded'; }; f.src = 'lib/framed.html'; root.appendChild(f);
+f = make(485, 225); f.onload = () => { f.contentDocument.querySelector('p').style.background = '#08c'; }; f.src = 'lib/framed.html'; root.appendChild(f);
 </script></body></html>

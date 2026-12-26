@@ -80,7 +80,7 @@ foreign-percent 0.999998
 form-controls 0.992958
 form-controls-dressed 0.997633
 frames 0.995127
-frames-from-scripts 0.999982
+frames-from-scripts 1.000000
 gap-animated-box-fractions 0.999937
 gap-animated-path 1.000000
 gap-animation-lists 1.000000
