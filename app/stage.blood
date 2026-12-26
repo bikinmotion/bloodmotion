@@ -16,6 +16,7 @@ pub struct Stage {
     found: Vec<str> = []
     /// How many microseconds decoders may need before each frame of the film can be drawn.
     early: Vec<f64> = []
+    /// This copy does what nobody else would. It stopped before all was done, because memory ran short.
     alone: bool = false, stopped: bool = false
     watch: Watch = Watch { at: 0, spent: [0; 9], on: false, cur: [0; 9] }
     /// Per-frame duty rows (microseconds) when BM_TRACE is set, with the frame each row is for.

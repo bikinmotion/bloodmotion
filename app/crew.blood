@@ -102,7 +102,8 @@ fn Wake.wants(mut w: Wake, mut r: Rota, film: bool) -> bool needs { kilat.js.Vm,
     let now = w.made - w.ended
     if now >= w.most || w.made >= 4 * w.most || (w.short && w.rest > 0) { return false }
     let left = kilat.js.Vm.spare()
-    (left < 0 || left > TO_BEGIN + TO_GO_ON * now.to_i64()) && r.help_min(if film { (std.num.parse_f64(std.sys.Env.var("BM_RESPAWN_MIN_GAIN_MS") ?? "200") ?? 200.0) * 1000.0 } else { TRIFLE }) is .Some(_)
+    let gate = std.sys.Env.var("BM_RESPAWN_MIN_GAIN_MS") ?? ""
+    (left < 0 || left > TO_BEGIN + TO_GO_ON * now.to_i64()) && r.help_min(if film && gate != "" { (std.num.parse_f64(gate) ?? 0.005) * 1000.0 } else { TRIFLE }) is .Some(_)
 }
 /// Begins one more copy. Gives its number there, and 0 here.
 fn Wake.split(mut w: Wake) -> i32 needs { std.sys.Clock, kilat.js.Vm } {

@@ -91,5 +91,5 @@ test "a word nobody knows changes nothing" {
     assert rules_in("a{color:red}") == 1
 }
 test "a tiny page answers" {
-    provide { std.sys.Host } { assert probe("<style>p{z-index:7}</style><p></p>", "z-index") == 7.0 }
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert probe("<style>p{z-index:7}</style><p></p>", "z-index") == 7.0 }
 }

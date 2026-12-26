@@ -2,7 +2,7 @@ namespace kilat.dom
 
 /// Where a page's files come from. Long `data:` addresses are taken out of the text when it is read and kept here.
 /// `made` holds what scripts put behind a `blob:` address. `pack` is the folder of the font pack; a page reaches it as `kilat-fonts:`.
-pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>>, pub log: str = "", pub seen: Vec<str> = [] }
+pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>>, pub log: str = "", pub seen: Vec<str> = [], pub seen_read: Vec<str> = [] }
 
 pub const PACK: str = "kilat-fonts:"
 
@@ -68,14 +68,39 @@ pub fn unescape_url(s: str) -> str {
 }
 
 
-/// Records a resolved input path for the film manifest, once per process. The log is append-only; the parent dedupes.
+/// Records a resolved input for the film manifest, once per process: its size and time as resolved,
+/// or that it was not there. The log is append-only; the parent checks every record against the file
+/// as it stands after the render, and remembers nothing if any of them moved.
 pub fn Files.note(mut f: Files, path: str) needs { std.sys.Fs } {
     if f.log == "" || path == "" || f.seen.contains(path) { return }
     f.seen.push(path.clone())
+    if (try std.sys.Fs.stat(path)).ok() is .Some(s) { f.log_line("stat\t${s.len} ${s.modified.ns}\t$path") } else { f.log_line("missing\t$path") }
+}
+/// Records the hash of the bytes actually read, so a file saved during the render (even with its
+/// time set back) cannot be remembered as the content the pieces were drawn from. The key is the
+/// one the manifest stores: hex of the same hash `content_key` in app/shelf.blood makes, and the length.
+pub fn Files.note_read(mut f: Files, path: str, bytes: [u8]) needs { std.sys.Fs } {
+    if f.log == "" || path == "" { return }
+    let line = "read\t${input_key(bytes)}\t$path"
+    if f.seen_read.contains(line) { return }
+    f.seen_read.push(line.clone())
+    f.log_line(line)
+}
+fn Files.log_line(f: Files, line: str) needs { std.sys.Fs } {
     let b: Vec<u8> = []
-    for i in 0..path.len() { b.push(path.byte(i)) }
+    for i in 0..line.len() { b.push(line.byte(i)) }
     b.push(10u8)
     add_line(f.log, b)
+}
+@overflow(wrap) fn input_key(b: [u8]) -> str {
+    let h: u64 = 0xcbf29ce484222325
+    let i: u64 = 0
+    while i + 8 <= b.len() { h = ((h ^ std.bytes.load_u64_le(b, i)) * 1099511628211).rotate_left(13); i += 8 }
+    while i < b.len() { h = (h ^ b[i].to_u64()) * 1099511628211; i += 1 }
+    h = h ^ b.len()
+    let v: Vec<u8> = []
+    for k in 0..16u64 { let d = ((h >> ((15 - k) * 4).to_u32()) & 15).to_u8(); v.push(if d < 10 { 48 + d } else { 87 + d }) }
+    "${std.text.from_utf8(v) ?? ""}:${b.len()}"
 }
 fn add_line(path: str, b: Vec<u8>) needs { std.sys.Fs } {
     let .Some(h) = (try std.sys.Fs.open(path, .Append)).ok() else { return }
@@ -133,5 +158,8 @@ pub fn Files.read(mut f: Files, url: str) -> Option<Vec<u8>> needs { std.sys.Fs 
         return .Some(bytes)
     }
     if url.starts_with("http:") || url.starts_with("https:") { return .None }
-    (try std.sys.Fs.read(f.path(url))).ok()
+    let path = f.path(url)
+    let got = (try std.sys.Fs.read(path)).ok()
+    if got is .Some(bytes) { f.note_read(path, bytes) }
+    got
 }
