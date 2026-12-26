@@ -56,6 +56,8 @@ priv fn scan_dir(dir: str, depth: u64, mut faces: Vec<Face>) needs { std.sys.Fs 
 }
 priv fn is_font_name(name: str) -> bool {
     let low = std.text.lower(name)
+    // A font of macOS that says it has every character, and draws a box for each.
+    if low.starts_with("lastresort") { return false }
     low.ends_with(".ttf") || low.ends_with(".otf") || low.ends_with(".ttc")
 }
 
@@ -94,6 +96,8 @@ priv fn scan_face(fd: std.os.Fd, path: str, index: u32, rows: [u8]) -> Option<Fa
         t.set(tag_name(be32(rows, row)), Span { at: be32(rows, row + 8), len: be32(rows, row + 12) })
     }
     if !t.cmap.has() || !t.name.has() || !t.os2.has() { return .None }
+    // Apple's emoji. Nothing here reads that kind, and the file alone is 190 MB. The font pack has others.
+    if t.sbix.has() && !t.cbdt.has() { return .None }
     let os2 = read_part(fd, t.os2)?
     let names = read_part(fd, t.name)?
     let families: Vec<str> = []
@@ -193,12 +197,12 @@ priv fn fc_weight(css: u32) -> i32 {
     215
 }
 
-/// What fontconfig makes of a name here, best first.
+/// What fontconfig makes of a name here, best first. The last ones of the generic families are those of macOS.
 priv const ALIASES: [(str, str); 11] = [
-    ("serif", "dejavu serif|liberation serif")
-    ("sans-serif", "dejavu sans|liberation sans")
-    ("monospace", "dejavu sans mono|liberation mono")
-    ("system-ui", "dejavu sans|liberation sans")
+    ("serif", "dejavu serif|liberation serif|times new roman")
+    ("sans-serif", "dejavu sans|liberation sans|arial")
+    ("monospace", "dejavu sans mono|liberation mono|menlo")
+    ("system-ui", "dejavu sans|liberation sans|helvetica neue|arial")
     ("cursive", "z003")
     ("fantasy", "dejavu sans")
     ("arial", "liberation sans|nimbus sans")
@@ -213,8 +217,8 @@ priv const ALIASES: [(str, str); 11] = [
 priv const CSS_ALIASES: [(str, str); 10] = [
     ("serif", "times new roman|liberation serif|nimbus roman")
     ("sans-serif", "arial|liberation sans|nimbus sans")
-    ("monospace", "liberation mono|dejavu sans mono")
-    ("system-ui", "dejavu sans|liberation sans")
+    ("monospace", "liberation mono|dejavu sans mono|menlo")
+    ("system-ui", "dejavu sans|liberation sans|helvetica neue|arial")
     ("arial", "liberation sans|nimbus sans")
     ("helvetica", "liberation sans|nimbus sans")
     ("courier new", "liberation mono|nimbus mono ps")

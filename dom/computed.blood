@@ -213,7 +213,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "animation-name" => if st.anims.names.len() == 0 { "none" } else { listed(st.anims.names) }
         "animation-duration" => seconds_text(st.anims.spans)
         "animation-delay" => seconds_text(st.anims.waits)
-        "animation-iteration-count" => { let v: Vec<str> = []; for x in st.anims.counts { v.push(if x > 1e6 { "infinite" } else { tidy(x) }) }; if v.len() == 0 { "1" } else { listed(v) } }
+        "animation-iteration-count" => { let v: Vec<str> = []; for x in st.anims.counts { v.push(if x > 1e6 { "infinite" } else { tidy(x.to_f32()) }) }; if v.len() == 0 { "1" } else { listed(v) } }
         "animation-timing-function" => if st.anims.eases.len() == 0 { "ease" } else { listed(st.anims.eases) }
         "animation-direction" => { let v: Vec<str> = []; for x in st.anims.ways { v.push(match x { 1 => "reverse", 2 => "alternate", 3 => "alternate-reverse", _ => "normal" }) }; if v.len() == 0 { "normal" } else { listed(v) } }
         "animation-fill-mode" => { let v: Vec<str> = []; for x in st.anims.fills { v.push(match x { 1 => "forwards", 2 => "backwards", 3 => "both", _ => "none" }) }; if v.len() == 0 { "none" } else { listed(v) } }
@@ -339,7 +339,7 @@ priv fn repeat_text(r: (u8, u8)) -> str {
     if r.0 == r.1 { repeat_word(r.0) } else if r.0 == 0 && r.1 == 1 { "repeat-x" } else if r.0 == 1 && r.1 == 0 { "repeat-y" } else { "${repeat_word(r.0)} ${repeat_word(r.1)}" }
 }
 priv fn listed(v: Vec<str>) -> str { let o: str = ""; for x in v { if o != "" { o.push(", ") }; o.push(x) }; o }
-priv fn seconds_text(v: Vec<f32>) -> str { let o: str = ""; for x in v { if o != "" { o.push(", ") }; o.push("${tidy(x)}s") }; if o == "" { "0s" } else { o } }
+priv fn seconds_text(v: Vec<f64>) -> str { let o: str = ""; for x in v { if o != "" { o.push(", ") }; o.push("${tidy(x.to_f32())}s") }; if o == "" { "0s" } else { o } }
 /// One axis of `overflow`: `visible` turns into `auto` beside an axis that scrolls or hides.
 priv fn overflow_text(mut p: Page, n: u32, which: u8, st: Style, across: bool) -> str {
     let (mine, other) = if across { (st.clip_x, st.clip_y) } else { (st.clip_y, st.clip_x) }

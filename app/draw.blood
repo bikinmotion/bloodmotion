@@ -17,7 +17,7 @@ priv const GLANCE: u64 = 15
 
 /// Draws until nothing is left. The first process tells the parent about the page. With a crew, this one only opens the page and then splits,
 /// so that opening is done once, and all copies share what it left in memory.
-pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
     let o = asked.clone()
     let got: Result<Stage, str> = open_or_say(o)
     let s = match move got {
@@ -38,7 +38,8 @@ pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
         s.early = s.decoding(shape)
         s.page.hush()
         let whole = kilat.gl.splits()
-        let (seat, crew) = (kilat.js.Vm.split(o.crew.to_i32(), if whole { 0 } else { 1 }), o.crew.to_i32())
+        let w = Wake.of(o.crew, o.most)
+        let seat = kilat.js.Vm.split(o.crew.to_i32(), if whole { 0 } else { 1 })
         if seat == 0 {
             if !whole { for l in s.page.log { std.sys.Stdio.eprintln("page: $l") } }
             if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln(s.watch.tell()) }
@@ -47,13 +48,12 @@ pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
         // have a lot behind it, a new copy is better than one less.
         let bad = false
         while seat == 0 {
-            let code = kilat.js.Vm.gather()
-            if code < 0 { if bad { let _ = std.sys.Fs.read("${o.work}/nothing")? }; return }
+            let code = w.next()
             if code > 0 { bad = true; std.sys.Fs.write_atomic("${o.work}/broken", [])? }
-            if bad || !whole || crew >= 4 * o.crew.to_i32() || !s.wanted(o, shape)? { continue }
-            seat = std.num.max(0, kilat.js.Vm.split(1, 0))
-            crew += 1
-            if seat > 0 { seat = crew }
+            if code == GONE && bad { let _ = std.sys.Fs.read("${o.work}/nothing")? }
+            if bad || !whole || !s.wants(o, shape, mut w)? { if code == GONE { return }; continue }
+            s.alone = w.must
+            seat = w.split()
         }
         if seat > 0 { o.seat = (seat - 1).to_u64(); o.first = seat == 1; s.watch = Watch { at: 0, spent: [0; 9] } }
     }
@@ -65,6 +65,7 @@ pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
     s.found.push(found_in(mut s.page))
     std.sys.Fs.write_atomic("${o.work}/found.${o.seat}", bytes_of(std.text.join(s.found, "\n")))?
     if o.first { for l in s.page.log { std.sys.Stdio.eprintln("page: $l") } }
+    if s.stopped { std.sys.Process.exit(EARLY.to_u8()) }
 }
 fn open_or_say(o: Order) -> Result<Stage, str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     let s = Stage.open(o) catch { Wrong { title, hint } => { return .Err("$title\n$hint") }, _ => { return .Err("The page did not open\n${o.file} cannot be read.") } }
@@ -168,11 +169,11 @@ fn Stage.sharing(s: Stage, o: Order, f: Shape, shots: [Shot]) -> Rota needs { st
     Rota.new("${o.work}/shots", know)?
 }
 /// Whether a new copy would be of use.
-fn Stage.wanted(mut s: Stage, o: Order, f: Shape) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+fn Stage.wants(mut s: Stage, o: Order, f: Shape, mut w: Wake) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+    if !w.short && (w.last == GONE || w.made >= 4 * w.most) { return false }
     let plan = s.plan(o, f)?
     let r = s.sharing(o, f, shots_in(plan.parts))?
-    r.look()
-    r.help() is .Some(_)
+    w.wants(mut r, true)
 }
 
 /// Draws and encodes the pieces that are not from the shelf. A process goes on from frame to frame as long as nobody else has the next one.
@@ -208,7 +209,17 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
             if own[i].next < own[i].end { i += 1 } else if (try own.remove(i)).ok() is .Some(q) { q.finish(o)?; if (try q.coder.pop()).ok() is .Some(c) { spare.push(move c) } }
         }
         s.watch.lap(7)
-        let got: Option<(u64, u8)> = if idle % 4 == 0 { rota.next() } else { .None }
+        let got: Option<(u64, u8)> = .None
+        if idle % 4 == 0 {
+            // With little memory left this copy only ends what it began.
+            if o.crew > 1 && !s.alone {
+                let short = tight(o.seat + 1, o.most)
+                if short && !s.stopped { s.page.paint.raster.slim() }
+                s.stopped = short
+            }
+            if s.stopped { for q in own { if got is .None { got = rota.within(q.next, q.end) } } } else { got = rota.next() }
+            if got is .None && s.alone { got = rota.within(0, shots.len()) }
+        }
         let .Some(u) = got else {
             if own.len() == 0 { break }
             idle += 1
@@ -282,7 +293,7 @@ fn Stage.again(mut s: Stage, o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.
     let found = s.found.clone()
     found.push(found_in(mut s.page))
     let log = s.page.log.clone()
-    let (vain, watch, early) = (s.vain, s.watch, s.early.clone())
+    let (vain, watch, early, alone, stopped) = (s.vain, s.watch, s.early.clone(), s.alone, s.stopped)
     s.page.leave()
     let got: Result<Stage, str> = open_or_say(o)
     if got is .Err(e) { std.sys.Stdio.eprintln(e); let _ = std.sys.Fs.read("${o.work}/nothing")? }
@@ -293,6 +304,8 @@ fn Stage.again(mut s: Stage, o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.
     s.vain = vain
     s.watch = watch
     s.early = early
+    s.alone = alone
+    s.stopped = stopped
 }
 /// Leaves a frame for the process that encodes its piece. A full disk is a matter of waiting: that process removes what it has read.
 fn hand_over(path: str, head: [u8], rest: [u8]) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {

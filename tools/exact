@@ -10,7 +10,7 @@ one() { local n=$1 s=$2 q=$3; shift 3; local d=$T/$n-$s-$q; mkdir -p "$d"
   ffmpeg -v error -nostdin -i "$d/o.264" -f rawvideo -y "$d/dec" 2> "$d/err"; local two=
   if cmp -s "$d/own" "$d/dec" && [ ! -s "$d/err" ]; then
     [ -z "$SECOND" ] || { "$SECOND" "$d/o.264" "$d/dec" > /dev/null 2> "$d/err"; cmp -s "$d/own" "$d/dec" && two=", twice" || two=", but the second decoder differs: $(head -c 80 "$d/err")"; }
-    echo "ok   $n $s $q: $(stat -c %s "$d/o.264") bytes$two"
+    echo "ok   $n $s $q: $(($(wc -c < "$d/o.264"))) bytes$two"
   else echo "BAD  $n $s $q: $(cmp "$d/own" "$d/dec" 2>&1 | head -1) $(head -c 200 "$d/err")"; fi; rm -rf "$d"; }
 export -f one
 { for q in 28 12 45; do

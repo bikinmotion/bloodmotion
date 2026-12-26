@@ -8,5 +8,5 @@ to=${1:-out/bloodmotion}; log=$(mktemp); s=$(date +%s)
 slot build 2 nice -n 5 timeout 1500 blood build kilat.app.main -o "$to.new" --opt "${OPT:-3}" --symbols > "$log" 2>&1; r=$?
 grep -E '^\[|error|warning|^ok' "$log" | sort -u | cut -c1-400 | head -40; [ $r = 0 ] || tail -3 "$log" | cut -c1-300
 # Blood takes no rpath flag, so the way to JavaScriptCore is written into the program here.
-if [ $r = 0 ]; then ! command -v patchelf > /dev/null || patchelf --set-rpath "\$ORIGIN/lib:$TOP/out/lib" "$to.new"; mv "$to.new" "$to"; fi
+if [ $r = 0 ]; then [ "$(uname)" != Darwin ] || { install_name_tool -add_rpath "$TOP/js/vendor/lib" "$to.new"; codesign --force --sign - "$to.new"; }; ! command -v patchelf > /dev/null || patchelf --set-rpath "\$ORIGIN/lib:$TOP/out/lib" "$to.new"; mv "$to.new" "$to"; fi
 rm -f "$log"; echo "$(( $(date +%s) - s )) s"; exit $r

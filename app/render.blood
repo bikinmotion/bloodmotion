@@ -39,7 +39,7 @@ pub fn render(o: Order, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys
     for t in ["looks", "shots"] { kilat.js.Vm.table_gone("$work/$t") }
     if wrong is .Some(w) { fail w.clone() }
 }
-fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe } fails { std.sys.IoError, Wrong } {
+fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
     let o = o0.clone()
     if o.codec == "png-sequence" { std.sys.Fs.make_dir_all("$work/frames")? }
     let words: str = ""
@@ -57,13 +57,14 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     let makers = if home == "" { "" } else { makers() }
     if home != "" && o.keeps() { std.sys.Fs.write_atomic("$work/shelf", bytes_of("$home\n$makers"))? }
     let crew: Vec<kilat.media.Stream> = []
-    let jobs = if o.jobs == 0 { cores() } else { o.jobs }
-    let share = std.num.max(1u64, cores() / jobs)
+    let all = cores()
+    let jobs = if o.jobs == 0 { hands(all) } else { o.jobs }
+    let share = if o.jobs == 0 && jobs > 1 { 1u64 } else { std.num.max(1u64, all / jobs) }
     // One process for each core opens the page once and splits. With threads of their own they cannot, and each opens it for itself.
     let together = share == 1 && jobs > 1
     for i in 0..if together { 1u64 } else { jobs } {
-        let first = if together { " --first --crew $jobs" } else if i == 0 { " --first" } else { "" }
-        if kilat.media.Stream.open("${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share nice -n 4 \"$$(readlink /proc/$$PPID/exe)\" piece$words --workers $jobs --work ${kilat.media.quoted(work)} --seat $i$first || { : > ${kilat.media.quoted("$work/broken")}; exit 1; }", "r") is .Some(s) { crew.push(s) }
+        let first = if together { " --first --crew $jobs --most ${if o.jobs == 0 { all } else { jobs }}" } else if i == 0 { " --first" } else { "" }
+        if kilat.media.Stream.open("${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --seat $i$first || { : > ${kilat.media.quoted("$work/broken")}; exit 1; }", "r") is .Some(s) { crew.push(s) }
     }
     let wrong: Option<Wrong> = .None
     let sound = false
@@ -118,7 +119,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     if lost > 0 && o.strict { fail Wrong { title: "Render failed", hint: "The page uses $lost things this program cannot draw or play (--strict mode). Render it with HyperFrames." } }
     if o.codec == "png-sequence" {
         std.sys.Fs.make_dir_all(film)?
-        let said = kilat.media.output("cd ${kilat.media.quoted(work)} && { [ ! -f a.m4a ] || mv -f a.m4a ${kilat.media.quoted("$film/audio.m4a")}; } 2>&1; find frames -name 'frame_*.png' -exec mv -f -t ${kilat.media.quoted(film)} {} + 2>&1")
+        let said = kilat.media.output("cd ${kilat.media.quoted(work)} && { [ ! -f a.m4a ] || mv -f a.m4a ${kilat.media.quoted("$film/audio.m4a")}; } 2>&1; find frames -name 'frame_*.png' -exec sh -c 'mv -f \"$$@\" \"$$0\"' ${kilat.media.quoted(film)} {} + 2>&1")
         if said != "" { fail Wrong { title: "Render failed", hint: "The pictures could not be put in place: $said" } }
     } else {
         let name = "film.${o.format}"
@@ -186,5 +187,5 @@ fn cut_out(w: kilat.sound.Wave, at: u64, n: u64) -> kilat.sound.Wave {
     o
 }
 /// How many processors this machine lets us use.
-fn cores() -> u64 needs { kilat.media.Pipe } { std.num.max(1u64, std.text.parse_u64(kilat.media.output("nproc").trim()) ?? 1) }
+fn cores() -> u64 needs { kilat.media.Pipe } { std.num.max(1u64, std.text.parse_u64(kilat.media.output("nproc 2>/dev/null || sysctl -n hw.ncpu").trim()) ?? 1) }
 fn since(a: u64, b: u64) -> u64 { (b - a) / 1000000 }

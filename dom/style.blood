@@ -150,17 +150,19 @@ pub struct GridLine { pub kind: u8 = 0, pub n: i32 = 1, pub name: str = "" }
 
 @derive(Eq)
 pub struct Anim {
-    pub name: str, pub duration: f32, pub delay: f32, pub count: f32, pub ease: str
+    pub name: str, pub duration: f64, pub delay: f64, pub count: f64, pub ease: str
     /// 0 normal, 1 reverse, 2 alternate, 3 alternate-reverse.
     pub direction: u8
     pub before: bool, pub after: bool, pub paused: bool
     /// Where a script put it, below zero when it runs by the clock. `more` adds to the value that is there.
-    pub at: f32 = -100.0, pub live: bool = false, pub more: bool = false
+    pub at: f64 = -100.0, pub live: bool = false, pub more: bool = false
+    /// The value just before that place is wanted.
+    pub left: bool = false
 }
 /// What the `animation-*` properties hold, each a list of its own.
 @derive(Eq)
 pub struct Motion {
-    pub names: Vec<str> = [], pub spans: Vec<f32> = [], pub waits: Vec<f32> = [], pub counts: Vec<f32> = [], pub eases: Vec<str> = []
+    pub names: Vec<str> = [], pub spans: Vec<f64> = [], pub waits: Vec<f64> = [], pub counts: Vec<f64> = [], pub eases: Vec<str> = []
     /// As `Anim.direction`. In `fills` 1 is forwards, 2 backwards and 3 both.
     pub ways: Vec<u8> = [], pub fills: Vec<u8> = [], pub stops: Vec<bool> = []
 }
@@ -573,13 +575,18 @@ priv fn read_areas(s: str) -> Vec<Vec<str>> {
     out
 }
 
-priv fn read_ms(s: str) -> f32 { num_or(s, Units {}, 0.0) }
+/// A time in seconds. What `calc()` gives is only as fine as other numbers here, so it is taken for the round one next to it.
+priv fn read_ms(s: str) -> f64 {
+    let t = s.trim()
+    if t.len() > 1 && (is_digit(t.byte(0)) || t.byte(0) == '.' || t.byte(0) == '-' || t.byte(0) == '+') { return if t.ends_with("ms") { real(t) / 1000.0 } else { real(t) } }
+    std.f64.round(num_or(s, Units {}, 0.0).to_f64() * 1e6) / 1e6
+}
 pub fn is_ease(s: str) -> bool { s.starts_with("cubic-bezier(") || s.starts_with("steps(") || s.starts_with("linear(") || s == "linear" || s == "ease" || s == "ease-in" || s == "ease-out" || s == "ease-in-out" || s == "step-start" || s == "step-end" }
 
 priv fn read_anims(s: str) -> Motion {
     let m = Motion {}
     for one in split(s, ',') {
-        let (name, span, wait, count, ease, way, fill, stop): (str, f32, f32, f32, str, u8, u8, bool) = ("none", 0.0, 0.0, 1.0, "ease", 0, 0, false)
+        let (name, span, wait, count, ease, way, fill, stop): (str, f64, f64, f64, str, u8, u8, bool) = ("none", 0.0, 0.0, 1.0, "ease", 0, 0, false)
         let times: u64 = 0
         for w in pieces(one) {
             match w {
@@ -590,7 +597,7 @@ priv fn read_anims(s: str) -> Motion {
                 "paused" => stop = true
                 _ => if is_ease(w) { ease = w.clone() }
                     else if w.starts_with("calc(") || ((is_digit(w.byte(0)) || w.byte(0) == '.' || w.byte(0) == '-') && w.ends_with("s")) { if times == 0 { span = read_ms(w) } else { wait = read_ms(w) }; times += 1 }
-                    else if is_digit(w.byte(0)) || w.byte(0) == '.' { count = number(w) }
+                    else if is_digit(w.byte(0)) || w.byte(0) == '.' { count = real(w) }
                     else { name = unquote(w) }
             }
         }
@@ -600,7 +607,7 @@ priv fn read_anims(s: str) -> Motion {
 }
 priv fn read_way(s: str) -> u8 { match s { "reverse" => 1, "alternate" => 2, "alternate-reverse" => 3, _ => 0 } }
 priv fn read_fill(s: str) -> u8 { match s { "forwards" => 1, "backwards" => 2, "both" => 3, _ => 0 } }
-priv fn read_times(s: str) -> Vec<f32> { let out: Vec<f32> = []; for x in split(s, ',') { out.push(read_ms(x)) }; out }
+priv fn read_times(s: str) -> Vec<f64> { let out: Vec<f64> = []; for x in split(s, ',') { out.push(read_ms(x)) }; out }
 /// The animations of an element. There are as many as names, and a list that is shorter starts over.
 pub fn Motion.all(m: Motion) -> Vec<Anim> {
     let out: Vec<Anim> = []
@@ -1002,7 +1009,7 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
         "animation-name" | "-webkit-animation-name" => { st.anims.names = []; for x in split(s, ',') { st.anims.names.push(unquote(x)) } }
         "animation-duration" | "-webkit-animation-duration" => st.anims.spans = read_times(s)
         "animation-delay" | "-webkit-animation-delay" => st.anims.waits = read_times(s)
-        "animation-iteration-count" | "-webkit-animation-iteration-count" => { st.anims.counts = []; for x in split(s, ',') { st.anims.counts.push(if x == "infinite" { 1e30 } else { number(x) }) } }
+        "animation-iteration-count" | "-webkit-animation-iteration-count" => { st.anims.counts = []; for x in split(s, ',') { st.anims.counts.push(if x == "infinite" { 1e30 } else { real(x) }) } }
         "animation-timing-function" | "-webkit-animation-timing-function" => st.anims.eases = split(s, ',')
         "animation-direction" | "-webkit-animation-direction" => { st.anims.ways = []; for x in split(s, ',') { st.anims.ways.push(read_way(x)) } }
         "animation-fill-mode" | "-webkit-animation-fill-mode" => { st.anims.fills = []; for x in split(s, ',') { st.anims.fills.push(read_fill(x)) } }
@@ -1502,27 +1509,35 @@ priv fn neutral(s: str) -> str {
     out
 }
 
-pub fn ease_at(ease: str, t: f32) -> f32 {
+/// So far beside the start or the end of an animation, in seconds, Chrome takes a moment for the boundary itself.
+priv const SLACK: f64 = 0.000001
+/// How far `steps()` has come. The jump at the start is added before the rounding, and that lifts a place just under a step onto it. `left` asks for the value just before a step.
+priv fn steps_at(at: f64, n: f64, how: str, left: bool) -> f32 {
+    let up = if how == "start" || how == "jump-start" || how == "jump-both" { 1.0f64 } else { 0.0 }
+    let jumps = std.f64.max(1.0, if how == "jump-none" { n - 1.0 } else if how == "jump-both" { n + 1.0 } else { n })
+    let done = std.f64.floor(at * n + up)
+    if left && at * n == std.f64.floor(at * n) { done -= 1.0 }
+    if at >= 0.0 && done < 0.0 { done = 0.0 }
+    if at <= 1.0 && done > jumps { done = jumps }
+    (done / jumps).to_f32()
+}
+pub fn ease_at(ease: str, at: f64, left: bool) -> f32 {
+    let t = at.to_f32()
     match ease {
         "linear" => t
         "ease" | "" => bezier(0.25, 0.1, 0.25, 1.0, t)
         "ease-in" => bezier(0.42, 0.0, 1.0, 1.0, t)
         "ease-out" => bezier(0.0, 0.0, 0.58, 1.0, t)
         "ease-in-out" => bezier(0.42, 0.0, 0.58, 1.0, t)
-        "step-start" => if t > 0.0 { 1.0 } else { 0.0 }
-        "step-end" => if t >= 1.0 { 1.0 } else { 0.0 }
+        "step-start" => steps_at(at, 1.0, "start", left)
+        "step-end" => steps_at(at, 1.0, "end", left)
         _ => {
             let open = std.text.find(ease, "(") ?? ease.len()
             if open == ease.len() { return t }
             let a = split(ease[open + 1..ease.len() - 1].clone(), ',')
             if ease.starts_with("linear") { return along(a, t) }
             if ease.starts_with("cubic") && a.len() == 4 { return bezier(number(a[0]), number(a[1]), number(a[2]), number(a[3]), t) }
-            if ease.starts_with("steps") {
-                let n = std.f32.max(1.0, number(a[0]))
-                let how: str = if a.len() > 1 { a[1].clone() } else { "end" }
-                let done = std.f32.floor(t * n) + (if how == "start" || how == "jump-start" || how == "jump-both" { 1.0 } else { 0.0 })
-                return std.f32.min(1.0, done / (if how == "jump-none" { std.f32.max(1.0, n - 1.0) } else if how == "jump-both" { n + 1.0 } else { n }))
-            }
+            if ease.starts_with("steps") { return steps_at(at, std.f64.max(1.0, number(a[0]).to_f64()), if a.len() > 1 { a[1].clone() } else { "end" }, left) }
             t
         }
     }
@@ -1595,9 +1610,9 @@ pub fn filled_frames(frames: Vec<Keyframes>, all: Vec<Vars>, at: u32, name: str)
 }
 
 /// Whether an animation that has not ended at `now` changes where a box is, or how it is laid over the rest.
-pub fn stirs(frames: Vec<Keyframes>, a: Anim, now: f32) -> (bool, bool, bool) {
+pub fn stirs(frames: Vec<Keyframes>, a: Anim, now: f64) -> (bool, bool, bool) {
     let .Some(k) = last_frames(frames, a.name) else { return (false, false, false) }
-    if a.at > -100.0 { if !a.live { return (false, false, false) } } else if (if a.paused { 0.0 } else { now }) - a.delay >= a.duration * a.count { return (false, false, false) }
+    if a.at > -100.0 { if !a.live { return (false, false, false) } } else if (if a.paused { 0.0 } else { now }) - a.delay > a.duration * a.count - SLACK { return (false, false, false) }
     (frames[k].moves, frames[k].fades, frames[k].bends)
 }
 pub fn Keyframes.of(move name: str, move keys: Vec<Key>) -> Keyframes {
@@ -1621,23 +1636,26 @@ pub fn Keyframes.of(move name: str, move keys: Vec<Key>) -> Keyframes {
     out
 }
 /// The declarations an animation sets at `now` seconds, or nothing when it has no effect then.
-pub fn animate(frames: Vec<Keyframes>, a: Anim, now: f32, own: [Decl], st: Style, full: Units) -> Vec<Decl> {
+pub fn animate(frames: Vec<Keyframes>, a: Anim, now: f64, own: [Decl], st: Style, full: Units) -> Vec<Decl> {
     // What comes out grows by the zoom once more, and an `em` has grown already.
     let k = 1.0 / st.inh.zoom
     let u = if k == 1.0 { full } else { Units { em: full.em * k, ex: full.ex * k, ch: full.ch * k, lh: full.lh * k, ..full } }
     let out: Vec<Decl> = []
     let .Some(k) = last_frames(frames, a.name) else { return out }
     let t = (if a.paused { 0.0 } else { now }) - a.delay
-    if t < 0.0 && !a.before { return out }
-    let whole = a.duration * a.count
-    if t >= whole && !a.after { return out }
-    let turns = if a.duration <= 0.0 { a.count } else { std.f32.min(std.f32.max(t, 0.0) / a.duration, a.count) }
-    let lap = std.f32.floor(turns)
+    let whole = if a.duration <= 0.0 { 0.0 } else { a.duration * a.count }
+    let early = t < -SLACK
+    let late = !early && t > whole - SLACK
+    if a.at <= -100.0 && ((early && !a.before) || (late && !a.after)) { return out }
+    let turns = if early { 0.0 } else if late { a.count } else { std.f64.min(std.f64.max(t, 0.0) / a.duration, a.count) }
+    let lap = std.f64.floor(turns)
     let p = turns - lap
-    if p == 0.0 && turns > 0.0 && t >= whole { p = 1.0; lap -= 1.0 }
+    if late && turns > 0.0 && (p == 0.0 || turns > 1e15) { p = 1.0; lap -= 1.0 }
     if a.at > -100.0 { p = a.at }
-    let odd = std.f32.rem_euclid(lap, 2.0) >= 1.0
-    if a.direction == 1 || (a.direction == 2 && odd) || (a.direction == 3 && !odd) { p = 1.0 - p }
+    let odd = std.f64.rem_euclid(lap, 2.0) >= 1.0
+    let back = a.direction == 1 || (a.direction == 2 && odd) || (a.direction == 3 && !odd)
+    if back { p = 1.0 - p }
+    let left = a.left || (a.at <= -100.0 && (if back { late } else { early }))
     let keys = frames[k].keys
     let names: Vec<str> = []
     for key in keys { for d in key.decls { if d.prop != "animation-timing-function" && !names.contains(d.prop) { names.push(d.prop.clone()) } } }
@@ -1651,7 +1669,7 @@ pub fn animate(frames: Vec<Keyframes>, a: Anim, now: f32, own: [Decl], st: Style
         // A property that no key names at an end starts or stops at the element's own value.
         let from = if lo is .Some(i) { decl_value(keys[i].decls, name) } else { own_value(own, st, name) }
         let (i, j) = (lo ?? 0, hi ?? keys.len())
-        let (low, high): (f32, f32) = (if lo is .Some(_) { keys[i].at } else { 0.0 }, if hi is .Some(_) { keys[j].at } else { 1.0 })
+        let (low, high): (f64, f64) = (if lo is .Some(_) { keys[i].at } else { 0.0 }, if hi is .Some(_) { keys[j].at } else { 1.0 })
         // An easing that overshoots goes on along the last stretch, or back along the first.
         if a.at > -100.0 && (p > 1.0 || p < 0.0) {
             let has: Vec<u64> = []
@@ -1659,7 +1677,7 @@ pub fn animate(frames: Vec<Keyframes>, a: Anim, now: f32, own: [Decl], st: Style
             if has.len() > 1 {
                 let (i0, j0) = if p > 1.0 { (has[has.len() - 2], has[has.len() - 1]) } else { (has[0], has[1]) }
                 let gap = keys[j0].at - keys[i0].at
-                if gap > 0.0 { out.push(Decl { prop: name.clone(), value: add_value(a.more, name, own, st, mix_value(name, decl_value(keys[i0].decls, name), decl_value(keys[j0].decls, name), (p - keys[i0].at) / gap, u)), important: false }); continue }
+                if gap > 0.0 { out.push(Decl { prop: name.clone(), value: add_value(a.more, name, own, st, mix_value(name, decl_value(keys[i0].decls, name), decl_value(keys[j0].decls, name), ((p - keys[i0].at) / gap).to_f32(), u)), important: false }); continue }
             }
         }
         if hi is .None && low >= 1.0 { out.push(Decl { prop: name.clone(), value: add_value(a.more, name, own, st, from), important: false }); continue }
@@ -1670,15 +1688,15 @@ pub fn animate(frames: Vec<Keyframes>, a: Anim, now: f32, own: [Decl], st: Style
         if from.len() == 0 { continue }
         let span = high - low
         let local = if span > 0.0 { (p - low) / span } else { 1.0 }
-        // The easing of a missing first key is that of the animation, or of a key at the start that names other properties.
+        // A first key that does not name the property lends it no easing: that stretch goes by the easing of the animation.
         let ease = a.ease.clone()
-        for key in keys { if key.at == low && key.ease.len() > 0 { ease = key.ease.clone() } }
-        out.push(Decl { prop: name.clone(), value: add_value(a.more && (lo is .Some(_) || hi is .Some(_)), name, own, st, mix_value(name, from, to, ease_at(ease, local), u)), important: false })
+        if lo is .Some(q) { if keys[q].ease.len() > 0 { ease = keys[q].ease.clone() } }
+        out.push(Decl { prop: name.clone(), value: add_value(a.more && (lo is .Some(_) || hi is .Some(_)), name, own, st, mix_value(name, from, to, ease_at(ease, local, left), u)), important: false })
     }
     out
 }
 /// The custom properties an animation sets at `now`. One without a type jumps halfway, as Chrome has it.
-pub fn animate_vars(sheet: Sheet, all: Vec<Vars>, a: Anim, now: f32, st: Style, u: Units) -> Vec<Decl> {
+pub fn animate_vars(sheet: Sheet, all: Vec<Vars>, a: Anim, now: f64, st: Style, u: Units) -> Vec<Decl> {
     let out: Vec<Decl> = []
     let .Some(k) = last_frames(sheet.frames, a.name) else { return out }
     let own: Vec<Decl> = []
@@ -1695,7 +1713,7 @@ pub fn animate_vars(sheet: Sheet, all: Vec<Vars>, a: Anim, now: f32, st: Style, 
     out
 }
 /// The value of a property that cannot be mixed: the first one up to the middle, then the second.
-priv fn jump(frames: Vec<Keyframes>, a: Anim, now: f32, own: [Decl], st: Style, u: Units, name: str) -> str {
+priv fn jump(frames: Vec<Keyframes>, a: Anim, now: f64, own: [Decl], st: Style, u: Units, name: str) -> str {
     let list: Vec<Keyframes> = []
     for f in frames { if f.name == a.name {
         let keys: Vec<Key> = []

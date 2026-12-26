@@ -16,13 +16,24 @@ pub extern service Vm {
     fn reply_nums(s: [f64]) = "kjs_reply_nums"
     fn err_len() -> u64 = "kjs_err_len"
     fn err_copy(mut out: [u8]) = "kjs_err_copy"
+    fn program_raw(mut out: [u8]) -> u64 = "kjs_program"
+    fn alone() = "kjs_alone"
     fn split(n: i32, anew: i32) -> i32 = "kjs_split"
-    fn gather() -> i32 = "kjs_gather"
+    fn gather(wait: i32) -> i32 = "kjs_gather"
+    fn spare() -> i64 = "kjs_spare"
     fn table_raw(path: [u8], n: u64) -> i32 = "kjs_table"
     fn table_gone(path: [u8]) = "kjs_table_gone"
     fn claim(table: i32, k: u64, word: u64) -> i32 = "kjs_claim"
     fn note(table: i32, k: u64, word: u64) = "kjs_note"
     fn noted(table: i32, k: u64) -> u64 = "kjs_noted"
+}
+
+/// Where this program lies, with every link followed, or nothing.
+pub fn program() -> str needs { Vm } {
+    let buf: Vec<u8> = Vec.filled<u8>(4096, 0)
+    let n = Vm.program_raw(mut buf)
+    buf.truncate(n)
+    std.text.from_utf8(buf) ?? ""
 }
 
 /// Where a script stopped: finished, waiting for the answer to `host(op, ...)`, or thrown.

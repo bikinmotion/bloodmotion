@@ -129,8 +129,9 @@ fn command(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.s
     o.native = (std.sys.Env.var("BM_ENCODER") ?? "") != "x264"
     match args[0] {
         "piece" => draw_pieces(o)?
-        "check" => { if !(check(o)?) { std.sys.Process.exit(1u8) } }
-        "snapshot" => snapshot(o)?
+        // Copies share the moments that `check` looks at.
+        "check" => { if cores() > 1 { kilat.js.Vm.alone() }; if !(check(o)?) { std.sys.Process.exit(1u8) } }
+        "snapshot" => { if cores() > 1 && o.many() { kilat.js.Vm.alone() }; snapshot(o)? }
         _ => { if o.batch != "" { if !(render_batch(o, args)?) { std.sys.Process.exit(1u8) } } else { render(o, args)? } }
     }
 }

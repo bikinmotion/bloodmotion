@@ -315,7 +315,8 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
         o.stands(sp.m, scene, row, bent, turned && !sure && !is_deep_3d(st))
         if st.lively { o.roam() }
     }
-    if leaf { o.ops.push(.Push(kilat.gfx.Layer { mat })); o.note_last(.Real { direct: true }); o.note_last(.Leaf); ups += 1 }
+    // A plane mixes with the planes behind it, so its blend belongs to its outermost group.
+    if leaf { o.ops.push(.Push(kilat.gfx.Layer { mat, blend: st.blend })); o.note_last(.Real { direct: true }); o.note_last(.Leaf); ups += 1 }
     if st.clip != .None { if o.clip_shape(d, c, st.clip, x, y, bx.w, bx.h, mat) { o.note_last(.Real { direct: false }); ups += 1 } }
     let masked = st.mask.images.len() > 0 && !(st.mask.images.len() == 1 && st.mask.images[0] == .None)
     let list: Vec<Later> = []
@@ -328,13 +329,20 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
     if st.opacity < 1.0 || st.blend != .Over || st.filter.len() > 0 || st.backdrop.len() > 0 || st.will_fade || masked || (mixes && b != l.root) {
         let filter: Vec<kilat.gfx.FilterNode> = if measured { [] } else { o.effects(d, c, l, f, st.filter, st.inh.color, x, y, bx.w, bx.h) }
         let backdrop = o.effects(d, c, l, f, st.backdrop, st.inh.color, x, y, bx.w, bx.h)
-        ups += o.group(kilat.gfx.Layer { opacity: st.opacity, blend: st.blend, filter, mat, backdrop, within: if st.backdrop.len() > 0 { corners(st, x, y, bx.w, bx.h, bx.w, bx.h) } else { kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } } }, st.filter.len() > 0, masked, apart)
+        ups += o.group(kilat.gfx.Layer { opacity: st.opacity, blend: if leaf { .Over } else { st.blend }, filter, mat, backdrop, within: if st.backdrop.len() > 0 { corners(st, x, y, bx.w, bx.h, bx.w, bx.h) } else { kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } } }, st.filter.len() > 0, masked, apart)
         layer = o.ops.len()
     } else if bx.kind != .Picture && !st.will_move && !st.keep_3d && has_transform(st) && only_scales(own_transform(Style { origin_x: Len {}, origin_y: Len {}, ..st.clone() }, 0.0, 0.0, bx.w, bx.h)) {
         o.ops.push(.Push(kilat.gfx.Layer { mat }))
         o.note_last(.Real { direct: false })
         o.note_last(.Swell)
         ups += 1
+    }
+    if keeps && mixes && b != l.root {
+        // A blend among planes needs a surface to mix on. The planes keep their order in depth there but lie flat on it, so the perspective makes none of them larger.
+        sp.m = m4_press(sp.m)
+        sp.scene = o.notes.rooms.len().to_u32()
+        let _ = o.enter(mat, [1.0, 0.0, 0.0, 1.0], true, false)
+        o.stands(sp.m, sp.scene, [0.0, 0.0, 0.0], false, false)
     }
     if st.reflect is .Some(r) { if !hidden { o.reflection(d, c, l, f, r, b, st, bx, x, y, sp, list) } }
     o.inside(d, c, l, f, b, st, bx, x, y, sp, list, hidden)

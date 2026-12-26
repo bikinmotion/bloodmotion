@@ -1,0 +1,12 @@
+name: ci
+on:
+  push: { branches: [dev, 'try/**'] }
+  # A pull request from dev to main carries the checks of dev, which is the same commit.
+  pull_request: { branches: [dev] }
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  all:
+    if: github.repository == 'bikinmotion/bloodmotion'
+    uses: ./.github/workflows/build.yml

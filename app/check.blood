@@ -1,62 +1,94 @@
 /// `check`: opens a page, looks at it at many moments, and tells what is wrong with the page and what this engine cannot do.
 namespace kilat.app
 
-pub fn check(o: Order) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+/// A moment of the film and what to look for there: the script of `check` knows what the letters mean.
+priv struct Moment { t: f64, what: str }
+
+pub fn check(o: Order) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
     for i in o.idle { std.sys.Stdio.eprintln("$i has no meaning here and is ignored") }
     let s = Stage.open(o)?
     let d = s.page.info[2]
     let hits = if o.tolerance == "" { "2" } else { "${number_of(o.tolerance) ?? 2.0}" }
-    let moments = look(mut s, "moments({duration:$d,at:${json_text(o.at)},range:${json_text(o.range)},samples:${json_text(o.samples)},tolerance:$hits,contrast:${o.contrast},strict:${o.strict}})")?
-    let px: Vec<u8> = []
-    let w = s.w.to_u64()
-    let spent: Vec<u64> = [0, 0, 0, 0, 0]
-    for l in moments.split("\n") {
+    let list: Vec<Moment> = []
+    for l in look(mut s, "moments({duration:$d,at:${json_text(o.at)},range:${json_text(o.range)},samples:${json_text(o.samples)},tolerance:$hits,contrast:${o.contrast},strict:${o.strict}})")?.split("\n") {
         let cut = std.text.find(l, "\t") ?? 0
-        if cut == 0 { continue }
-        let t = std.num.parse_f64(l[0..cut]) ?? 0.0
-        let what = l[cut + 1..].clone()
-        let t0 = std.perf.now_ns()
-        s.page.seek(t)
-        let t1 = std.perf.now_ns()
-        spent[0] += t1 - t0
-        if what.contains("l") || what.contains("p") {
-            s.shoot(mut px)
-            let (hash, flat) = sum_of(px)
-            s.page.call("__look.frame($t,'$what','$hash',$flat)", "check")
-            let t2 = std.perf.now_ns()
-            look_for(mut s.page)
-            spent[1] += t2 - t1
-            spent[2] += std.perf.now_ns() - t2
-        }
-        let t3 = std.perf.now_ns()
-        if what.contains("l") || what.contains("o") || what.contains("s") { s.page.call("__look.visit($t,'$what')", "check") }
-        let t4 = std.perf.now_ns()
-        spent[3] += t4 - t3
-        if what.contains("c") {
-            let points = look(mut s, "letters($t)")?
-            s.page.record()
-            s.shoot(mut px)
-            let grounds: Vec<str> = []
-            for q in points.split("\n") { grounds.push(ground_of(px, w, q)) }
-            s.page.call("__look.grounds(${json_text(std.text.join(grounds, "\n"))})", "check")
-            spent[4] += std.perf.now_ns() - t4
-        }
+        if cut > 0 { list.push(Moment { t: std.num.parse_f64(l[0..cut]) ?? 0.0, what: l[cut + 1..].clone() }) }
     }
-    if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln("ms: seek ${spent[0] / 1000000}, draw ${spent[1] / 1000000}, report ${spent[2] / 1000000}, layout ${spent[3] / 1000000}, contrast ${spent[4] / 1000000}, moments ${moments.split("\n").len()}") }
+    s.watch.lap(0)
+    let found: Vec<str> = []
+    if !(s.look_together(list, mut found)?) {
+        let px: Vec<u8> = []
+        for m in list { s.look_at(m, mut px)? }
+        found.push(found_in(mut s.page))
+    }
     s.page.call("__kilat.sounds()", "sounds")
-    let list: Vec<Found> = []
-    add_found(mut list, found_in(mut s.page))
-    for x in s.page.sound.1.split(", ") { if x.trim() != "" { add_found(mut list, "sound effect\t${x.trim()}\tsound differs\t1\t") } }
+    let asked: Vec<Found> = []
+    for f in found { add_found(mut asked, f) }
+    for x in s.page.sound.1.split(", ") { if x.trim() != "" { add_found(mut asked, "sound effect\t${x.trim()}\tsound differs\t1\t") } }
+    asked.sort_by_key(|f: Found| -> str { f.line() })
     let wrong: Vec<str> = []
     for x in s.page.wrong { wrong.push(json_text(x)) }
-    let told = look(mut s, "report({unsupported:${found_list(list)},wrong:[${std.text.join(wrong, ",")}]})")?
+    let told = look(mut s, "report({unsupported:${found_list(asked)},wrong:[${std.text.join(wrong, ",")}]})")?
     let ok = told.starts_with("{\n  \"ok\": true")
+    s.watch.lap(1)
+    if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln(s.watch.tell()) }
     if o.json { say(told); return ok }
-    for f in list { if f.bad() || o.lint { say(f.told()) } }
+    for f in asked { if f.bad() || o.lint { say(f.told()) } }
     let lines = look(mut s, "lines()")?
     if lines != "" { say(lines) }
     say(if ok { "ok" } else { "not ok" })
     ok
+}
+/// Goes to a moment and lets the script look at it.
+fn Stage.look_at(mut s: Stage, m: Moment, mut px: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { Wrong } {
+    let (t, what) = (m.t, m.what.clone())
+    s.page.seek(t)
+    s.watch.lap(2)
+    if what.contains("l") || what.contains("p") {
+        s.shoot(mut px)
+        let (hash, flat) = sum_of(px)
+        s.watch.lap(5)
+        s.page.call("__look.frame($t,'$what','$hash',$flat)", "check")
+        look_for(mut s.page)
+    }
+    if what.contains("l") || what.contains("o") || what.contains("s") { s.page.call("__look.visit($t,'$what')", "check") }
+    if what.contains("c") {
+        let points = look(mut s, "letters($t)")?
+        s.page.record()
+        s.shoot(mut px)
+        let grounds: Vec<str> = []
+        for q in points.split("\n") { grounds.push(ground_of(px, s.w.to_u64(), q)) }
+        s.page.call("__look.grounds(${json_text(std.text.join(grounds, "\n"))})", "check")
+    }
+    s.watch.lap(1)
+}
+/// Lets copies of this process share the moments, and puts together what they found. Says no when it did not come to that.
+fn Stage.look_together(mut s: Stage, list: Vec<Moment>, mut found: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+    if list.len() < 2 { return false }
+    let px: Vec<u8> = []
+    // What scripts work out for the first moment, everybody needs. To look at it before the split saves nothing.
+    s.page.seek(list[0].t)
+    s.watch.lap(2)
+    let .Some(c) = s.split(list.len())? else { return false }
+    if c.seat > 0 {
+        s.page.call("__look.part(${list.len()})", "check")
+        let told = s.page.wrong.len()
+        while c.next() is .Some(u) {
+            s.look_at(list[u.0], mut px)?
+            let wrong: Vec<str> = []
+            while told < s.page.wrong.len() { wrong.push(json_text(s.page.wrong[told])); told += 1 }
+            s.page.call("__look.mark(${u.0},[${std.text.join(wrong, ",")}])", "check")
+            c.done(u)
+        }
+        std.sys.Fs.write("${c.work}/told.${c.seat}", bytes_of(look(mut s, "told()")?))?
+        s.leave(c)?
+    }
+    let fine = c.heard(mut found)
+    let parts: Vec<str> = []
+    for i in 1..c.size + 1 { if c.left("told", i) is .Some(t) { parts.push(t) } else { fine = false } }
+    if fine { let _ = look(mut s, "join([${std.text.join(parts, ",")}])")? } else { found.clear() }
+    std.sys.Fs.remove_tree(c.work)?
+    fine
 }
 /// Asks the script of `check` or `snapshot` for something. What it throws with `usage:` is the fault of the order.
 fn look(mut s: Stage, what: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { Wrong } {

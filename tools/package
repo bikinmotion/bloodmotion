@@ -1,18 +1,31 @@
 #!/bin/bash
-# package: puts what a user needs into dist/bloodmotion/: the program, lib/, fonts/ and licences. It runs on Ubuntu 24.04 with nothing but ffmpeg installed.
+# package [folder]: puts what a user needs into dist/bloodmotion/: the program, lib/, fonts/ and licences. With a folder it also writes the archive of a release there, named after this kind of machine.
+# On Linux it runs on Ubuntu 24.04 and others of that age with nothing but ffmpeg installed, on macOS from 15.0 on.
 . "$(dirname "$0")/env.sh"; cd "$TOP"; set -e
 APP=${APP:-out/bloodmotion}; [ -x "$APP" ] || { echo "no program at $APP, run tools/build first"; exit 1; }
-to=dist/bloodmotion; [ ! -e "$to" ] || rm -r "$to"; mkdir -p $to/lib $to/licences
-install -m 755 "$APP" $to/bloodmotion; strip $to/bloodmotion
-# The way to lib/ is a DT_RPATH, which also holds for the libraries that JavaScriptCore needs, so none of them has to be changed.
-patchelf --remove-rpath $to/bloodmotion; patchelf --force-rpath --set-rpath '$ORIGIN/lib' $to/bloodmotion
-install -m 644 js/vendor/jsc/libjavascriptcoregtk-4.1.so $to/lib/libjavascriptcoregtk-4.1.so.0
-# What JavaScriptCore needs and a bare Ubuntu 24.04 lacks. The rest (libc, libstdc++, libsystemd, compression) is part of every installation.
-for l in libicudata.so.74 libicui18n.so.74 libicuuc.so.74 libglib-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libgmodule-2.0.so.0 libatomic.so.1; do install -m 644 "$(readlink -f /lib/x86_64-linux-gnu/$l)" $to/lib/$l; done
-cp -r fonts $to/fonts
-cp NOTICE.md $to/licences/NOTICE.md; cp js/vendor/jsc/LICENSE $to/licences/JavaScriptCore.txt
-for l in libicu74 libglib2.0-0t64 libatomic1; do cp /usr/share/doc/$l/copyright $to/licences/${l%74}.txt; done
-for l in LGPL-2.1 Apache-2.0 GPL-3; do cp /usr/share/common-licenses/$l $to/licences/$l.txt; done
+to=dist/bloodmotion; [ ! -e "$to" ] || rm -r "$to"; mkdir -p $to/licences
+install -m 755 "$APP" $to/bloodmotion
+if [ "$(uname)" = Darwin ]; then
+  # JavaScriptCore is a part of macOS. Every change of the file breaks its signature, and without one it does not start.
+  mkdir $to/lib; cp js/vendor/lib/libkstack.dylib $to/lib/; strip $to/bloodmotion
+  # Only the way to lib/ stays, not the one into this checkout.
+  otool -l $to/bloodmotion | awk '$1 == "path" { print $2 }' | grep -v '^@' | while read -r p; do install_name_tool -delete_rpath "$p" $to/bloodmotion; done
+  for f in $to/lib/libkstack.dylib $to/bloodmotion; do codesign --force --sign - $f; done
+  ! otool -L $to/bloodmotion | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/|@rpath/libkstack.dylib)' || { echo "the program needs a library that macOS does not bring"; exit 1; }
+else
+  mkdir $to/lib; strip $to/bloodmotion; libs=/lib/$(uname -m)-linux-gnu
+  # The way to lib/ is a DT_RPATH, which also holds for the libraries that JavaScriptCore needs, so none of them has to be changed.
+  patchelf --remove-rpath $to/bloodmotion; patchelf --force-rpath --set-rpath '$ORIGIN/lib' $to/bloodmotion
+  install -m 644 js/vendor/jsc/libjavascriptcoregtk-4.1.so $to/lib/libjavascriptcoregtk-4.1.so.0
+  # What JavaScriptCore needs and a bare Ubuntu 24.04 lacks. The rest (libc, libstdc++, libsystemd, compression) is part of every installation.
+  for l in libicudata.so.74 libicui18n.so.74 libicuuc.so.74 libglib-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libgmodule-2.0.so.0 libatomic.so.1; do install -m 644 "$(readlink -f $libs/$l)" $to/lib/$l; done
+  cp js/vendor/jsc/LICENSE $to/licences/JavaScriptCore.txt
+  for l in libicu74 libglib2.0-0t64 libatomic1; do cp /usr/share/doc/$l/copyright $to/licences/${l%74}.txt; done
+  for l in LGPL-2.1 GPL-3; do cp /usr/share/common-licenses/$l $to/licences/$l.txt; done
+fi
+cp -r fonts $to/fonts; cp LICENSE $to/licences/Apache-2.0.txt; cp NOTICE.md $to/licences/NOTICE.md
 find $to -type f -exec chmod u+w {} +
 LD_LIBRARY_PATH= $to/bloodmotion --version
-du -sh $to | cut -f1; du -sh $to/* | sort -rh
+du -sh $to | cut -f1
+[ -z "$1" ] || { mkdir -p "$1"; os=$(uname | tr A-Z a-z); [ $os != darwin ] || os=macos; arch=$(uname -m); [ "$arch" != aarch64 ] || arch=arm64
+  COPYFILE_DISABLE=1 tar -C dist -czf "$1/bloodmotion-$(version)-$os-$arch.tar.gz" bloodmotion; ls -l "$1"; }

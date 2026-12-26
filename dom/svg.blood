@@ -11,6 +11,8 @@ pub struct Run {
     pub squeeze: f32
     /// For text on a path: the path element, and the distance of the run's start along it. NONE when straight.
     pub path: u32
+    /// It runs on the right side of that path, from its end to its start.
+    pub back: bool = false
     /// The element whose style this is.
     pub node: u32
     /// Degrees each letter is turned around its own start (`rotate`).
@@ -805,7 +807,7 @@ priv fn Painter.clip_shape_of(mut o: Painter, d: Doc, c: Cascade, id: u32, v: Vi
     let own = o.local(d, c, id, v)
     if d.nodes[id.to_u64()].tag == "use" { src = o.find(d, d.link(id)); if src == NONE { return .None }; own = kilat.geom.Mat.mul(own, kilat.geom.Mat.mul(kilat.geom.Mat.shift(st.x.of(v.w), st.y.of(v.h)), o.local(d, c, src, v))) }
     if shape_path(d, c, src, v) is .Some(p) { return .Some(map_path(p, own)) }
-    if d.nodes[src.to_u64()].tag == "text" { return .Some(map_path(o.text_path(c, src), own)) }
+    if d.nodes[src.to_u64()].tag == "text" { return .Some(map_path(o.text_path(d, c, src, v), own)) }
     .None
 }
 priv fn lower_units(d: Doc, n: u32, name: str) -> bool { d.attr(n, name) == "objectBoundingBox" || d.attr(n, lower(name)) == "objectBoundingBox" }
@@ -1116,7 +1118,7 @@ priv fn Painter.place_one(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, file
     w.finish(c, f)
     o.runs.insert(o.text_key(n), w.runs.clone())
 }
-pub struct Placer { pub runs: Vec<Run>, pub x: f32, pub y: f32, pub chunk: u64, pub blank: bool, pub xs: Vec<f32>, pub ys: Vec<f32>, pub dxs: Vec<f32>, pub dys: Vec<f32>, pub at: u64, pub path: u32, pub turns: Vec<f32>, pub letter: u64, pub lift: f32, pub keep: bool, pub view: (f32, f32) }
+pub struct Placer { pub runs: Vec<Run>, pub x: f32, pub y: f32, pub chunk: u64, pub blank: bool, pub xs: Vec<f32>, pub ys: Vec<f32>, pub dxs: Vec<f32>, pub dys: Vec<f32>, pub at: u64, pub path: u32, pub back: bool = false, pub turns: Vec<f32>, pub letter: u64, pub lift: f32, pub keep: bool, pub view: (f32, f32) }
 
 /// Moves the runs since the last absolute position by `text-anchor`.
 pub fn Placer.anchor(mut w: Placer, c: Cascade) {
@@ -1167,6 +1169,7 @@ priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: F
     if tag == "textPath" || tag == "textpath" {
         w.anchor(c)
         w.path = o.find(d, d.link(n))
+        w.back = d.attr(n, "side").trim() == "right"
         w.xs = []; w.ys = []
         w.x = 0.0
         w.y = 0.0
@@ -1209,7 +1212,7 @@ priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: F
             let s = f.shape(files, list, t, text[from..i].clone())
             let q = f.shaped[s.to_u64()]
             let rise = f.height(list, t.size)
-            w.runs.push(Run { style: sid, list: q.list.clone(), faces: list, x: w.x, y: w.y + base_shift(f, list, t) + w.lift, w: q.width, squeeze: 1.0, path: w.path, node: n, turn, up: rise.0, down: rise.1 })
+            w.runs.push(Run { style: sid, list: q.list.clone(), faces: list, x: w.x, y: w.y + base_shift(f, list, t) + w.lift, w: q.width, squeeze: 1.0, path: w.path, back: w.back, node: n, turn, up: rise.0, down: rise.1 })
             w.x += q.width
         }
     }
@@ -1362,7 +1365,7 @@ priv fn Painter.run_on_path(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fo
         let mid = pen + g.adv / 2.0
         pen += g.adv
         if mid < 0.0 || mid > total { continue }
-        let (x, y, a) = ruler.point(mid)
+        let (x, y, a) = ruler.beside(mid, r.back)
         let (sn, cs) = (std.f32.sin(a), std.f32.cos(a))
         let q = kilat.geom.Mat.mul(m, kilat.geom.Mat { a: cs, b: sn, c: -sn, d: cs, e: x, f: y })
         if width > 0.0 { o.stroke_shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, width, t.join, paint) } else { o.shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, paint) }
@@ -1385,16 +1388,31 @@ pub fn Painter.letters(mut o: Painter, d: Doc, c: Cascade, n: u32) -> Vec<f64> {
     out
 }
 /// The letters of a <text> as one path, for clipping.
-priv fn Painter.text_path(mut o: Painter, c: Cascade, n: u32) -> kilat.geom.Path {
+priv fn Painter.text_path(mut o: Painter, d: Doc, c: Cascade, n: u32, v: View) -> kilat.geom.Path {
     let all = kilat.geom.Path.new()
     let list = (o.runs.lookup(o.text_key(n)) ?? []).clone()
     for r in list {
-        let pen = r.x
-        let size = c.pool[r.style.to_u64()].inh.size
+        let way: Option<Ruler> = .None
+        if r.path != NONE { let .Some(p) = shape_path(d, c, r.path, v) else { continue }; way = .Some(measure(map_path(p, o.local(d, c, r.path, v)))) }
+        let (size, pen) = (c.pool[r.style.to_u64()].inh.size, r.x)
         for g in r.list {
-            if g.ink != NONE { let k = size / o.units[g.face.to_u64()]; join_path(mut all, map_path(o.shapes[g.ink.to_u64()], kilat.geom.Mat { a: k, d: k, e: pen + g.dx, f: r.y + g.dy })) }
+            let at = pen
             pen += g.adv
+            if g.ink == NONE { continue }
+            let place = kilat.geom.Mat.mul(kilat.geom.Mat { a: r.squeeze, e: r.x * (1.0 - r.squeeze) }, turned(r.turn * 0.017453292, at, r.y))
+            if way is .Some(w) {
+                let mid = at + g.adv / 2.0
+                if mid < 0.0 || mid > w.total() { continue }
+                let (x, y, a) = w.beside(mid, r.back)
+                place = kilat.geom.Mat.mul(turned(a, x, y), kilat.geom.Mat { e: -g.adv / 2.0, f: r.y })
+            }
+            let k = set_size(size * g.part) / o.units[g.face.to_u64()]
+            join_path(mut all, map_path(o.shapes[g.ink.to_u64()], kilat.geom.Mat.mul(place, kilat.geom.Mat { a: k, d: k, e: g.dx, f: g.dy })))
         }
     }
     all
 }
+/// The place and the direction at a distance along a path, or along the same path from its end.
+priv fn Ruler.beside(r: Ruler, at: f32, back: bool) -> (f32, f32, f32) { if back { let q = r.point(r.total() - at); (q.0, q.1, q.2 + 3.1415927) } else { r.point(at) } }
+/// A turn by an angle around a point that becomes the origin.
+priv fn turned(a: f32, x: f32, y: f32) -> kilat.geom.Mat { let (sn, cs) = (std.f32.sin(a), std.f32.cos(a)); kilat.geom.Mat { a: cs, b: sn, c: -sn, d: cs, e: x, f: y } }

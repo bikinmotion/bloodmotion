@@ -9,3 +9,4 @@ __pycache__/
 dom/audit.blood
 app/scripts.blood
 dist/
+js/vendor/lib/libkstack.dylib

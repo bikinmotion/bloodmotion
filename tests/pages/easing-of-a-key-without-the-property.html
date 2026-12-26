@@ -1,0 +1,29 @@
+<!doctype html><!-- at 0.6 --><html><head><meta charset="utf-8"><style>
+body{margin:0}.c{position:absolute;width:150px;height:60px;background:#eef}.c i{position:absolute;left:0;top:18px;width:24px;height:24px;background:#d33}
+@keyframes a{from{transform:translateX(12px);animation-timing-function:steps(2,start)}to{transform:translateX(120px);background:#0a7}}
+@keyframes b{from{transform:translateX(12px)}to{transform:translateX(120px);background:#0a7}}
+@keyframes d{to{transform:translateX(120px);background:#0a7}}
+@keyframes e{from{background:#0a7;animation-timing-function:steps(2,start)}to{transform:translateX(120px)}}
+@keyframes f{from{transform:translateX(12px);background:#0a7}20%{transform:translateX(60px);animation-timing-function:steps(1,end)}to{transform:translateX(120px);background:#36c}}
+@keyframes g{from{transform:translateX(12px);animation-timing-function:steps(2,start)}from{background:#0a7;animation-timing-function:steps(4,start)}to{transform:translateX(120px);background:#36c}}
+@keyframes h{from{transform:translateX(12px);animation-timing-function:linear}to{transform:translateX(120px);background:#0a7}}
+</style></head><body><div data-composition-id="main" data-start="0" data-duration="4" data-width="640" data-height="420" style="position:relative;width:640px;height:420px;overflow:hidden;background:#fff">
+<div class="c" style="left:0;top:0"><i style="animation:a 2s linear both"></i></div>
+<div class="c" style="left:160px;top:0"><i style="animation:a 2s ease-in both"></i></div>
+<div class="c" style="left:320px;top:0"><i style="animation:a 2s steps(5,end) both"></i></div>
+<div class="c" style="left:480px;top:0"><i style="animation:b 2s steps(2,start) both"></i></div>
+<div class="c" style="left:0;top:70px"><i style="animation:d 2s steps(2,start) both"></i></div>
+<div class="c" style="left:160px;top:70px"><i style="animation:e 2s linear both"></i></div>
+<div class="c" style="left:320px;top:70px"><i style="animation:e 2s ease-in both"></i></div>
+<div class="c" style="left:480px;top:70px"><i style="animation:f 2s linear both"></i></div>
+<div class="c" style="left:0;top:140px"><i style="animation:g 2s linear both"></i></div>
+<div class="c" style="left:160px;top:140px"><i style="animation:h 2s steps(2,start) both"></i></div>
+<div class="c" style="left:320px;top:140px"><i style="animation:a 2s linear both reverse"></i></div>
+<div class="c" style="left:480px;top:140px"><i style="animation:e 2s steps(5,end) both reverse"></i></div>
+<div class="c s" style="left:0;top:210px"><i></i></div><div class="c s" style="left:160px;top:210px"><i></i></div><div class="c s" style="left:320px;top:210px"><i></i></div><div class="c s" style="left:480px;top:210px"><i></i></div>
+<div class="c s" style="left:0;top:280px"><i></i></div><div class="c s" style="left:160px;top:280px"><i></i></div><div class="c s" style="left:320px;top:280px"><i></i></div><div class="c s" style="left:480px;top:280px"><i></i></div>
+</div><script>
+const l = document.querySelectorAll('.s i'), A = { transform: 'translateX(12px)' }, B = { transform: 'translateX(120px)', background: '#0a7' }, two = 'steps(2,start)', o = { duration: 2000, fill: 'both' };
+l[0].animate([{ ...A, easing: two }, B], o); l[1].animate([{ ...A, easing: two }, B], { ...o, easing: 'ease-in' }); l[2].animate([A, B], { ...o, easing: two }); l[3].animate([{ background: '#0a7', easing: two }, A], o);
+l[4].animate([{ ...B, easing: two }, A], o); l[5].animate([{ ...A, easing: two }, B], { ...o, direction: 'reverse' }); l[6].animate([{ ...B, easing: two }, { ...A, offset: .2, easing: 'steps(1,end)' }, { transform: 'translateX(60px)', background: '#36c' }], o); l[7].animate([{ transform: 'translateX(120px)', background: '#0a7', easing: two }], o);
+</script></body></html>

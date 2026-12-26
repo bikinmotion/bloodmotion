@@ -45,9 +45,9 @@ fn hex(k: u64) -> str {
 /// What a file is, as far as its place, size and time tell.
 fn file_facts(path: str) -> str needs { std.sys.Fs } { if (try std.sys.Fs.stat(path)).ok() is .Some(s) { "$path ${s.len} ${s.modified.ns}" } else { "$path -" } }
 /// The programs that make the film. A piece made by others may look different.
-fn makers() -> str needs { std.sys.Fs, kilat.media.Pipe } {
+fn makers() -> str needs { std.sys.Fs, kilat.media.Pipe, kilat.js.Vm } {
     let coder = kilat.media.output("command -v ffmpeg").trim().clone()
-    "${file_facts((try std.sys.Fs.read_link("/proc/self/exe")).ok() ?? "")}\n${file_facts((try std.sys.Fs.resolve(coder)).ok() ?? coder)}"
+    "${file_facts(kilat.js.program())}\n${file_facts((try std.sys.Fs.resolve(coder)).ok() ?? coder)}"
 }
 /// The folder for pieces of this kind.
 fn shelf_dir(home: str, makers: str, o: Order, s: Shape) -> str { "$home/${hex(text_key("$makers\n${o.encoder(s, "1")}\n${o.planar(s)} ${o.piece_name()} ${s.w} ${s.h} ${s.num} ${s.den}"))}" }

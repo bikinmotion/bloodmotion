@@ -74,7 +74,8 @@ pub struct Page {
     priv dark: Vec<u32>
 }
 
-pub fn Page.open(base: str, vw: f32, vh: f32) -> Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } { Page.of(base, vw, vh, Fonts.open()) }
+/// `pack` is the folder of the font pack.
+pub fn Page.open(base: str, pack: str, vw: f32, vh: f32) -> Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } { let p = Page.of(base, vw, vh, Fonts.open(pack)); p.files.pack = pack.clone(); p }
 fn Page.of(base: str, vw: f32, vh: f32, move fonts: Fonts) -> Page {
     Page {
         doc: Doc.new(), cascade: Cascade.new(vw, vh), lay: Layout.new(vw, vh), fonts: move fonts, files: Files { base: base.clone(), blobs: [], made: Map.new() }, paint: Painter.new()
@@ -96,7 +97,7 @@ pub fn Page.resize(mut p: Page, vw: f32, vh: f32) {
     p.style_old = true
 }
 /// Seconds on the clock of CSS animations.
-pub fn Page.at_time(mut p: Page, t: f32) { if p.cascade.now != t { p.cascade.now = t; for n in p.cascade.moving.clone() { p.soften(n) } } }
+pub fn Page.at_time(mut p: Page, t: f64) { if p.cascade.now != t { p.cascade.now = t; for n in p.cascade.moving.clone() { p.soften(n) } } }
 
 pub fn Page.load(mut p: Page, html: str) {
     let s = p.files.take_blobs(html)
@@ -130,7 +131,7 @@ pub fn Page.call(mut p: Page, src: str, name: str) needs { std.sys.Fs, std.sys.S
 pub fn Page.seek(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } { p.aim(t); p.develop() }
 /// The same without the pictures. Enough to know what a frame is going to show (`Raster.key`).
 pub fn Page.aim(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
-    p.at_time(t.to_f32())
+    p.at_time(t)
     p.paint.turn += 1
     p.said = 0.0
     p.call("__kilat.frame($t)", "frame")
@@ -373,7 +374,7 @@ priv fn Page.size_initials(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
         st.w = px(across)
         st.h = px(high)
         let first = std.f32.floor((line - asc - desc) / 2.0) + asc
-        let raise = most(0.0, std.f32.floor(st.initial) - st.initial_sink) * line
+        let raise = most(0.0, st.initial - st.initial_sink) * line
         st.margin[0] = px(first - std.f32.round(around.cap * up.inh.size) + std.f32.round(cap) - up_ink - raise)
         p.lay.boxes[q].style = p.cascade.own_whole(st, p.lay.boxes[q].style)
         let k = p.lay.boxes[q].first

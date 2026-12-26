@@ -1,21 +1,23 @@
 /// `doctor`: is everything there that a render needs?
 namespace kilat.app
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.2.0"
 
 struct Fact { name: str, ok: bool, detail: str, hint: str, optional: bool }
 
 pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, kilat.js.Vm, kilat.media.Pipe } {
     let v: Vec<Fact> = []
+    let mac = kilat.media.output("uname -s").trim() == "Darwin"
+    let arm = kilat.media.output("uname -m").trim() != "x86_64"
     v.push(Fact { name: "Version", ok: true, detail: "bloodmotion $VERSION, takes the place of HyperFrames 0.10.69", hint: "", optional: false })
     v.push(Fact { name: "CPU", ok: true, detail: "${cores()} cores", hint: "", optional: false })
-    let mem = kilat.media.output("awk '/MemTotal/{t=$$2} /MemAvailable/{a=$$2} END{printf \"%.1f GB total, %.1f GB available\", t/1048576, a/1048576}' /proc/meminfo")
+    let mem = if mac { kilat.media.output("sysctl -n hw.memsize | awk '{printf \"%.1f GB total\", $$1/1073741824}'") } else { kilat.media.output("awk '/MemTotal/{t=$$2} /MemAvailable/{a=$$2} END{printf \"%.1f GB total, %.1f GB available\", t/1048576, a/1048576}' /proc/meminfo") }
     v.push(Fact { name: "Memory", ok: true, detail: mem, hint: "", optional: false })
     let free = std.text.parse_u64(kilat.media.output("df -Pk . | awk 'NR==2{print $$4}'").trim()) ?? 0
     v.push(Fact { name: "Disk", ok: free > 500000, detail: "${free / 1024} MB free here", hint: "Free some space in this folder. The film and its pieces are written next to the output.", optional: false })
     for x in ["ffmpeg", "ffprobe"] {
         let said = kilat.media.output("command -v $x > /dev/null && $x -version 2>/dev/null | head -1 | cut -d' ' -f1-3").trim().clone()
-        v.push(Fact { name: if x == "ffmpeg" { "FFmpeg" } else { "FFprobe" }, ok: said != "", detail: if said == "" { "Not found" } else { said }, hint: "Install ffmpeg, on Ubuntu: apt-get install ffmpeg", optional: false })
+        v.push(Fact { name: if x == "ffmpeg" { "FFmpeg" } else { "FFprobe" }, ok: said != "", detail: if said == "" { "Not found" } else { said }, hint: if mac { "Install ffmpeg: brew install ffmpeg" } else { "Install ffmpeg, on Ubuntu: apt-get install ffmpeg" }, optional: false })
     }
     let has = kilat.media.output("ffmpeg -v error -hide_banner -encoders 2>/dev/null")
     let miss: Vec<str> = []
@@ -27,10 +29,10 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
     let pack = font_pack()
     let there = (try std.sys.Fs.exists("$pack/names.json")).ok() ?? false
     v.push(Fact { name: "Fonts", ok: there, detail: if there { "font pack in $pack" } else { "no font pack at $pack" }, hint: "Keep the folder fonts/ next to the program, or set KILAT_FONTS.", optional: false })
-    let sys = std.text.parse_u64(kilat.media.output("find /usr/share/fonts /usr/local/share/fonts -type f 2>/dev/null | wc -l").trim()) ?? 0
+    let sys = std.text.parse_u64(kilat.media.output("find /usr/share/fonts /usr/local/share/fonts /System/Library/Fonts /Library/Fonts -type f 2>/dev/null | wc -l").trim()) ?? 0
     v.push(Fact { name: "System fonts", ok: sys > 0, detail: "$sys files", hint: "Pages that name a font of the system (Arial, serif, emoji) need one, on Ubuntu: apt-get install fonts-liberation fonts-noto-color-emoji", optional: true })
     let gl = kilat.media.output("ldconfig -p 2>/dev/null | grep -c libEGL.so.1").trim() != "0"
-    v.push(Fact { name: "WebGL", ok: gl, detail: if gl { "libEGL found" } else { "no libEGL" }, hint: "Only pages with WebGL need it, on Ubuntu: apt-get install libegl1 libgles2 libgl1-mesa-dri", optional: true })
+    v.push(Fact { name: "WebGL", ok: gl, detail: if gl { "libEGL found" } else { "no libEGL" }, hint: if mac { "Pages with WebGL are not drawn on macOS yet. All other pages are." } else { "Only pages with WebGL need it, on Ubuntu: apt-get install libegl1 libgles2 libgl1-mesa-dri" }, optional: true })
     kilat.js.Vm.open()
     v.push(Fact { name: "JavaScriptCore", ok: true, detail: "started", hint: "", optional: false })
     let ok = true
@@ -42,6 +44,6 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
         out.push("    {\n      \"name\": ${json_text(f.name)},\n      \"ok\": ${f.ok},\n      \"detail\": ${json_text(f.detail)}$more\n    }")
         if !json { say("${if f.ok { "ok " } else if f.optional { "-- " } else { "NO " }} ${f.name}: ${f.detail}${if f.ok { "" } else { ". ${f.hint}" }}") }
     }
-    if json { say("{\n  \"ok\": $ok,\n  \"renderReady\": $ok,\n  \"warnings\": [${std.text.join(warn, ", ")}],\n  \"platform\": \"linux\",\n  \"arch\": \"x64\",\n  \"checks\": [\n${std.text.join(out, ",\n")}\n  ]\n}") }
+    if json { say("{\n  \"ok\": $ok,\n  \"renderReady\": $ok,\n  \"warnings\": [${std.text.join(warn, ", ")}],\n  \"platform\": \"${if mac { "darwin" } else { "linux" }}\",\n  \"arch\": \"${if arm { "arm64" } else { "x64" }}\",\n  \"checks\": [\n${std.text.join(out, ",\n")}\n  ]\n}") }
     ok
 }

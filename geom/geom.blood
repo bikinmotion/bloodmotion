@@ -107,21 +107,15 @@ pub fn Mat.invert(m: Mat) -> Option<Mat> {
         let k = 1.0 / (a * d - b * c)
         return .Some(Mat { a: (d * k).to_f32(), b: (-b * k).to_f32(), c: (-c * k).to_f32(), d: (a * k).to_f32(), e: ((c * f - d * e) * k).to_f32(), f: ((b * e - a * f) * k).to_f32() })
     }
-    let k = 1.0 / det
-    let i = (m.a * m.d - m.b * m.c) * k
-    let g = (m.b * m.h - m.d * m.g) * k
-    let h = (m.c * m.g - m.a * m.h) * k
-    let straight = Mat.affine(m)
+    // The way back from a plane in perspective loses too much in 32 bits.
+    let (a, b, c, d, e, f): (f64, f64, f64, f64, f64, f64) = (m.a.to_f64(), m.b.to_f64(), m.c.to_f64(), m.d.to_f64(), m.e.to_f64(), m.f.to_f64())
+    let (g, h, i) = (m.g.to_f64(), m.h.to_f64(), m.i.to_f64())
+    let (p, q, r) = (d * i - f * h, f * g - b * i, b * h - d * g)
+    let k = 1.0 / (a * p + c * q + e * r)
     .Some(Mat {
-        a: (m.d * m.i - m.f * m.h) * k
-        b: (m.f * m.g - m.b * m.i) * k
-        c: (m.e * m.h - m.c * m.i) * k
-        d: (m.a * m.i - m.e * m.g) * k
-        e: (m.c * m.f - m.d * m.e) * k
-        f: (m.b * m.e - m.a * m.f) * k
-        g: if straight { 0.0 } else { g }
-        h: if straight { 0.0 } else { h }
-        i: if straight { 1.0 } else { i }
+        a: (p * k).to_f32(), b: (q * k).to_f32(), g: (r * k).to_f32()
+        c: ((e * h - c * i) * k).to_f32(), d: ((a * i - e * g) * k).to_f32(), h: ((c * g - a * h) * k).to_f32()
+        e: ((c * f - d * e) * k).to_f32(), f: ((b * e - a * f) * k).to_f32(), i: ((a * d - b * c) * k).to_f32()
     })
 }
 pub fn Mat.w(m: Mat, x: f32, y: f32) -> f32 { m.g * x + m.h * y + m.i }

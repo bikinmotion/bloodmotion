@@ -1,7 +1,7 @@
 /// `snapshot`: pictures of a page at chosen moments, with contact sheets to look at.
 namespace kilat.app
 
-pub fn snapshot(o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+pub fn snapshot(o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
     for i in o.idle { std.sys.Stdio.eprintln("$i has no meaning here and is ignored") }
     if o.review && o.at != "" { fail Wrong { title: "Invalid option", hint: "--review picks its own moments. Use it without --at." } }
     let s = Stage.open(o)?
@@ -13,51 +13,97 @@ pub fn snapshot(o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.ta
     let gone: str = "0"
     if o.out != "" && !o.keep_names { gone = kilat.media.output("cd $q && find . -maxdepth 1 -type f \\( -name 'frame-[0-9]*-at-*s.png' -o -name 'beat-[0-9]*-at-*s.png' -o -name 'seam-[0-9]*-at-*s.png' -o -name 'at-*s.png' -o -name 'contact-sheet*.jpg' -o -name 'review-*.jpg' \\) -print -delete | wc -l").trim().clone() }
     let shots = look(mut s, "snapshot({duration:${s.page.info[2]},dir:${json_text(dir)},at:${json_text(o.at)},range:${json_text(o.range)},frames:${json_text(o.frames)},review:${o.review},keep:${o.keep_names},noEnd:${o.no_end}})")?
-    // All pictures go through one encoder and get their names afterwards.
-    let made = "$dir/.new-${now_ms()}"
-    std.sys.Fs.make_dir_all(made)?
     let names: Vec<str> = []
-    let .Some(to) = kilat.media.Stream.open("ffmpeg -v error -nostdin -f rawvideo -pix_fmt rgba -s ${s.w}x${s.h} -r 1 -i - -c:v png -pix_fmt rgb24 -compression_level 2 -start_number 0 -f image2 -y ${kilat.media.quoted("$made/%d.png")}", "w") else { fail Wrong { title: "Snapshot failed", hint: "ffmpeg did not start." } }
-    let px: Vec<u8> = []
-    let last: f64 = -1.0
+    let list: Vec<Still> = []
     for l in shots.split("\n") {
         let cut = std.text.find(l, "\t") ?? 0
         if cut == 0 { continue }
-        let t = std.num.parse_f64(l[0..cut]) ?? 0.0
-        if t != last { s.draw(t, mut px); last = t }
-        if !to.put(px) { break }
         names.push(l[cut + 1..].clone())
+        add_still(mut list, std.num.parse_f64(l[0..cut]) ?? 0.0, l[cut + 1..].clone())
     }
-    let code = to.close()
-    if code != 0 { std.sys.Fs.remove_tree(made)?; fail Wrong { title: "Snapshot failed", hint: "ffmpeg could not write the pictures into $dir." } }
-    for i in 0..names.len() { std.sys.Fs.rename("$made/$i.png", "$dir/${names[i]}")? }
-    std.sys.Fs.remove_tree(made)?
+    let found: Vec<str> = []
+    if !(s.take_together(list, dir, mut found)?) {
+        let px: Vec<u8> = []
+        for x in list { s.take(x, dir, mut px)? }
+        look_for(mut s.page)
+        found.push(found_in(mut s.page))
+    }
     let sheets = look(mut s, "sheets(${s.w},${s.h})")?
-    let bad: Vec<str> = []
+    let pages: Vec<Vec<str>> = []
     for l in sheets.split("\n") {
         let f: Vec<str> = []
         for x in l.split("\t") { f.push(x.clone()) }
-        if f.len() < 4 { continue }
-        if !draw_sheet(dir, f[0], std.text.parse_u64(f[1]) ?? 1, std.text.parse_u64(f[2]) ?? 1, f[3])? { bad.push(json_text("${f[0]} could not be written")) }
+        if f.len() >= 4 { pages.push(f) }
     }
-    look_for(mut s.page)
+    s.draw_sheets(dir, pages)?
+    let bad: Vec<str> = []
+    for f in pages { if !there("$dir/${f[0]}") { bad.push(json_text("${f[0]} could not be written")) } }
     let list: Vec<Found> = []
     add_found(mut list, found_in(mut s.page))
     for f in list { if f.bad() { bad.push(json_text(f.told())); if !o.json { std.sys.Stdio.eprintln(f.told()) } } }
     let told = look(mut s, "envelope({cleared:$gone,warnings:[${std.text.join(bad, ",")}]})")?
     if o.json { say(told) } else { for n in names { say("$dir/$n") }; for l in sheets.split("\n") { if (try std.text.find(l, "\t")).ok() is .Some(i) { say("$dir/${l[0..i]}") } } }
 }
+/// Whether more than one picture is wanted: then it pays that copies share them.
+fn Order.many(o: Order) -> bool { o.review || if o.at == "" { o.frames.trim() != "1" } else { !o.no_end || o.at.contains(",") } }
+/// A moment of the film, and the files that show it.
+priv struct Still { t: f64, files: Vec<str> }
+/// Puts a file where its moment belongs: the page only goes forward, as in a render.
+priv fn add_still(mut v: Vec<Still>, t: f64, move file: str) {
+    let i = v.len()
+    while i > 0 && v[i - 1].t > t { i -= 1 }
+    if i > 0 && v[i - 1].t == t { v[i - 1].files.push(file) } else { let _ = (try v.insert(i, Still { t, files: [file] })).ok() }
+}
+/// Draws one of them and writes its files.
+fn Stage.take(mut s: Stage, x: Still, dir: str, mut px: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+    s.draw(x.t, mut px)
+    let made = image.Image { w: s.w, h: s.h, pixels: std.mem.replace(mut px, []) }
+    let bytes = image.png_encode(made) catch { _ => { fail Wrong { title: "Snapshot failed", hint: "The picture at ${x.t}s is too large." } } }
+    px = std.mem.replace(mut made.pixels, [])
+    for f in x.files { std.sys.Fs.write("$dir/$f", bytes)? }
+}
+/// Lets copies of this process share the moments. Says no when it did not come to that.
+fn Stage.take_together(mut s: Stage, list: Vec<Still>, dir: str, mut found: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+    if list.len() < 2 { return false }
+    // What scripts work out for the first moment, everybody needs.
+    s.page.seek(list[0].t)
+    let .Some(c) = s.split(list.len())? else { return false }
+    if c.seat > 0 {
+        let px: Vec<u8> = []
+        while c.next() is .Some(u) {
+            s.take(list[u.0], dir, mut px)?
+            if u.0 + 1 == list.len() { look_for(mut s.page) }
+            c.done(u)
+        }
+        s.leave(c)?
+    }
+    let fine = c.heard(mut found)
+    if !fine { found.clear() }
+    std.sys.Fs.remove_tree(c.work)?
+    fine
+}
+/// Draws contact sheets: file, width, height and page of each. Several are shared among copies too.
+fn Stage.draw_sheets(mut s: Stage, dir: str, pages: Vec<Vec<str>>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+    for f in pages { let _ = (try std.sys.Fs.remove("$dir/${f[0]}")).ok() }
+    if pages.len() > 1 {
+        if s.split(pages.len())? is .Some(c) {
+            if c.seat > 0 { while c.next() is .Some(u) { draw_sheet(dir, pages[u.0])?; c.done(u) }; s.leave(c)? }
+            let nothing: Vec<str> = []
+            let _ = c.heard(mut nothing)
+            std.sys.Fs.remove_tree(c.work)?
+        }
+    }
+    for f in pages { if !there("$dir/${f[0]}") { draw_sheet(dir, f)? } }
+}
 /// Draws a contact sheet with this engine: a small page without scripts.
-fn draw_sheet(dir: str, name: str, w: u64, h: u64, html: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } fails { std.sys.IoError } {
-    let p = kilat.dom.Page.open(dir, w.to_f32(), h.to_f32())
-    p.files.pack = font_pack()
-    p.load(html)
+fn draw_sheet(dir: str, f: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError } {
+    let (w, h) = (std.text.parse_u64(f[1]) ?? 1, std.text.parse_u64(f[2]) ?? 1)
+    let p = kilat.dom.Page.open(dir, font_pack(), w.to_f32(), h.to_f32())
+    p.load(f[3])
     p.layout()
     p.record()
     let px: Vec<u8> = []
     let scene = kilat.gfx.Scene { ops: std.mem.replace(mut p.paint.ops, []) }
     p.paint.raster.render(scene, w.to_u32(), h.to_u32(), kilat.gfx.Color { r: 0.1, g: 0.1, b: 0.1, a: 1.0 }, mut px)
-    let .Some(to) = kilat.media.Stream.open("ffmpeg -v error -nostdin -f rawvideo -pix_fmt rgba -s ${w}x$h -i - -frames:v 1 -q:v 3 -pix_fmt yuvj420p -y ${kilat.media.quoted("$dir/$name")}", "w") else { return false }
-    let _ = to.put(px)
-    to.close() == 0
+    if (try image.jpeg_encode_420(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: px }, 90)).ok() is .Some(b) { std.sys.Fs.write("$dir/${f[0]}", b)? }
 }

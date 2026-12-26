@@ -142,6 +142,8 @@ fn Plan.reads(p: Plan, id: u32) -> bool {
     false
 }
 
+/// Keeps far less across frames from now on, for when memory runs short.
+pub fn Raster.slim(mut r: Raster) { r.store.keep.room = 48 * 1024 * 1024; r.store.keep.step(); r.store.spare = [] }
 /// Forgets what earlier frames left behind to be used again. A frame has to come out the same without it, and `tools/steady` checks that.
 pub fn Raster.forget(mut r: Raster) { r.last = Last.new(); r.bench = Bench.new(); r.store.keep = Keep.new() }
 /// For each tile of 128 x 64 pixels, row by row: does it show the same as in the frame before? Nothing when no frame was drawn yet.

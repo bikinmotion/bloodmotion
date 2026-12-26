@@ -11,9 +11,13 @@ export REF=${REF:-$SUITE/bloodmotion-refs}
 export HF=${HF:-$SUITE/blood-engine/bench/node_modules}
 export CHROME=${CHROME:-/opt/judge/chrome-headless-shell}
 
+# The version of the program, which stands in one place only.
+version() { sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$TOP/app/doctor.blood"; }
+
 # slot <kind> <n> <command...>: runs the command once one of n places for that kind of work is free on this machine.
 slot() {
   local kind=$1 n=$2 i r; shift 2
+  command -v flock > /dev/null || { "$@"; return; }
   while :; do
     i=0; while [ $i -lt $n ]; do
       exec 9>/tmp/bloodmotion-$kind-$i.lock

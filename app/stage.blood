@@ -16,6 +16,8 @@ pub struct Stage {
     found: Vec<str> = []
     /// How many microseconds decoders may need before each frame of the film can be drawn.
     early: Vec<f64> = []
+    /// This copy does what nobody else would. It stopped before all was done, because memory ran short.
+    alone: bool = false, stopped: bool = false
     watch: Watch = Watch { at: 0, spent: [0; 9] }
 }
 
@@ -28,14 +30,14 @@ fn Watch.lap(mut w: Watch, k: u64) needs { kilat.media.Pipe } { let now = kilat.
 fn Watch.tell(w: Watch) -> str { let v: str = "spent"; for i in 0..9u64 { v.push(" ${DUTIES[i]} ${w.spent[i] / 1000}") }; v }
 
 /// Where the font pack is: named by KILAT_FONTS, or next to the program, or one folder up as in a checkout.
-fn font_pack() -> str needs { std.sys.Fs, std.sys.Env } {
+fn font_pack() -> str needs { std.sys.Fs, std.sys.Env, kilat.js.Vm } {
     let named = std.sys.Env.var("KILAT_FONTS") ?? ""
     if named != "" { return named }
     let dir = home()
     if (try std.sys.Fs.exists("$dir/fonts")).ok() ?? false { "$dir/fonts" } else { "$dir/../fonts" }
 }
 /// The folder of the program.
-fn home() -> str needs { std.sys.Fs } { folder_of((try std.sys.Fs.read_link("/proc/self/exe")).ok() ?? "") }
+fn home() -> str needs { kilat.js.Vm } { folder_of(kilat.js.program()) }
 
 /// The page, ready to be moved through time. `before` is a script that runs ahead of everything else.
 fn open_page(file: str, prelude: str, full: bool, before: str, scale: f64, clear: bool) -> kilat.dom.Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
@@ -48,9 +50,8 @@ fn open_page(file: str, prelude: str, full: bool, before: str, scale: f64, clear
 fn read_page(file: str) -> kilat.dom.Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, kilat.js.Vm } fails { std.sys.IoError } {
     kilat.js.Vm.open()
     let html = std.text.from_utf8(std.sys.Fs.read(file)?) ?? ""
-    let p = kilat.dom.Page.open(folder_of(file), 1920.0, 1080.0)
+    let p = kilat.dom.Page.open(folder_of(file), font_pack(), 1920.0, 1080.0)
     p.load(html)
-    p.files.pack = font_pack()
     if !((try std.sys.Fs.exists("${p.files.pack}/names.json")).ok() ?? false) { std.sys.Stdio.eprintln("no font pack at ${p.files.pack}, letters will come out in other fonts. Set KILAT_FONTS") }
     p
 }

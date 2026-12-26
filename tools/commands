@@ -47,4 +47,4 @@ try check-unsupported 1 'js "sorted(u[\"kind\"]+\" \"+u[\"name\"] for u in r[\"u
 try doctor 0 'js "r[\"ok\"] and r[\"renderReady\"] and any(c[\"name\"]==\"FFmpeg\" for c in r[\"checks\"])"' doctor --json
 J
 echo '{"word":"File","nope":1}' > v.json; echo '[{"name":"one","word":"A"},{"name":"two","word":"B"}]' > rows.json
-grep -v '^$' jobs | xargs -d '\n' -P "${JOBS:-3}" -I{} bash -c '{}' 2>&1 | sort > result; grep -v '^ok' result; n=$(grep -c '^ok' result); m=$(grep -c . jobs); echo "$n of $m are right"; [ "$n" = "$m" ]
+grep -v '^$' jobs | tr '\n' '\0' | xargs -0 -P "${JOBS:-3}" -n 1 bash -c 2>&1 | sort > result; grep -v '^ok' result; n=$(grep -c '^ok' result); m=$(grep -c . jobs); echo "$n of $m are right"; [ "$n" = "$m" ]

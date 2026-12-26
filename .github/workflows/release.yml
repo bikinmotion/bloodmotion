@@ -1,0 +1,58 @@
+# main is the branch of releases. When a version that has no release yet arrives there, it is built, tested on every platform and published.
+name: release
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
+jobs:
+  version:
+    if: github.repository == 'bikinmotion/bloodmotion' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs: { version: "${{ steps.v.outputs.version }}", new: "${{ steps.v.outputs.new }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' app/doctor.blood); [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          new=true; ! gh release view "v$v" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || new=false
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "new=$new" >> "$GITHUB_OUTPUT"; echo "version $v, new: $new" >> "$GITHUB_STEP_SUMMARY"
+  build:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/build.yml
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", V: "${{ needs.version.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'bloodmotion-*', merge-multiple: true, path: files }
+      - run: |
+          cd files; rm SHA256SUMS
+          for k in linux-x86_64 linux-arm64 macos-arm64; do [ -s "bloodmotion-$V-$k.tar.gz" ]; done
+          sha256sum -- * > SHA256SUMS; cat SHA256SUMS
+      - run: |
+          awk -v h="## $V" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md; [ -s notes.md ]
+          # The files go up while nobody sees the release yet.
+          gh release create "v$V" files/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "bloodmotion $V" --notes-file notes.md --draft
+          gh release edit "v$V" -R "$GITHUB_REPOSITORY" --draft=false --latest
+  # The release as a user gets it, over the network.
+  install:
+    needs: publish
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/tests/install.sh
+      - if: runner.os == 'macOS'
+        run: bash tests/install.sh
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/install.ps1

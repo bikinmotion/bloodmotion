@@ -6,9 +6,9 @@
 const H = G.__kilat.host, SET = G.__kilat.set, LOG = 33, READ = 37, KNOW = 90;
 const found = new Map(), chromeCss = new Set(CHROME.css), props = new Set(KNOWN.props), words = new Set(KNOWN.words), tags = new Set(KNOWN.tags);
 const cut = s => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > 90 ? s.slice(0, 87) + '...' : s; };
-// kind and name make a finding, `where` is the first place, `effect` says whether the picture differs.
+// kind and name make a finding, `where` is the first place, `at` the moment it first showed, and `count` how often it did at that moment. `effect` says whether the picture differs.
 let mute = false;
-const note = (kind, name, where, harmless) => { if (mute) return; name = cut(name); const k = kind + '\t' + name, f = found.get(k); if (f) { f.count++; if (!harmless) f.effect = 'picture differs'; } else found.set(k, { kind, name, where: cut(where || ''), count: 1, effect: harmless ? 'harmless' : 'picture differs' }); };
+const note = (kind, name, where, harmless) => { if (mute) return; name = cut(name); const k = kind + '\t' + name, f = found.get(k), at = G.__kilat.at(); if (f) { if (f.at === at) f.count++; if (!harmless) f.effect = 'picture differs'; } else found.set(k, { kind, name, where: cut(where || ''), count: 1, at, effect: harmless ? 'harmless' : 'picture differs' }); };
 const once = f => { const m = new Map(); return k => { if (!m.has(k)) m.set(k, f(k)); return m.get(k); }; };
 const place = el => { try { let s = el._tag || el.tagName.toLowerCase(); const id = el.getAttribute('id'), c = el.getAttribute('class'); if (id) s += '#' + id; if (c) s += '.' + c.trim().split(/\s+/).slice(0, 3).join('.'); return s; } catch { return ''; } };
 
@@ -187,5 +187,5 @@ G.__kilat.mute = v => { mute = v; };
 G.__kilat.audit = () => { try { look(); hooks(); } catch (e) { note('report', 'the report itself failed: ' + e, String(e.stack || '').split('\n')[0]); } };
 // An error the page would also throw in Chrome (a name that Chrome does not have either) is the page's own fault. Of the others nobody knows.
 const errors = () => { for (const e of new Set(G.__errors || [])) { const m = /Can't find variable: ([\w$]+)/.exec(e); if (!(m && !CHROME.globals.includes(m[1]))) note('script error', e, ''); } };
-G.__kilat.findings = () => { errors(); return H(LOG, 'give', [...found.values()].map(f => [f.kind, f.name, f.effect, f.count, f.where].join('\t')).join('\n')); };
+G.__kilat.findings = () => { errors(); return H(LOG, 'give', [...found.values()].map(f => [f.kind, f.name, f.effect, f.count, f.where, f.at].join('\t')).join('\n')); };
 }

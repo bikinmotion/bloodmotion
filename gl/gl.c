@@ -120,6 +120,10 @@ static int open_driver(void) {
 /* Whether all this goes on working in the copies of a process that splits: nothing is open yet, or the software driver works without threads of its own,
    which are those that draw and those that write compiled shaders to disk. A copy does not have them, and would wait for them forever. */
 int32_t kgl_splits(void) {
+#ifdef __APPLE__
+    /* The frameworks of macOS stop a copy that goes on without starting its program again. */
+    return 0;
+#endif
     const char *draw = getenv("LP_NUM_THREADS"), *disk = getenv("MESA_SHADER_CACHE_DISABLE");
     return !screen || (soft && draw && !strcmp(draw, "0") && disk && !strcmp(disk, "true"));
 }

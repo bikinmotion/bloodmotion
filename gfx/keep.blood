@@ -8,8 +8,8 @@ struct Kept { key: u64, used: u64, x: i32, y: i32, w: u32, h: u32, px: Vec<u8>, 
 /// Bytes kept before the ones unused for longest go.
 priv const KEEP_MAX: u64 = 384 * 1024 * 1024
 
-/// `seen` are the keys that were asked for once.
-struct Keep { slots: Vec<Kept>, places: Map<u64, u32>, free: Vec<u32>, bytes: u64, now: u64, seen: Map<u64, bool> }
+/// `seen` are the keys that were asked for once. `room` is how many bytes may be kept.
+struct Keep { slots: Vec<Kept>, places: Map<u64, u32>, free: Vec<u32>, bytes: u64, now: u64, seen: Map<u64, bool>, room: u64 = KEEP_MAX }
 
 fn Keep.new() -> Keep { Keep { slots: [], places: Map.new(), free: [], bytes: 0, now: 1, seen: Map.new() } }
 
@@ -48,7 +48,7 @@ fn Keep.fill(mut k: Keep, slot: u32, x: i32, y: i32, w: u32, h: u32, move px: Ve
 }
 /// Starts a new frame. Drops the oldest pixels while there are too many, but none of the frame just drawn.
 fn Keep.step(mut k: Keep) {
-    while k.bytes > KEEP_MAX {
+    while k.bytes > k.room {
         let oldest: u64 = k.now
         let pick: u64 = 0
         for i in 0..k.slots.len() {

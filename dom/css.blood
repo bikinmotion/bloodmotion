@@ -46,7 +46,7 @@ pub struct Layer { pub name: str, pub up: u32, pub rank: u32 }
 pub struct When { pub name: str, pub cond: str, pub up: u32 }
 /// A custom property with a type, from `@property`.
 pub struct Prop { pub name: str, pub syntax: str, pub inherits: bool, pub first: str }
-pub struct Key { pub at: f32, pub ease: str, pub decls: Vec<Decl> }
+pub struct Key { pub at: f64, pub ease: str, pub decls: Vec<Decl> }
 pub struct Keyframes {
     pub name: str, pub keys: Vec<Key>
     /// Whether they move the box, change how much shows through it, and move it other than straight.
@@ -743,7 +743,7 @@ priv fn parse_keys(s: str) -> Vec<Key> {
         // Chrome reads this easing before variables are known. One it cannot read counts as not written, so the element's own holds.
         if !is_ease(ease) || ease.contains("var(") { ease = "" }
         for t in split(s[i..open], ',') {
-            let at: f32 = if t == "from" { 0.0 } else if t == "to" { 1.0 } else { number(t) / 100.0 }
+            let at: f64 = if t == "from" { 0.0 } else if t == "to" { 1.0 } else { real(t) / 100.0 }
             out.push(Key { at, ease: ease.clone(), decls: decls.clone() })
         }
         i = close + 1
@@ -819,6 +819,13 @@ pub fn number(s: str) -> f32 {
     let i: u64 = 0
     while i < s.len() && is_space(s.byte(i)) { i += 1 }
     (read_number(s, mut i) ?? 0.0).to_f32()
+}
+
+/// The same with all its digits, for times: whether an animation has come to its next step is a matter of the last one.
+pub fn real(s: str) -> f64 {
+    let i: u64 = 0
+    while i < s.len() && is_space(s.byte(i)) { i += 1 }
+    read_number(s, mut i) ?? 0.0
 }
 
 /// A number in the attributes of a drawing. Blink adds the digits up one by one in single precision, so the last bit is its own.

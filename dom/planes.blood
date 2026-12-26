@@ -110,22 +110,12 @@ priv fn by_depth(list: Vec<Plane>, mut out: Vec<Plane>) {
     for q in if seen { over } else { under } { out.push(q.clone()) }
     by_depth(if seen { front } else { back }, mut out)
 }
+priv fn corners_told(pts: Vec<[f64; 3]>) -> Vec<str> { let v: Vec<str> = []; for q in pts { v.push(" (${q[0]} ${q[1]} ${q[2]})") }; v }
 /// What the lines leave of the surface drawn on.
 priv fn Plane.mask(p: Plane, frame: Hull) -> Option<kilat.geom.Path> {
     let (x0, y0, x1, y1) = (frame.x0.to_f64() - 16.0, frame.y0.to_f64() - 16.0, frame.x1.to_f64() + 16.0, frame.y1.to_f64() + 16.0)
     let pts: Vec<(f64, f64)> = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    for c in p.cuts {
-        let left: Vec<(f64, f64)> = []
-        let n = pts.len()
-        for i in 0..n {
-            let (a, b) = (pts[i], pts[(i + 1) % n])
-            let (u, v) = (c[0] * a.0 + c[1] * a.1 + c[2], c[0] * b.0 + c[1] * b.1 + c[2])
-            if u >= 0.0 { left.push(a) }
-            if (u > 0.0 && v < 0.0) || (u < 0.0 && v > 0.0) { let t = u / (u - v); left.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)) }
-        }
-        pts = left
-        if pts.len() < 3 { return .None }
-    }
+    for c in p.cuts { pts = kept_by(pts, c); if pts.len() < 3 { return .None } }
     let path = kilat.geom.Path.new()
     for i in 0..pts.len() { if i == 0 { path.move_to(pts[i].0.to_f32(), pts[i].1.to_f32()) } else { path.line_to(pts[i].0.to_f32(), pts[i].1.to_f32()) } }
     path.close()
@@ -135,16 +125,39 @@ priv fn Plane.mask(p: Plane, frame: Hull) -> Option<kilat.geom.Path> {
 /// Where a map takes a point of the plane.
 priv fn onto(m: Wide, x: f64, y: f64) -> (f64, f64) { let w = m.g * x + m.h * y + m.i; ((m.a * x + m.c * y + m.e) / w, (m.b * x + m.d * y + m.f) / w) }
 /// What Chrome shows of a piece of an off-screen surface that a plane has cut: it lays the outline of the piece down from the corner of the surface and not from the origin of its space, so the outline is off by that corner.
-priv fn Plane.piece(p: Plane, m: Wide, corner: (f64, f64)) -> kilat.geom.Path {
+priv fn Plane.piece(p: Plane, m: Wide, corner: (f64, f64), frame: Hull) -> kilat.geom.Path {
     let path = kilat.geom.Path.new()
     let .Some(back) = m.invert() else { return path }
-    for i in 0..p.pts.len() {
-        let (x, y) = onto(back, p.pts[i][0], p.pts[i][1])
-        let q = onto(m, x - corner.0, y - corner.1)
-        if i == 0 { path.move_to(q.0.to_f32(), q.1.to_f32()) } else { path.line_to(q.0.to_f32(), q.1.to_f32()) }
+    let raw: Vec<[f64; 3]> = []
+    for q in p.pts { let (x, y) = onto(back, q[0], q[1]); let (u, v) = (x - corner.0, y - corner.1); raw.push([m.a * u + m.c * v + m.e, m.b * u + m.d * v + m.f, m.g * u + m.h * v + m.i]) }
+    // That may have brought a part of it behind the eye.
+    let pts: Vec<(f64, f64)> = []
+    for i in 0..raw.len() {
+        let (a, b) = (raw[i], raw[(i + 1) % raw.len()])
+        if a[2] >= EYE { pts.push((a[0] / a[2], a[1] / a[2])) }
+        if (a[2] >= EYE) != (b[2] >= EYE) { let t = (EYE - a[2]) / (b[2] - a[2]); pts.push(((a[0] + (b[0] - a[0]) * t) / EYE, (a[1] + (b[1] - a[1]) * t) / EYE)) }
     }
-    path.close()
+    // What lies far beyond the surface drawn on would only cost digits.
+    let (x0, y0, x1, y1) = (frame.x0.to_f64() - 4096.0, frame.y0.to_f64() - 4096.0, frame.x1.to_f64() + 4096.0, frame.y1.to_f64() + 4096.0)
+    let sides: Vec<[f64; 3]> = [[1.0, 0.0, -x0], [0.0, 1.0, -y0], [-1.0, 0.0, x1], [0.0, -1.0, y1]]
+    for c in sides { pts = kept_by(pts, c) }
+    for i in 0..pts.len() { if i == 0 { path.move_to(pts[i].0.to_f32(), pts[i].1.to_f32()) } else { path.line_to(pts[i].0.to_f32(), pts[i].1.to_f32()) } }
+    if pts.len() > 0 { path.close() }
     path
+}
+/// So far in front of the eye a plane still is drawn, as Skia has it.
+priv const EYE: f64 = 1.0 / 16384.0
+/// What a line keeps of the shape around some points.
+priv fn kept_by(pts: Vec<(f64, f64)>, c: [f64; 3]) -> Vec<(f64, f64)> {
+    let left: Vec<(f64, f64)> = []
+    let n = pts.len()
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n])
+        let (u, v) = (c[0] * a.0 + c[1] * a.1 + c[2], c[0] * b.0 + c[1] * b.1 + c[2])
+        if u >= 0.0 { left.push(a) }
+        if (u > 0.0 && v < 0.0) || (u < 0.0 && v > 0.0) { let t = u / (u - v); left.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)) }
+    }
+    left
 }
 
 /// The scene that the layer or the surface at layer `i` is a plane of, or 0. `e` is the effect they are drawn in.
@@ -195,6 +208,7 @@ fn Painter.lay_scene(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kilat.g
     }
     let sorted: Vec<Plane> = []
     by_depth(list, mut sorted)
+    if o.tell { for p in sorted { o.told.push("plane ${p.at} of ${parts.len()} faces ${p.face[0]} ${p.face[1]} ${p.face[2]}, corners${std.text.join(corners_told(p.pts), "")}, cut ${p.cuts.len()} times") } }
     let still = sorted.len() == parts.len()
     for k in 0..sorted.len() { if sorted[k].at != k || sorted[k].cuts.len() > 0 { still = false } }
     if still { return }
@@ -205,7 +219,7 @@ fn Painter.lay_scene(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kilat.g
         let (a, z) = spans[p.at]
         let cut = p.cuts.len() > 0
         if cut {
-            let path = if corner[p.at] is .Some(c) { p.piece(c.0, c.1) } else { match p.mask(frame) { .Some(m) => m, .None => { continue } } }
+            let path = if corner[p.at] is .Some(c) { p.piece(c.0, c.1, frame) } else { match p.mask(frame) { .Some(m) => m, .None => { continue } } }
             out.push(.Clip { path, even_odd: false, mat: kilat.geom.Mat {}, crisp: true })
         }
         for k in a..z { out.push(tail[k].clone()) }

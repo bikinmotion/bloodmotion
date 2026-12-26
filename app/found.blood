@@ -1,24 +1,26 @@
 /// What a page asks for and this engine does not do: collected from the report script (dom/audit.js) and from the engine itself, one line per finding.
 namespace kilat.app
 
-/// One finding. `effect` is `picture differs`, `sound differs` or `harmless`.
-pub struct Found { kind: str, name: str, effect: str, count: u64, place: str }
+/// One finding. `effect` is `picture differs`, `sound differs` or `harmless`. It first showed `at` second of the film, at `place`, and at that moment `count` times.
+pub struct Found { kind: str, name: str, effect: str, count: u64, place: str, at: f64 }
 
 fn Found.line(f: Found) -> str { "${f.kind}\t${f.name}\t${f.effect}\t${f.count}\t${f.place}" }
 fn Found.bad(f: Found) -> bool { f.effect != "harmless" }
 fn Found.told(f: Found) -> str { "not supported: ${f.kind} ${f.name}${if f.place == "" { "" } else { " (${f.place})" }}${if f.count > 1 { ", ${f.count} times" } else { "" }}, ${f.effect}" }
 fn Found.json(f: Found) -> str { "{\"kind\":${json_text(f.kind)},\"name\":${json_text(f.name)},\"where\":${json_text(f.place)},\"count\":${f.count},\"effect\":${json_text(f.effect)}}" }
 
-/// Adds the findings of `text` to a list. The same finding of two processes counts once, with the higher count.
+/// Adds the findings of `text` to a list. Of two processes with the same finding the one that saw it first tells where and how often, so it does not matter how they shared the film.
 fn add_found(mut list: Vec<Found>, text: str) {
     for l in text.split("\n") {
         let v: Vec<str> = []
         for x in l.split("\t") { v.push(x.clone()) }
         if v.len() < 5 { continue }
-        let n = std.text.parse_u64(v[3]) ?? 1
-        let at: Option<u64> = .None
-        for i in 0..list.len() { if list[i].kind == v[0] && list[i].name == v[1] { at = .Some(i) } }
-        if at is .Some(i) { if n > list[i].count { list[i].count = n }; if v[2] != "harmless" { list[i].effect = v[2].clone() } } else { list.push(Found { kind: v[0].clone(), name: v[1].clone(), effect: v[2].clone(), count: n, place: v[4].clone() }) }
+        let f = Found { kind: v[0].clone(), name: v[1].clone(), effect: v[2].clone(), count: std.text.parse_u64(v[3]) ?? 1, place: v[4].clone(), at: if v.len() > 5 { std.num.parse_f64(v[5]) ?? 0.0 } else { 0.0 } }
+        let had: Option<u64> = .None
+        for i in 0..list.len() { if list[i].kind == f.kind && list[i].name == f.name { had = .Some(i) } }
+        let .Some(i) = had else { list.push(f); continue }
+        if f.at < list[i].at || (f.at == list[i].at && f.count > list[i].count) { list[i].at = f.at; list[i].count = f.count; list[i].place = f.place.clone() }
+        if f.bad() { list[i].effect = f.effect.clone() }
     }
 }
 /// Looks at the page as it stands now.
@@ -36,8 +38,10 @@ fn found_list(list: Vec<Found>) -> str { let v: Vec<str> = []; for f in list { v
 
 test "findings of two processes are one" {
     let l: Vec<Found> = []
-    add_found(mut l, "css property\tzoom: 2\tharmless\t1\tdiv")
+    add_found(mut l, "css property\tzoom: 2\tharmless\t1\tdiv\t2.5")
     add_found(mut l, "css property\tzoom: 2\tpicture differs\t3\tdiv\nelement\tmeter\tpicture differs\t1\tmeter")
     assert l.len() == 2
     assert l[0].count == 3 && l[0].bad()
+    add_found(mut l, "css property\tzoom: 2\tharmless\t9\tp\t1")
+    assert l[0].count == 3 && l[0].place == "div" && l[0].bad()
 }

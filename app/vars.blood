@@ -28,7 +28,7 @@ fn fit_variables(mut p: kilat.dom.Page, o: Order) needs { std.sys.Fs, std.sys.St
 struct Task { row: u64, out: str, from: u64, stream: kilat.media.Stream }
 
 /// Renders one film per row, a few at a time, and keeps `manifest.json` up to date.
-fn render_batch(o: Order, args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+fn render_batch(o: Order, args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
     let p = read_page(o.file)?
     if p.run(VARS, "variables") is .Some(e) { fail Wrong { title: "Render failed", hint: e.clone() } }
     let .Some(b) = (try std.sys.Fs.read(o.batch)).ok() else { fail Wrong { title: "Could not read --batch", hint: "${o.batch} cannot be read." } }
@@ -70,7 +70,7 @@ fn render_batch(o: Order, args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.En
             std.sys.Fs.write("$work/$next.json", bytes_of(values))?
             write_list(ask(mut p, "row($next,'running',${now_ms()})")?, list)?
             if !o.quiet && !o.json { std.sys.Stdio.eprintln("row $next: $to") }
-            if kilat.media.Stream.open("exec \"$$(readlink /proc/$$PPID/exe)\" render$words --quiet --variables-file ${kilat.media.quoted("$work/$next.json")} -o ${kilat.media.quoted(to)} 2>&1", "r") is .Some(s) { running.push(Task { row: next, out: to, from: std.perf.now_ns(), stream: s }) }
+            if kilat.media.Stream.open("exec ${kilat.media.quoted(kilat.js.program())} render$words --quiet --variables-file ${kilat.media.quoted("$work/$next.json")} -o ${kilat.media.quoted(to)} 2>&1", "r") is .Some(s) { running.push(Task { row: next, out: to, from: std.perf.now_ns(), stream: s }) }
             next += 1
         }
         if running.len() == 0 { break }
@@ -94,5 +94,5 @@ fn render_batch(o: Order, args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.En
 }
 fn bytes_of(s: str) -> Vec<u8> { let b: Vec<u8> = Vec.with_capacity<u8>(s.len()); for i in 0..s.len() { b.push(s.byte(i)) }; b }
 fn write_list(text: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write("$to.new", bytes_of(text))?; std.sys.Fs.rename("$to.new", to)? }
-fn now_ms() -> str needs { kilat.media.Pipe } { kilat.media.output("date +%s%3N").trim().clone() }
+fn now_ms() -> str needs { std.sys.Clock } { "${std.sys.Clock.wall().ns / 1000000}" }
 fn stamp_now() -> str needs { kilat.media.Pipe } { kilat.media.output("date +%Y-%m-%d_%H-%M-%S").trim().clone() }

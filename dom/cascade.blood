@@ -50,7 +50,7 @@ pub struct Cascade {
     priv hits: Vec<Option<Hits>>
     /// Content box sizes of size containers from the last layout, by node.
     pub sizes: Map<u32, (f32, f32)>
-    pub now: f32
+    pub now: f64
     pub vw: f32
     pub vh: f32
     /// Whether a container unit was read, so a container that changes size needs a second pass.
@@ -633,7 +633,7 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
     let anims = st.anims.all()
     if c.sheet.moves_vars && anims.len() > 0 {
         // Animations of custom properties come before all that reads them.
-        let now = if which == REAL { most_zero(c.now - clip_start(d, n)) } else { c.now }
+        let now = if which == REAL { on_clock(most_zero(c.now - clip_start(d, n))) } else { on_clock(c.now) }
         let here = c.own_units(st.inh, u)
         let own: Map<str, str> = Map.new()
         for a in anims { for x in animate_vars(c.sheet, c.vars, a, now, st, here) { own.insert(x.prop.clone(), x.value.clone()) } }
@@ -659,7 +659,7 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
     if d.nodes[n.to_u64()].motion.len() > 0 || d.nodes[n.to_u64()].told.len() > 0 { c.moved_by_script(d, n, which, list, mut st, up, u) }
     if anims.len() > 0 {
         if !c.moving.contains(n) { c.moving.push(n) }
-        let now = if which == REAL { most_zero(c.now - clip_start(d, n)) } else { c.now }
+        let now = if which == REAL { on_clock(most_zero(c.now - clip_start(d, n))) } else { on_clock(c.now) }
         let here = c.own_units(st.inh, u)
         let (was, laid): (f32, Vec<Decl>) = (st.inh.size, [])
         for a in anims {
@@ -732,7 +732,7 @@ priv fn Cascade.moved_by_script(mut c: Cascade, d: Doc, n: u32, which: u8, list:
         if w.len() < 4 { continue }
         let on = if w[3].contains("before") { BEFORE } else if w[3].contains("after") { AFTER } else { REAL }
         if on != which { continue }
-        let a = Anim { name: w[0].clone(), duration: 1.0, delay: 0.0, count: 1.0, ease: "linear", direction: 0, before: true, after: true, paused: true, at: number(w[1]), live: w[2] == "1", more: w[0].starts_with("__wa+") }
+        let a = Anim { name: w[0].clone(), duration: 1.0, delay: 0.0, count: 1.0, ease: "linear", direction: 0, before: true, after: true, paused: true, at: real(w[1]), live: w[2] == "1" || w[2] == "3", left: w[2] == "2" || w[2] == "3", more: w[0].starts_with("__wa+") }
         let some = filled_frames(c.sheet.frames, c.vars, st.vars, a.name)
         let extra = if some is .Some(x) { animate(x, a, 0.0, own, st, here) } else { animate(c.sheet.frames, a, 0.0, own, st, here) }
         for i in 0..extra.len() { if substitute(c.vars, st.vars, extra[i].value, 0) is .Some(v) { extra[i].value = v } }
@@ -745,13 +745,15 @@ priv fn Cascade.moved_by_script(mut c: Cascade, d: Doc, n: u32, which: u8, list:
     }
     if st.inh.size != was { c.set_again(mut st, list, laid, up, u) }
 }
-priv fn most_zero(v: f32) -> f32 { if v > 0.0 { v } else { 0.0 } }
+/// A script hands the browser milliseconds, and the browser counts in seconds. The last digit is theirs.
+priv fn on_clock(t: f64) -> f64 { t * 1000.0 / 1000.0 }
+priv fn most_zero(v: f64) -> f64 { if v > 0.0 { v } else { 0.0 } }
 /// When the clip around node `n` starts. HyperFrames runs the animations of a clip from there.
-priv fn clip_start(d: Doc, n: u32) -> f32 {
+priv fn clip_start(d: Doc, n: u32) -> f64 {
     let at = n
     while at != NONE && !d.has(at, "data-start") { at = d.nodes[at.to_u64()].parent }
     if at == NONE { return 0.0 }
-    let own = most_zero(number(d.attr(at, "data-start")))
+    let own = most_zero(real(d.attr(at, "data-start")))
     let host = if d.has(at, "data-composition-id") { d.nodes[at.to_u64()].parent } else { at }
     while host != NONE && !d.has(host, "data-composition-id") { host = d.nodes[host.to_u64()].parent }
     if host == NONE { own } else { own + clip_start(d, host) }

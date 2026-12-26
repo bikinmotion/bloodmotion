@@ -758,7 +758,7 @@ const EASES = { linear: [0, 0, 1, 1], ease: [.25, .1, .25, 1], 'ease-in': [.42, 
 const easeOf = text => {
   const t = String(text || 'linear').trim(); let m;
   if (t === 'linear') return x => x; if (t === 'step-start') return easeOf('steps(1,start)'); if (t === 'step-end') return easeOf('steps(1,end)');
-  if (m = /^steps\(\s*(\d+)\s*(?:,\s*([\w-]+)\s*)?\)$/.exec(t)) { const n = +m[1], k = m[2] || 'end', up = /start|both/.test(k) ? 1 : 0, d = k === 'jump-none' ? n - 1 : k === 'jump-both' ? n + 1 : n; return (x, before) => { let c = Math.floor(x * n + 1e-9) + up; if (before && Math.abs(x * n % 1) < 1e-9) c--; if (x >= 0 && c < 0) c = 0; if (x <= 1 && c > d) c = d; return c / d; }; }
+  if (m = /^steps\(\s*(\d+)\s*(?:,\s*([\w-]+)\s*)?\)$/.exec(t)) { const n = +m[1], k = m[2] || 'end', up = /start|both/.test(k) ? 1 : 0, d = k === 'jump-none' ? n - 1 : k === 'jump-both' ? n + 1 : n; return (x, before) => { let c = Math.floor(x * n + up); if (before && x * n % 1 === 0) c--; if (x >= 0 && c < 0) c = 0; if (x <= 1 && c > d) c = d; return c / d; }; }
   if (m = /^linear\((.*)\)$/.exec(t)) { const p = []; for (const s of m[1].split(',')) { const w = s.trim().split(/\s+/), v = +w.find(x => !x.endsWith('%')), q = w.filter(x => x.endsWith('%')).map(x => parseFloat(x) / 100); if (!q.length) p.push([null, v]); for (const x of q) p.push([x, v]); } if (p[0][0] === null) p[0][0] = 0; if (p[p.length - 1][0] === null) p[p.length - 1][0] = 1; for (let i = 1; i < p.length; i++) if (p[i][0] === null) { let j = i; while (p[j][0] === null) j++; const a = p[i - 1][0], n = j - i + 1; for (let k = i; k < j; k++) p[k][0] = a + (p[j][0] - a) * (k - i + 1) / n; }
     return x => { let i = 0; while (i < p.length - 2 && p[i + 1][0] <= x) i++; const [a, b] = [p[i], p[i + 1] || p[i]], d = b[0] - a[0]; return d ? a[1] + (b[1] - a[1]) * (x - a[0]) / d : b[1]; }; }
   const b = EASES[t] || (m = /^cubic-bezier\(([^)]*)\)$/.exec(t)) && m[1].split(',').map(Number); if (!b) throw new TypeError(`'${t}' is not a valid value for easing`);
@@ -778,18 +778,21 @@ const readKeys = k => {
   for (let i = 0; i < n; i++) if (list[i].at === undefined) { let j = i; while (list[j].at === undefined) j++; const a = list[i - 1].at, c = j - i + 1; for (let q = i; q < j; q++) list[q].at = a + (list[j].at - a) * (q - i + 1) / c; }
   return list;
 };
+// So far beside the start or the end of an animation, in milliseconds, Chrome takes a moment for the boundary itself.
+const SLACK = 1e-3;
 class AnimationEffect {
   getTiming() { return { ...this._t }; }
   updateTiming(o = {}) { const t = this._t; for (const k of ['delay', 'endDelay', 'fill', 'iterationStart', 'iterations', 'duration', 'direction', 'easing']) if (o[k] !== undefined) t[k] = o[k]; if (typeof t.duration === 'object' || +t.duration < 0) throw new TypeError(`duration must be non-negative or auto`); this._ease = easeOf(t.easing); this._a?._show(); }
+  // `left`: the value just before a step. Chrome does not look again while the progress stays 0, so with a delay that value still shows at the very start.
   _at(now, back) {
     const t = this._t, d = t.duration === 'auto' ? 0 : +t.duration || 0, n = +t.iterations, all = d && n ? d * n : 0, end = Math.max(0, t.delay + all + t.endDelay), r = { ...t, fill: t.fill === 'auto' ? 'none' : t.fill, duration: d, activeDuration: all, endTime: end, localTime: now, progress: null, currentIteration: null }; r.phase = 'idle'; if (now === null) return r;
-    const b = Math.max(Math.min(t.delay, end), 0), c = Math.max(Math.min(t.delay + all, end), 0), before = now < b || (back && now === b), after = !before && (now > c || (!back && now === c)); r.phase = before ? 'before' : after ? 'after' : 'active';
-    const v = before ? /backwards|both/.test(r.fill) ? Math.max(now - t.delay, 0) : null : after ? /forwards|both/.test(r.fill) ? Math.max(Math.min(now - t.delay, all), 0) : null : now - t.delay; if (v === null) return r;
+    const b = Math.max(Math.min(t.delay, end), 0), c = Math.max(Math.min(t.delay + all, end), 0), past = now - t.delay, begun = /backwards|both/.test(r.fill), before = now < b - SLACK || (back && now < b + SLACK), after = !before && (now > c + SLACK || (!back && now > c - SLACK)); r.phase = before ? 'before' : after ? 'after' : 'active';
+    const v = before ? begun ? Math.max(past, 0) : null : after ? /forwards|both/.test(r.fill) ? Math.max(past > all - SLACK ? all : past, 0) : null : Math.max(past, 0); if (v === null) return r;
     const o = (d === 0 ? before ? 0 : n : v / d) + t.iterationStart; let p = o === Infinity ? t.iterationStart % 1 : o % 1; if (p === 0 && !before && v === all && n !== 0) p = 1;
     const k = after && n === Infinity ? Infinity : p === 1 ? Math.floor(o) - 1 : Math.floor(o), odd = k % 2 === 1, rev = t.direction === 'reverse' || (t.direction === 'alternate' && odd) || (t.direction === 'alternate-reverse' && !odd);
-    if (rev) p = 1 - p; r.currentIteration = k; r.progress = this._ease(p, before !== rev && before); return r;
+    const left = rev ? after : before; if (rev) p = 1 - p; r.currentIteration = k; r.progress = this._ease(p, left); r.left = left || (!rev && begun && t.delay > 0 && Math.abs(past) < SLACK); return r;
   }
-  getComputedTiming() { const r = this._at(this._a ? this._a.currentTime : null, (this._a?.playbackRate ?? 1) < 0); delete r.phase; return r; }
+  getComputedTiming() { const r = this._at(this._a ? this._a.currentTime : null, (this._a?.playbackRate ?? 1) < 0); delete r.phase; delete r.left; return r; }
 }
 class KeyframeEffect extends AnimationEffect {
   constructor(el, keys, o) { super(); if (el instanceof KeyframeEffect) { o = { ...el._t, composite: el.composite }; keys = el._raw; el = el.target; } o = typeof o === 'number' ? { duration: o } : o || {}; this._t = { delay: 0, endDelay: 0, fill: 'auto', iterationStart: 0, iterations: 1, duration: 'auto', direction: 'normal', easing: 'linear' }; this.composite = o.composite || 'replace'; this.iterationComposite = o.iterationComposite || 'replace'; this.pseudoElement = o.pseudoElement || null; this._el = el; this.setKeyframes(keys); this.updateTiming(o); }
@@ -805,7 +808,7 @@ class KeyframeEffect extends AnimationEffect {
   }
 }
 // Everything that moves one element, oldest first, as one line for the engine: name, place, and whether it still goes on.
-const moveOn = el => { let out = []; for (const a of played) { const e = a.effect; if (e?._el !== el || !e._now || e._now.progress === null) continue; for (const n of e._name()) out.push(`${n} ${+e._now.progress.toFixed(7)} ${e._now.phase === 'after' ? 0 : 1} ${e.pseudoElement || '-'}`); } out = out.join('\n'); if (el._moved !== out) { el._moved = out; H(MOTION, el._id, out, null); } };
+const moveOn = el => { let out = []; for (const a of played) { const e = a.effect; if (e?._el !== el || !e._now || e._now.progress === null) continue; for (const n of e._name()) out.push(`${n} ${e._now.progress.toFixed(17)} ${(e._now.phase === 'after' ? 0 : 1) + (e._now.left ? 2 : 0)} ${e.pseudoElement || '-'}`); } out = out.join('\n'); if (el._moved !== out) { el._moved = out; H(MOTION, el._id, out, null); } };
 class Animation extends EventTarget {
   constructor(effect = null, timeline = document.timeline) { super(); this.id = ''; this.timeline = timeline; this._rate = 1; this._hold = null; this._start = null; this._state = 'idle'; this.replaceState = 'active'; this.onfinish = this.oncancel = this.onremove = null; this._promise(); this.effect = effect; }
   _promise() { this._end = {}; this.finished = new Promise((r, x) => { this._end.r = r; this._end.x = x; }); this.finished.catch(() => {}); }
@@ -1422,8 +1425,9 @@ const span = tl => { const d = +(tl.totalDuration?.() ?? 0); return Number.isFin
 // Most compositions of a film have not begun or are over, and a film can hold tens of thousands of tweens.
 const bare = tl => tl.__hfReal ?? tl, sought = new WeakMap();
 const stands = (tl, to) => { const x = bare(tl); return sought.get(tl) === to && x._tTime === to && x._dur > 0 && x._initted === 1 && Math.abs(x._zTime) !== 1e-8 && x._first?.parent === x; };
-// HyperFrames ends every seek of the root with a second pass: a thousandth of a second back and forth again, without callbacks. It renders whatever begins or ends right there once more. A frame with nothing
-// in that stretch looks the same without it, and most frames are like that. These are the moments of a timeline in order, or nothing when that cannot be told.
+// HyperFrames ends every seek of the root with a second pass: a thousandth of a second back and forth again, without callbacks. It renders whatever begins or ends right there once more, and whatever goes on.
+// Where a tween has ended since the last frame, that one spoke last in the first pass, and now the ones that go on have the last word again. A frame looks the same without all this when nothing began or ended
+// since the one before, and most are like that. These are the moments of a timeline in order, or nothing when that cannot be told.
 const AGAIN = ['modifiers', 'scrambleText', 'physics2D', 'physicsProps', 'inertia'];
 const momentsOf = tl => {
   let room = 2e5; const unsure = {};
@@ -1463,10 +1467,10 @@ const momentsOf = tl => {
   try { return Float64Array.from(inside(x, main.d + 1)).sort(); } catch (e) { if (e === unsure) return null; throw e; }
 };
 let lately = 0;
-const quiet = (tl, t) => {
-  if (t < .002 || lately > 40) return false;
+const quiet = (tl, from, t) => {
+  if (!(from <= t) || t < .002 || lately > 40) return false;
   const m = __still(tl, 'moments', () => { lately++; return momentsOf(tl); }); if (!m) return false;
-  let a = 0, b = m.length; while (a < b) { const c = (a + b) >> 1; if (m[c] < t - .0012) a = c + 1; else b = c; }
+  const low = Math.min(from, t - .001) - .0002; let a = 0, b = m.length; while (a < b) { const c = (a + b) >> 1; if (m[c] < low) a = c + 1; else b = c; }
   return a === m.length || m[a] > t + .0002;
 };
 const seekLines = (t, mute) => {
@@ -1483,8 +1487,8 @@ const seekLines = (t, mute) => {
   const tl = main.tl; if (!tl) return;
   tl.pause?.();
   if (!tl.totalTime) { tl.seek?.(t, mute); return; }
-  const to = Math.min(t, span(tl));
-  run(() => { if (!__seek.to(tl, to, mute, undefined, replay) && !mute && !quiet(tl, to) && !instant(tl)) __seek.settle(tl, to); });
+  const to = Math.min(t, span(tl)), from = bare(tl)._tTime;
+  run(() => { if (!__seek.to(tl, to, mute, undefined, replay) && !mute && !quiet(tl, from, to) && !instant(tl)) __seek.settle(tl, to); });
 };
 // The root asks for motion blur: the HyperFrames runtime finds what moves and gives it a filter of shifted copies.
 const blur = t => {
@@ -1630,6 +1634,12 @@ const dress = t => {
     c.was = on;
   }
 };
+// What HyperFrames does with the timeline of the film when it finds it: a ten-thousandth of its length ahead and back. With a tween that goes on for ever that is past the end of the film,
+// and a tween that has been over shows its own first values again, not those of the last one that was written down.
+const bind = tl => {
+  if (!tl?.progress || !tl.totalTime) return; const all = +tl.totalDuration?.() > 0;
+  run(() => { tl.progress(all ? 1e-4 : 1, true); if (all) tl.totalTime(0, false); else tl.progress(0, false); tl.pause?.(); });
+};
 const frame = t => {
   world++;
   now = t; const first = !main;
@@ -1637,7 +1647,11 @@ const frame = t => {
   document.timeline.currentTime = t * 1000;
   // All files are looked into before the first one is waited for.
   const films = clips.filter(c => c.media && shows(c, t)); if (films.length > 1) for (const c of films) if (c.len === undefined) H(FILM, c.el._id, 1, 0, -1); for (const c of films) film(c, t);
-  if (first) seekLines(0, false);
+  if (first) {
+    // Before the screen is drawn for the first time GSAP holds back what a new tween sets, and one that begins in the same step measures the old state. A page that HyperFrames films has been on the screen by then.
+    run(() => G.gsap?.updateRoot?.(G.gsap.ticker?.time ?? 0));
+    bind(main.tl); seekLines(0, false);
+  }
   if (SET.played && G.gsap) {
     // Motion blur goes through the whole film once, when the first frame is drawn. The tweens it meets there read their first values.
     if (first && t > 0 && main.root.getAttribute('data-motion-blur') === 'on') { now = document.timeline.currentTime = 0; dress(0); blur(0); now = t; document.timeline.currentTime = t * 1000; }
@@ -2007,5 +2021,5 @@ const sounds = () => {
   chain('m', root.getAttribute('data-fx-chain'), []);
   return H(LOG, 'sound', out.join('\n'), bad.join(', '));
 };
-def(G, { __kilat: { host: H, set: SET, boot, settle: () => (anew(), 0) || H(LOG, 'tell', settle(3000) ? 1 : 0), frame, present: () => H(LOG, 'tell', present() ? 1 : 0), info: () => { const i = info(); const w = i.root.getAttribute('data-width'), h = i.root.getAttribute('data-height'); return H(LOG, 'info', +w || 0, +h || 0, i.d, +(i.root.getAttribute('data-fps') || 0)); }, reset: () => { main = null; }, reels: () => H(LOG, 'give', reels().join(' ')), clips: () => clips, timeOf, durationOf, hostStart, sounds, step: 0 } });
+def(G, { __kilat: { host: H, set: SET, boot, settle: () => (anew(), 0) || H(LOG, 'tell', settle(3000) ? 1 : 0), frame, present: () => H(LOG, 'tell', present() ? 1 : 0), info: () => { const i = info(); const w = i.root.getAttribute('data-width'), h = i.root.getAttribute('data-height'); return H(LOG, 'info', +w || 0, +h || 0, i.d, +(i.root.getAttribute('data-fps') || 0)); }, reset: () => { main = null; }, reels: () => H(LOG, 'give', reels().join(' ')), at: () => now, clips: () => clips, timeOf, durationOf, hostStart, sounds, step: 0 } });
 })();

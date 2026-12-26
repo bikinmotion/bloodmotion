@@ -135,16 +135,18 @@ const proto = Object.getPrototypeOf(document);
 const walker = (root, what = -1, filter) => { const out = []; const go = n => { for (const c of n.childNodes) { const bit = c.nodeType === 1 ? 1 : c.nodeType === 3 ? 4 : 128; let f = 1; if (what & bit) { f = filter ? (filter.acceptNode ? filter.acceptNode(c) : filter(c)) : 1; if (f === 1) out.push(c); } if (f !== 2) go(c); } }; go(root); let i = -1; return { root, currentNode: root, nextNode() { return ++i < out.length ? (this.currentNode = out[i]) : null; } }; };
 let ready = false;
 // Nothing moves while one moment is looked at. The box of a part of a drawing costs a walk through all of it, and the audits ask for the same ancestors again and again, so each answer is kept until the look is over. The page itself never gets a kept one.
-let looking = false; const kept = new Map(), measure = () => { kept.clear(); order = null; measure.also?.(); };
+let looking = false; const kept = new Map(), some = new Map(), measure = () => { kept.clear(); some.clear(); order = null; measure.also?.(); };
 const keep = (P, name, only) => { const f = P[name]; if (!f) return; Object.defineProperty(P, name, { value: function (a) { if (!looking || (only && !only(this))) return f.apply(this, arguments); const k = name + (a === undefined ? '' : typeof a === 'string' ? a : JSON.stringify(a)); let m = kept.get(this); if (!m) kept.set(this, m = new Map()); let r = m.get(k); if (r === undefined) m.set(k, r = f.apply(this, arguments)); return r; }, configurable: true, writable: true }); };
-const install = () => { measure(); if (ready) return; ready = true; keep(G.Element.prototype, 'getBoundingClientRect', e => e._svg); keep(G.Element.prototype, 'closest'); keep(G.Element.prototype, 'checkVisibility');
+// Most of the marks that the audits look for on every element are nowhere on the page. One question to the whole page answers that for all of them.
+const rare = (P, name, no) => { const f = P[name]; Object.defineProperty(P, name, { value: function (s) { if (looking) { let has = some.get(s); if (has === undefined) some.set(s, has = !!document.querySelector(s)); if (!has) return no; } return f.call(this, s); }, configurable: true, writable: true }); };
+const install = () => { measure(); if (ready) return; ready = true; keep(G.Element.prototype, 'getBoundingClientRect', e => e._svg); keep(G.Element.prototype, 'closest'); rare(G.Element.prototype, 'closest', null); rare(G.Element.prototype, 'matches', false); keep(G.Element.prototype, 'checkVisibility');
   const real = G.getComputedStyle, sheets = new Map(); measure.also = () => sheets.clear();
   G.getComputedStyle = (e, p) => { if (!looking || p) return real(e, p); let c = sheets.get(e); if (!c) { const st = real(e), had = new Map(); sheets.set(e, c = new Proxy(st, { get(t, k) { if (typeof k !== 'string' || k === 'pointerEvents') return Reflect.get(t, k, t); let v = had.get(k); if (v === undefined) { v = Reflect.get(t, k, t); if (typeof v === 'function') v = v.bind(t); had.set(k, v); } return v; } })); } return c; };
   for (const o of [proto, document]) { Object.defineProperty(o, 'createRange', { value: range, configurable: true, writable: true }); Object.defineProperty(o, 'createTreeWalker', { value: walker, configurable: true, writable: true }); Object.defineProperty(o, 'elementsFromPoint', { value: under2, configurable: true, writable: true }); Object.defineProperty(o, 'elementFromPoint', { value: first, configurable: true, writable: true }); } (0, eval)(AUDIT); };
 
 const J = JUDGE;
-const got = { layout: [], contrast: [], signs: [], grid: null, blank: [], failed: new Set() }; let opt = null;
-const attempt = (name, f, or) => { try { return f(); } catch (e) { got.failed.add(name + ': ' + (e?.message || e)); return or; } };
+const got = { layout: [], contrast: [], signs: [], grid: null, failed: [] }; let opt = null;
+const attempt = (name, f, or) => { try { return f(); } catch (e) { got.failed.push(name + ': ' + (e?.message || e)); return or; } };
 const anchor = i => { let e = null; try { e = document.querySelector(i.selector); } catch {} e ??= rootOf(); const d = {}; for (const a of e.attributes || []) if (a.name.startsWith('data-')) d[a.name] = a.value; return { dataAttributes: d, sourceFile: e.closest?.('[data-composition-file]')?.getAttribute('data-composition-file') || 'index.html', bbox: i.rect ? { x: i.rect.left, y: i.rect.top, width: i.rect.width, height: i.rect.height } : i.bbox }; };
 // The moments to look at: `time<TAB>what`, where what holds l (layout), c (contrast), o (overlap only) and p (only whether anything is seen).
 const moments = o => {
@@ -159,7 +161,20 @@ const moments = o => {
   got.grid = { layout, contrast, final: final ?? undefined, step };
   give([...all].sort((a, b) => a[0] - b[0]).map(([t, k]) => t + '\t' + k).join('\n'));
 };
-const early = [];
+const early = [], wrongs = [];
+// Copies of this process may share the moments. `part` is where the work of a copy begins, `mark` ends a moment and says what went wrong in it, `told` is
+// what the copy found, and `join` puts that of all copies together in the order of time, as one process would have found it.
+const lists = [got.layout, got.contrast, got.signs, got.failed, early, said, wrongs, G.__errors], marks = [];
+// The report shows the data attributes that an element has at the very end. GSAP writes there too (`data-svg-origin`), so the copy that ends the last of the
+// `n` moments also tells which of them have changed since the split.
+const datas = e => { const d = {}; for (const a of e.attributes) if (a.name.startsWith('data-')) d[a.name] = a.value; return d; };
+let begun = [], ends = -1, changed = [];
+const part = n => { for (const l of lists) l.length = 0; begun = [...document.querySelectorAll('*')].map(e => [e, JSON.stringify(datas(e))]); ends = n - 1; };
+const mark = (i, wrong) => { wrongs.push(...wrong); marks.push([i, ...lists.map(l => l.splice(0))]); if (i === ends) changed = begun.map(([e, was], k) => [k, datas(e), was]).filter(([, d, was]) => JSON.stringify(d) !== was); };
+const join = parts => {
+  for (const m of parts.flatMap(p => p.marks).sort((a, b) => a[0] - b[0])) lists.forEach((l, k) => l.push(...m[k + 1]));
+  const all = document.querySelectorAll('*'); for (const [k, d] of parts.flatMap(p => p.changed)) for (const n in d) all[k]?.setAttribute(n, d[n]);
+};
 // Called after the seek to a moment.
 const visit = (t, what) => {
   install(); order = null;
@@ -212,7 +227,7 @@ const report = o => {
   if (got.signs.length && got.signs.every(s => s.flat)) craft.push(film('blank_film', 'error', 0, 'Every picture that was looked at has one colour: the film shows nothing.'));
   const held = J.contrastFailureHeld(got.contrast, J.findingElementKey), weak = got.contrast.filter(e => !e.wcagAA).map(({ wcagAA, ...e }) => { const need = J.requiredContrastRatio(e.large); return { code: 'contrast_aa_failure', severity: held(e) ? 'error' : 'warning', message: `Contrast is ${e.ratio}:1; WCAG AA requires ${need}:1.`, ...e, requiredRatio: need, suggestedColor: J.suggestedColor(e.fg, e.bg, need) }; });
   const contrast = J.groupSampledFindings(weak, (a, b) => b.ratio / b.requiredRatio - a.ratio / a.requiredRatio);
-  const unsupported = o.unsupported, wrong = [...new Set([...o.wrong, ...(G.__errors || [])])].map(m => film('page_error', 'error', 0, m)), talk = []; for (const s of said) if (!talk.some(x => x.message === s.message)) talk.push(film(s.code, s.severity, 0, s.message));
+  const unsupported = o.unsupported, wrong = [...new Set([...o.wrong, ...wrongs, ...G.__errors])].map(m => film('page_error', 'error', 0, m)), talk = []; for (const s of said) if (!talk.some(x => x.message === s.message)) talk.push(film(s.code, s.severity, 0, s.message));
   const runtime = section([...wrong, ...talk]), layout = section(shown), motion = section([]), con = section(contrast), cr = section(craft);
   const parts = [runtime, layout, motion, con, cr], count = k => parts.reduce((n, p) => n + p[k], 0), bad = unsupported.filter(u => u.effect !== 'harmless');
   const tell = f => `${f.code}${f.selector && f.selector !== '[data-composition-id]' ? ' ' + f.selector : ''}${f.times ? ` at ${f.times.slice(0, 5).join(', ')}s` : f.time ? ` at ${f.time}s` : ''}: ${f.message}`;
@@ -221,10 +236,11 @@ const report = o => {
   human = [...parts.flatMap(p => p.findings.filter(f => f.severity === 'error')).map(f => 'error: ' + tell(f)), ...parts.flatMap(p => p.findings.filter(f => f.severity === 'warning')).map(f => 'warning: ' + tell(f))].join('\n');
   give(JSON.stringify({
     ok, supported: bad.length === 0, engine: 'bloodmotion', strict: opt.strict, unsupported,
-    errors: parts.flatMap(p => p.findings.filter(f => f.severity === 'error')).map(tell), warnings: [...parts.flatMap(p => p.findings.filter(f => f.severity === 'warning')).map(tell), ...[...got.failed].map(f => 'part of the check did not run: ' + f)],
+    errors: parts.flatMap(p => p.findings.filter(f => f.severity === 'error')).map(tell), warnings: [...parts.flatMap(p => p.findings.filter(f => f.severity === 'warning')).map(tell), ...[...new Set(got.failed)].map(f => 'part of the check did not run: ' + f)],
     runtime, layout: { ...layout, duration: D, samples: g.layout, tolerance: opt.tolerance, totalIssueCount: all.length, truncated: all.length > shown.length }, motion: { ...motion, enabled: false, samples: 0 }, contrast: { ...con, enabled: opt.contrast, samples: g.contrast, checked: got.contrast.length, passed: got.contrast.filter(e => e.wcagAA).length }, craft: { ...cr, enabled: !opt.range, step: g.step, samples: got.signs.length },
-  }, null, 2));
+    // Marks that this engine sets on elements are nobody else's business.
+  }, (k, v) => k.startsWith('data-kilat-') ? undefined : v, 2));
 };
 const quiet = f => (...a) => { G.__kilat.mute(true); looking = true; measure(); try { return f(...a); } finally { looking = false; measure(); G.__kilat.mute(false); } };
-Object.assign(G.__look, { moments: quiet(moments), visit: quiet(visit), letters: quiet(letters), grounds: quiet(grounds), frame, report: quiet(report), lines: () => give(human) });
+Object.assign(G.__look, { moments: quiet(moments), visit: quiet(visit), letters: quiet(letters), grounds: quiet(grounds), frame, report: quiet(report), lines: () => give(human), part, mark, join, told: () => give({ marks, changed }) });
 }

@@ -1,0 +1,13 @@
+#!/bin/bash
+# host: makes a fresh checkout fit for this kind of machine. Git holds the C parts and JavaScriptCore for Linux on x86-64. Linux on arm64 needs Ubuntu's library for arm64, macOS brings its own.
+cd "$(dirname "$0")/.." || exit 1; set -e
+sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+if [ "$(uname -sm)" = "Linux aarch64" ]; then
+  # The same build as the one for x86-64 in git. Launchpad keeps old versions, the mirrors do not.
+  deb=libjavascriptcoregtk-4.1-0_2.52.6-0ubuntu0.24.04.1_arm64.deb; want=936ed381c7cfa24ee753c01da8c4bc539e8911d696c95e2bc9ded98e44cd47ca
+  t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+  curl -fsSL --retry 5 -o "$t/$deb" "https://launchpad.net/ubuntu/+archive/primary/+files/$deb"
+  got=$(sum "$t/$deb"); [ "$got" = "$want" ] || { echo "$deb has the checksum $got, not $want"; exit 1; }
+  dpkg-deb -x "$t/$deb" "$t/x"; cp "$(readlink -f "$t"/x/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.1.so.0)" js/vendor/jsc/libjavascriptcoregtk-4.1.so
+fi
+sh js/vendor/build.sh; sh gl/build.sh

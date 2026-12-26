@@ -3,9 +3,15 @@ Package {
     name: "kilat.js"
     ffi: Ffi {
         symbols: ["kjs_*"]
-        common: Link {
+        linux: Link {
             lib_dirs: ["vendor/lib", "vendor/jsc"]
             libs: ["kjs", "javascriptcoregtk-4.1", "dl", "m"]
+        }
+        macos: Link {
+            lib_dirs: ["vendor/lib"]
+            libs: ["kjs", "kstack"]
+            ld_flags: ["-Wl,-rpath,@loader_path/lib", "-Wl,-rpath,/usr/local/lib"]
+            frameworks: ["JavaScriptCore"]
         }
     }
 }

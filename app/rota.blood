@@ -59,6 +59,17 @@ fn Rota.next(mut r: Rota) -> Option<(u64, u8)> needs { kilat.js.Vm } {
     }
     .None
 }
+/// The first free unit from `a` up to `b` that is not behind this copy: for one that should only end what it began, or do all that is left.
+fn Rota.within(mut r: Rota, a: u64, b: u64) -> Option<(u64, u8)> needs { kilat.js.Vm } {
+    r.look()
+    for k in std.num.max(r.at, a)..b {
+        let way = if r.at == 0 { FRESH } else if k == r.at { FLOWED } else { JUMPED }
+        if r.state[k] == FREE && r.take(k, way, r.last) { return .Some((k, way)) }
+    }
+    .None
+}
+/// Whether some unit is in this state, as far as this copy knows.
+fn Rota.has(r: Rota, state: u8) -> bool { for x in r.state { if x == state { return true } }; false }
 /// Puts this copy's name on unit `k`, which may last so many microseconds.
 fn Rota.take(mut r: Rota, k: u64, way: u8, lasts: f64) -> bool needs { kilat.js.Vm } {
     if kilat.js.Vm.claim(r.table, k, word(TAKEN, way, false, now_us() + lasts.to_i64())) == 0 { return false }

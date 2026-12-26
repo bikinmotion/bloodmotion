@@ -47,6 +47,10 @@ open('audit.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from
 # The scripts of the command line: variables, check and snapshot.
 judge = open('../hf/judge.js').read(); names = sorted(set(re.findall(r'^function (\w+)\(', judge, re.M)))
 look = open('../app/check.js').read(); look = look[look.index('\n(G, AUDIT)') + 1:].rstrip().replace('const J = JUDGE;', 'const J = (() => {\n' + judge + '\nreturn { ' + ', '.join(names) + ' };\n})();')
-open('../app/scripts.blood', 'w').write('namespace kilat.app\n\n/// Made by dom/build.sh from app/check.js and hf/judge.js.\npub const LOOK: str = "' + esc(look) + '"\n\n/// Made by dom/build.sh from hf/audit.js: a script as the text of a script.\npub const AUDITS: str = "' + esc(json.dumps(open('../hf/audit.js').read())) + '"\n\n/// Made by dom/build.sh from app/vars.js.\npub const VARS: str = "' + esc(open('../app/vars.js').read()) + '"\n')
+# Whether an element has words of its own is asked before whether it can be seen: that is cheap to tell, and most elements have none.
+audits = open('../hf/audit.js').read(); a, b = '!isVisibleElement(element)', '!hasOwnTextCandidate(element, true)'
+assert audits.count(f'if ({a} || {b}) return false;') == 1
+audits = audits.replace(f'if ({a} || {b}) return false;', f'if ({b} || {a}) return false;')
+open('../app/scripts.blood', 'w').write('namespace kilat.app\n\n/// Made by dom/build.sh from app/check.js and hf/judge.js.\npub const LOOK: str = "' + esc(look) + '"\n\n/// Made by dom/build.sh from hf/audit.js: a script as the text of a script.\npub const AUDITS: str = "' + esc(json.dumps(audits)) + '"\n\n/// Made by dom/build.sh from app/vars.js.\npub const VARS: str = "' + esc(open('../app/vars.js').read()) + '"\n')
 if os.environ.get('SCRIPTS'): open('../out/look.js', 'w').write(look); open('../out/audit.js', 'w').write(report)
 P

@@ -46,6 +46,7 @@ struct Tables {
     cbdt: Span = Span {}
     colr: Span = Span {}
     cpal: Span = Span {}
+    sbix: Span = Span {}
 }
 
 fn Tables.set(mut t: Tables, name: str, s: Span) {
@@ -74,6 +75,7 @@ fn Tables.set(mut t: Tables, name: str, s: Span) {
         "CBDT" => t.cbdt = s
         "COLR" => t.colr = s
         "CPAL" => t.cpal = s
+        "sbix" => t.sbix = s
         _ => {}
     }
 }

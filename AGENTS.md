@@ -17,7 +17,7 @@ The product is called bloodmotion. The packages keep their first name, `kilat.*`
 | `media` | video frames through FFmpeg. `mp4` reads the head of the usual MP4 files, so that ffprobe only starts for the others |
 | `h264` | the encoder of drafts and the writer of MP4 files. `coder` decides what each block of 16 x 16 pixels is made of, `guess` predicts it from its neighbours or the picture before, `turn` is the transform and the quantiser, `cavlc`, `bits` and `tables` write the numbers down, `head` says what a decoder has to know first, `film` puts the pieces and the sound into a file |
 | `sound` | the sound of a film: `fx` runs the chain and has the filters and level effects, `shape` saturation and bit crushing, `time` delay, chorus, phaser, pitch and reverb, `fold` convolution, `source` WAV files and other sampling rates, `mp3` its decoder, `mix` tracks and buses, `aac` the encoder, which also knows what a decoder makes of its frames, `deliver` true peak guard. `tables` holds the code tables of both formats. Only other file types and tracks with a changed speed still go through ffmpeg |
-| `app` | the command line. `args` reads the words of `render`, `check` and `snapshot` with HyperFrames' meaning, `stage` opens a page for them, `render` starts the drawing processes and joins their pieces of 60 frames, `draw` is what one of those does, `rota` shares out the work between them, `shelf` keeps finished pieces for the next film, `codec` holds the ffmpeg settings per format, `vars` does variables and batches, `check`, `snapshot` and `doctor` are the commands of that name, `found` holds what the engine cannot do. `check.js` and `vars.js` are their scripts |
+| `app` | the command line. `args` reads the words of `render`, `check` and `snapshot` with HyperFrames' meaning, `stage` opens a page for them, `render` starts the drawing processes and joins their pieces of 60 frames, `draw` is what one of those does, `rota` shares out the work between them, `crew` does the same for `check` and `snapshot` and watches over the memory, `shelf` keeps finished pieces for the next film, `codec` holds the ffmpeg settings per format, `vars` does variables and batches, `check`, `snapshot` and `doctor` are the commands of that name, `found` holds what the engine cannot do. `check.js` and `vars.js` are their scripts |
 | `hf` | parts of the HyperFrames browser runtime that the engine runs as they are |
 
 `dom` calls `font` and `gfx`. `font` and `gfx` know nothing about pages. Every file starts with a line that says what it holds, and facts about Chrome stand as comments next to the code that follows them.
@@ -50,7 +50,8 @@ Run them from anywhere. They find their own checkout, so each git worktree has i
 | `tools/exact [film.mp4...]` | whether every picture a decoder makes of our H.264 is the one the encoder reckoned with, on 72 made up clips. `SECOND=<program>` adds another decoder: ffmpeg forgives streams that others refuse | 1 min |
 | `tools/crowd <production or page>...` | the same film with 1, 2, 4 and 8 processes: what grows with their number is done again by each. On 8 cores only the last of these opens the page once for all | 1 min a film |
 | `tools/found [name...]` | what `check` says the engine cannot do, for the 70 productions | 5 min for all |
-| `tools/package` | `dist/bloodmotion/`, the folder to ship | 5 s |
+| `tools/package [folder]` | `dist/bloodmotion/`, the folder to ship, and with a folder the archive of a release | 5 s |
+| `tools/host` | makes a checkout fit for Linux on arm64 or macOS: the C parts and, on arm64, JavaScriptCore | 5 s |
 | `tools/look <out.png> <name:k>...` | ours, Chrome and the difference for picture k of a production | 10 s |
 | `tools/compare <ours.mp4> <hyperframes.mp4>` | pictures and sound of two films | 20 s |
 | `tools/sound [effects, mixes, exact, clock] [name...]` | every sound effect against HyperFrames' own code in Chrome, small whole mixes against its stored sound (`exact`: before the encoder, needs `PCM=<folder>` from `--hf`), and how long a mix takes | 1 min |
@@ -76,6 +77,13 @@ A change to `dom/prelude.js`, `hf/` or `gl/webgl.js` has to be turned into Blood
 `js/jsc.c` is linked from `js/vendor/lib/libkjs.a`, `gl/gl.c` from `gl/lib/libkgl.a`. After a change run `sh js/vendor/build.sh` or `sh gl/build.sh`, or nothing changes and nothing says so. Both libraries are in git: commit them with their source.
 
 A change that makes things faster also needs the same pictures with and without `--full`, which draws every frame from nothing.
+
+## Platforms and releases
+
+- Linux on x86-64 and arm64 and macOS on Apple silicon are built from one source. Windows runs the Linux program through WSL2 (`install.ps1`).
+- `js/jsc.c` holds what differs. macOS brings JavaScriptCore itself and asks other functions for the stack, so `js/stack.c` puts others in their place with `__interpose`. That has to be a library: macOS passes over it in the program itself. A copy of a process that used Apple's frameworks may not go on, so there every copy starts the program again (`begin_anew`), and `kgl_splits` says no.
+- Commands for the shell have to work with the tools of macOS too: no `mv -t`, no `readlink -f`, no `/proc`. The program's own path comes from `kilat.js.program()`.
+- `.github/workflows/build.yml` builds, tests the archive and installs it on empty machines. `ci.yml` runs it for `dev` and pull requests, `release.yml` for a new `VERSION` on `main`.
 
 ## The report of what is not supported
 
@@ -127,9 +135,12 @@ Blood 0.0.22. Its documentation is at https://github.com/anomalyco/blood.
 ## How a film is made
 
 - **Every frame has to come out as if the page had been played from its first frame**, because HyperFrames plays it. Drawing processes jump, so `stops` in `prelude.js` names the moments a jump may not leave out: where tweens begin, where SVG pivots change, where a page moves its own timelines. `tools/ways` and `tools/twice` watch over that.
+- `frame()` in `prelude.js` does to the timeline what HyperFrames does. When it finds the film's timeline it goes a ten-thousandth of its length ahead and back (`bind`). GSAP is told before that that the screen has been drawn once, or it holds back the first values of a tween and the next one measures the old state. Every seek of HyperFrames ends with a second pass, a thousandth of a second back and forth. Ours leaves that out where no tween begins or ends near the moment (`quiet`), which is almost always.
 - `gfx/look.blood` gives every frame a number for how it looks. Frames with equal numbers are drawn once, and `app/shelf.blood` keeps finished pieces of film under those numbers for the next render. The numbers are the same in every run, so nothing that goes into them may come from an address, a clock or the order of a hash.
 - One process opens the page, goes to the first frame and splits into a copy for each core (`draw_pieces` in `app/draw.blood`, `kjs_split` in `js/jsc.c`). The copies share the memory it left, so a page is opened once. It stays at the first frame. When a copy is done and the others still have much to do, it splits off a new one, which may begin anywhere. A copy has none of the threads of the process it came from. So scripts run without helper threads, and the software driver of WebGL gets `LP_NUM_THREADS=0` and no shader cache on disk, whose writer is a thread that a copy would wait for forever. With a graphics card each copy starts the program again. With at most half as many processes as cores each one opens the page itself and draws with several threads.
 - `app/rota.blood` shares out the frames through a table in shared memory. It has a word for every frame: who has it until when, or how long it took. The copies begin evenly spread. Each goes on until it comes to a frame that somebody has, then jumps ahead to where it saves the most time, or ends. Whoever draws the first frame of a piece of 60 encodes that piece and gets the rest of its frames from the others as files.
+- **Memory.** Scripts, video pictures and kept layers can make a copy grow from 0.4 to 2 GB, and nobody knows that before. `Vm.spare` asks the system, and the groups of processes this one is in, how much is left. As many copies begin as there are times 1200 MB, and more follow while there is room. A copy goes on only while there are 256 MB for each one before it. Then it ends what it began, leaves, and the first process begins a new one for the rest when there is memory again. The first copy never stops. `BM_LESS=<MB>` makes the program believe there is so much less, to try this. A film comes out with the same bytes either way.
+- `check` and `snapshot` share their moments the same way (`app/crew.blood`). Each copy looks at some moments with the page's own script, and `join` in `check.js` puts the parts together as if one had seen them all. For that the program starts itself anew without threads first (`Vm.alone`).
 - Two ideas brought nothing over 14 to 30 films: a copy that splits in the middle of its work, and decoders that start before their frame is due (a film with 82 videos took a third longer).
 - `gfx/tile.blood` draws only the tiles of 128 x 64 pixels whose key changed. Such a tile starts from the first step that differs: the pixels below a thing that moves are put aside once and fetched for every further frame. So nothing that draws may depend on how wide the region is, or on which step it starts from.
 - Filters are lazy: `gfx/loom.blood` works out only the rows and channels that the steps after them read, and `gfx/noise.blood` makes `feTurbulence` for one, two or four channels.
@@ -144,10 +155,25 @@ Blood 0.0.22. Its documentation is at https://github.com/anomalyco/blood.
 - A box keeps its fraction of a pixel only while its transform, and every keyframe of a running transform animation, is a plain move. `scale(1)` and `rotate(0)` count as that. `will-change: transform` always drops it. `will-change: translate`, opacity, filter and `backface-visibility` keep it.
 - 3D functions that only move in 2D make a layer when the layer is opaque all over. With a scale, a turn, an effect or real depth they always do. `rotateZ()` alone, or `perspective()` with nothing but 2D functions, make none.
 - Letters on a layer of their own are drawn on whole pixels but cut at the edge of the layer, with its coverage taken twice.
+- Planes of a 3D scene that has a child with `mix-blend-mode` lie flat on one surface: they keep their order in depth, but the perspective inside is gone, and the blend mixes only what is on that surface.
 - An opaque layer starts filled with its own color, one with a gradient or a hole starts empty. That decides what a soft edge mixes with.
 - The size of a layer counts each box with its rect before rounding, except where the only thing a box paints is one background.
 
+## How Chrome times animations
+
+`animate` in `dom/style.blood` does this for stylesheets, `_at` in `prelude.js` for `element.animate`. Measured with pages in the browser itself, and with whole films of HyperFrames.
+
+- Times are 64 bit numbers. With 32 bits a step came one frame late.
+- A moment up to a millionth of a second beside the start or the end counts as that boundary. The boundaries between two turns are exact.
+- `steps()` adds the jump at the start before it rounds down. Just at a step the new value shows. The old one shows before an animation begins (with `backwards`) and, when it runs in reverse, after it has ended. An `element.animate` with a delay also shows it at the very start, because Chrome does not look again while the progress stays 0.
+- A property that the first key does not name goes by the easing of the animation there, not by that key's own. Chrome 153 still took that of the key.
+
 ## What the judge says and what it cannot say
+
+The browser of the judge is the one HyperFrames picks for itself: Chrome 158.0.8127.107 for HyperFrames 0.10.69. Until 2026-12-26 it was 153. Ten of 257 test pages look different between the two, and none of the 280 pictures of productions that are the same way to a moment. When HyperFrames moves on, take the pictures of `tests/pages` again and look at what changed.
+
+HyperFrames with several workers deals out the frames in turns, so each of them jumps over the frames of the others. A page whose GSAP pivots are measured when a tween begins then has another pivot in every worker, and its film shakes. The film of one worker is the right one, and ours is like that with any number of processes.
+
 
 `tools/score` compares single pictures by SSIM. Our bar is 0.99 for every picture, and 0.9981 is the mean now. SSIM hides small shifts of color and thin lines, so also look at the difference picture. Films with `<video>` are judged against frames from the HyperFrames renderer itself, not from Chrome's own video element.
 
@@ -170,6 +196,8 @@ HTML and CSS
 - `anchor()` in a margin, `position-try-order`
 - `text-wrap: pretty` was measured, not read: 5 of 508 paragraphs break elsewhere (`wrap-pretty`)
 - 3D matrix interpolation in `@keyframes`
+- Chrome 158: the soft edge of a clip to the content box inside round corners is a little smaller than ours, and dashed or double borders with a `corner-shape` are cut elsewhere (`corner-shapes`)
+- pages from the web: pictures, scripts, styles and Google fonts behind an `http` address are not fetched. HyperFrames also asks Google for the letters that its own fonts lack (Japanese, for one)
 
 SVG
 - the text box of SVG text uses the wrong ascent for `getBBox`
@@ -177,6 +205,7 @@ SVG
 
 Fonts
 - bold for fallback faces that have no bold file, families outside the font pack, Noto CJK
+- Chrome 158 takes only the regular face of a family such as C059, whose files name no other weights, and other letters for the rest (`font-families`)
 - letters inside an `<iframe>`: Chrome's switch against hinting does not reach frames, so baseline and x-height sit on whole pixels there (the light auto-hinter of FreeType). Letters on a canvas are the same as on the page
 
 Pictures
@@ -186,3 +215,4 @@ Export
 - HLS, HDR, encoding on a graphics card
 - `check` has no lint, no motion assertions, no craft findings except blank stretches, no search for faces under text. `tests/export/README.md` lists what differs from HyperFrames, word by word
 - `check` finds what lies under a point by boxes, not by shapes or rounded corners
+- a few films are not the same to the last byte from one run to the next (`tools/twice`): single pixels are one level off, depending on which copy drew a frame, and the encoder of drafts then chooses other blocks. The frames differ by 45 to 80 dB

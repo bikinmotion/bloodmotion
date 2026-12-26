@@ -3,7 +3,7 @@
 #include <JavaScriptCore/JavaScript.h>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <malloc.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -14,10 +14,18 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#else
+#include <malloc.h>
+#endif
 #include "swap.h"
 
+#ifndef __APPLE__
 /* Pictures come and go with every frame. Kept in the heap they do not cost a trip to the system and fresh pages each time. */
 __attribute__((constructor)) static void keep_memory(void) { mallopt(M_MMAP_THRESHOLD, 32 << 20); mallopt(M_TRIM_THRESHOLD, 512 << 20); mallopt(M_TOP_PAD, 16 << 20); }
+#endif
 
 #define MAX_ARGS 12
 #define STACK_BYTES (32u << 20)
@@ -38,12 +46,29 @@ static char *err;
 static size_t err_len;
 
 /* The engine asks which stack its thread runs on once. Scripts run on a stack of our own, so that is the answer it needs. */
+#ifdef __APPLE__
+void kjs_stack_is(char *top, size_t n); /* stack.c */
+#else
 int pthread_getattr_np(pthread_t t, pthread_attr_t *a) {
     static int (*real)(pthread_t, pthread_attr_t *);
     if (!real) real = (int (*)(pthread_t, pthread_attr_t *))dlsym(RTLD_NEXT, "pthread_getattr_np");
     int r = real(t, a);
     if (!r && inside && pthread_equal(t, pthread_self())) pthread_attr_setstack(a, stack, STACK_BYTES);
     return r;
+}
+#endif
+
+/* Where this program lies, with every link followed. Gives the length, or 0. */
+uint64_t kjs_program(char *out, size_t n) {
+    char at[4200], real[PATH_MAX];
+#ifdef __APPLE__
+    uint32_t room = sizeof at; if (_NSGetExecutablePath(at, &room)) return 0;
+#else
+    strcpy(at, "/proc/self/exe");
+#endif
+    if (!realpath(at, real)) return 0;
+    size_t k = strlen(real); if (k > n) return 0;
+    memcpy(out, real, k); return k;
 }
 
 static void to_utf8(int i, JSStringRef s) {
@@ -160,35 +185,90 @@ __attribute__((constructor)) static void settings(void) {
    start the program again, with the words `--seat <number>` in place of `--crew <n>`. */
 static pid_t copies[256]; static int n_copies;
 static void begin_anew(int seat) {
-    static char words[1 << 20], number[16]; static char *list[8192]; int n = 0, crew = 0;
-    FILE *f = fopen("/proc/self/cmdline", "r"); size_t size = f ? fread(words, 1, sizeof words - 1, f) : 0;
+    static char number[16], self[PATH_MAX + 1]; static char *list[8192]; int n = 0, crew = 0;
+#ifdef __APPLE__
+    char **words = *_NSGetArgv();
+#else
+    static char text[1 << 20], *words[8192]; int k = 0;
+    FILE *f = fopen("/proc/self/cmdline", "r"); size_t size = f ? fread(text, 1, sizeof text - 1, f) : 0;
+    if (f) fclose(f);
+    for (char *w = text; w < text + size && k < 8191; w += strlen(w) + 1) words[k++] = w;
+#endif
     snprintf(number, sizeof number, "%d", seat);
-    for (char *w = words; w < words + size && n < 8191; w += strlen(w) + 1) {
+    for (int i = 0; words[i] && n < 8191; i++) {
+        char *w = words[i];
         if (crew) { crew = 0; list[n++] = number; } else if (!strcmp(w, "--crew")) { crew = 1; list[n++] = "--seat"; } else if (strcmp(w, "--first")) list[n++] = w;
     }
-    execv("/proc/self/exe", list);
-    _exit(127);
+    if (n && kjs_program(self, PATH_MAX)) execv(self, list);
 }
+/* Begins this program again with the same words, but so that it can split later: nothing in it starts a thread. Comes back when it already is like that. */
+void kjs_alone(void) {
+#ifndef __APPLE__ /* There no copy can go on by itself (`kgl_splits`), so threads are of more use. */
+    if (getenv("BLOOD_THREADS")) return;
+    setenv("BLOOD_THREADS", "1", 1); setenv("LP_NUM_THREADS", "0", 0); setenv("MESA_SHADER_CACHE_DISABLE", "true", 0);
+    begin_anew(0);
+#endif
+}
+#ifndef __APPLE__
 /* A copy has none of the threads that libraries started, so nobody may wait for them at the end. */
 static void leave_now(int how, void *x) { (void)x; fflush(NULL); _exit(how); }
+#endif
 int32_t kjs_split(int32_t n, int32_t anew) {
     fflush(NULL);
     for (int i = 0; i < n && n_copies < 256; i++) {
         pid_t p = fork();
-        if (p == 0) { n_copies = 0; if (anew) begin_anew(i); on_exit(leave_now, NULL); return i + 1; }
+        if (p == 0) { n_copies = 0; if (anew) { begin_anew(i); _exit(127); }
+#ifndef __APPLE__
+            on_exit(leave_now, NULL);
+#endif
+            return i + 1; }
         if (p < 0) return i ? 0 : -1;
         copies[n_copies++] = p;
     }
     return n_copies ? 0 : -1;
 }
-/* Waits for the next copy to end: how it ended, or -1 when there are none left. */
-int32_t kjs_gather(void) {
+/* The next copy that ends: how it ended, or -1 when there are none left. Without `wait` it is -2 while all of them go on. */
+int32_t kjs_gather(int32_t wait) {
     while (n_copies) {
-        int how; pid_t p = waitpid(-1, &how, 0);
+        int how; pid_t p = waitpid(-1, &how, wait ? 0 : WNOHANG);
         if (p < 0) return -1;
+        if (!p) return -2;
         for (int i = 0; i < n_copies; i++) if (copies[i] == p) { copies[i] = copies[--n_copies]; return WIFEXITED(how) ? WEXITSTATUS(how) : 128; }
     }
     return -1;
+}
+/* The number behind a word in a small file of the system, or the one it begins with. -1 when there is none. */
+static int64_t number_in(const char *dir, const char *name, const char *word) {
+    char path[4400], text[16384]; snprintf(path, sizeof path, "%s/%s", dir, name);
+    int f = open(path, O_RDONLY | O_CLOEXEC); if (f < 0) return -1;
+    ssize_t n = read(f, text, sizeof text - 1); close(f); if (n <= 0) return -1;
+    text[n] = 0; char *at = word ? strstr(text, word) : text; if (!at) return -1;
+    if (word) at += strlen(word);
+    while (*at == ' ' || *at == ':') at++;
+    return *at >= '0' && *at <= '9' ? strtoll(at, NULL, 10) : -1;
+}
+/* How many MiB are left until the system, or a group this process is in, runs out of memory. -1 when nobody says. Asked again at most every 50 ms. */
+int64_t kjs_spare(void) {
+    static double asked; static int64_t least; double now = clock_now(); if (asked && now - asked < .05) return least;
+    asked = now; least = number_in("/proc", "meminfo", "MemAvailable"); if (least > 0) least >>= 10;
+    char line[4200]; FILE *f = fopen("/proc/self/cgroup", "re");
+    while (f && fgets(line, sizeof line, f)) {
+        int new = !strncmp(line, "0::", 3); char *at = new ? line + 3 : strstr(line, ":memory:"); if (!at) continue;
+        if (!new) at += 8;
+        at[strcspn(at, "\n")] = 0;
+        /* The limits of the groups around it count as well. In a container the path may be the one outside, and only the last of these is there. */
+        for (char *cut; ; *cut = 0) {
+            size_t n = strlen(at); while (n && at[n - 1] == '/') at[--n] = 0;
+            char dir[4300]; snprintf(dir, sizeof dir, "/sys/fs/cgroup%s%s", new ? "" : "/memory", at);
+            int64_t max = number_in(dir, new ? "memory.max" : "memory.limit_in_bytes", NULL), used = number_in(dir, new ? "memory.current" : "memory.usage_in_bytes", NULL), idle = number_in(dir, "memory.stat", new ? "inactive_file" : "total_inactive_file");
+            if (max >= 0 && max < 1LL << 50 && used >= 0) { int64_t left = (max - used + (idle > 0 ? idle : 0)) >> 20; if (left < 0) left = 0; if (least < 0 || left < least) least = left; }
+            if (!(cut = strrchr(at, '/'))) break;
+        }
+    }
+    if (f) fclose(f);
+    /* BM_LESS=<MiB>: as if there were so much less, to try what happens then. */
+    const char *less = getenv("BM_LESS"); if (less && least >= 0) { least -= atoll(less); if (least < 0) least = 0; }
+    return least;
 }
 /* A table that all processes of a render see at once: a word for each unit of work, nothing at first. It is a file that everybody maps.
    Where that does not work next to the film, it lies in the memory file system. Gives the number of the table, or -1. */
@@ -242,7 +322,11 @@ static void script_main(void) {
     to_host();
 }
 
+#ifdef __APPLE__
+static int32_t go(void) { kjs_stack_is(stack + STACK_BYTES, STACK_BYTES); to_script(); kjs_stack_is(NULL, 0); return status; }
+#else
 static int32_t go(void) { inside = 1; to_script(); inside = 0; return status; }
+#endif
 
 /* A new page gets a world of its own. */
 void kjs_open(void) {

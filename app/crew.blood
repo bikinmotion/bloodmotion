@@ -1,0 +1,115 @@
+/// Copies of this process that share the moments of a film which somebody wants to look at. The page is opened once, and every core gets some of them.
+namespace kilat.app
+
+/// `seat` counts the copies from 1 on. The process that was there before has 0: it waits, and puts together what they leave in the folder `work`. It then knows how many there were (`size`) and whether all came to their end.
+/// There are never more than `most` at a time. `alone` stands for a copy that does what nobody else would, `early` for one that stopped because memory ran short.
+struct Crew { seat: u64, size: u64, most: u64, work: str, rota: Rota, fine: bool = true, alone: bool = false, early: bool = false }
+
+/// Whether copies of this process can go on where it stands: nothing in it has started a thread.
+fn can_split() -> bool needs { std.sys.Env, kilat.gl.Gl } { (std.sys.Env.var("BLOOD_THREADS") ?? "") == "1" && kilat.gl.splits() }
+
+/// How much memory in MiB there should be for a copy to begin, and for each copy before it to go on for a while. A film can make a page grow by gigabytes, and nobody knows that before.
+priv const TO_BEGIN: i64 = 1200
+priv const TO_GO_ON: i64 = 256
+/// How a copy ends that made room for the others.
+priv const EARLY: i32 = 75
+/// How many copies to begin with, out of as many as would be of use. More may follow when these turn out to need little.
+fn hands(most: u64) -> u64 needs { kilat.js.Vm } {
+    let left = kilat.js.Vm.spare()
+    if left < 0 { most } else { std.num.min(most, std.num.max(1i64, left / TO_BEGIN).to_u64()) }
+}
+/// Whether memory is too short for copy `seat` to go on. The last copies stop first, and the first one never does.
+fn tight(seat: u64, most: u64) -> bool needs { kilat.js.Vm } {
+    let before = std.num.min(seat, most)
+    if before < 2 { return false }
+    let left = kilat.js.Vm.spare()
+    left >= 0 && left < TO_GO_ON * (before - 1).to_i64()
+}
+
+/// Splits this process for `n` units of work, and comes back in each copy, and here when all of them are done. Nothing when that is of no use, or not possible.
+fn Stage.split(mut s: Stage, n: u64) -> Option<Crew> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+    let most = std.num.min(cores(), n)
+    let size = hands(most)
+    if size < 2 || !can_split() { return .None }
+    s.page.hush()
+    let work = kilat.media.output("mktemp -d").trim().clone()
+    let c = Crew { seat: 0, size, most, rota: Rota.new("$work/units", alike(n, 30000.0, .None))?, work }
+    let seat = kilat.js.Vm.split(size.to_i32(), 0)
+    if seat < 0 { std.sys.Fs.remove_tree(c.work)?; return .None }
+    let w = Wake.of(size, most)
+    while seat == 0 {
+        let code = w.next()
+        if code > 0 { c.fine = false }
+        if !c.fine || !w.wants(mut c.rota, false) { if code == GONE { break }; continue }
+        c.alone = w.must
+        seat = w.split()
+    }
+    c.seat = seat.to_u64()
+    if seat > 0 { s.watch = Watch { at: 0, spent: [0; 9] }; c.rota.know.place = place_of(c.seat - 1, size, n) } else { c.size = w.made }
+    .Some(c)
+}
+/// The next unit for this copy, with how it got there and when it began.
+fn Crew.next(mut c: Crew) -> Option<(u64, u8, i64)> needs { kilat.js.Vm } {
+    if !c.alone && tight(c.seat, c.most) { c.early = true; return .None }
+    let got = c.rota.next()
+    if got is .None && c.alone { got = c.rota.within(0, c.rota.state.len()) }
+    let (k, way) = got?
+    .Some((k, way, now_us()))
+}
+fn Crew.done(mut c: Crew, u: (u64, u8, i64)) needs { kilat.js.Vm } { c.rota.done(u.0, u.1, false, now_us() - u.2) }
+
+/// The end of a copy. It leaves what the page asked for that the engine cannot do.
+fn Stage.leave(mut s: Stage, c: Crew) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+    std.sys.Fs.write("${c.work}/found.${c.seat}", bytes_of(found_in(mut s.page)))?
+    if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln(s.watch.tell()) }
+    std.sys.Process.exit(if c.early { EARLY.to_u8() } else { 0u8 })
+}
+/// What the copies found. Says whether each of them came to its end.
+fn Crew.heard(c: Crew, mut found: Vec<str>) -> bool needs { std.sys.Fs } {
+    let fine = c.fine
+    for i in 1..c.size + 1 { if c.left("found", i) is .Some(t) { found.push(t) } else { fine = false } }
+    fine
+}
+/// What copy `i` left under a name.
+fn Crew.left(c: Crew, name: str, i: u64) -> Option<str> needs { std.sys.Fs } { (try std.text.from_utf8((try std.sys.Fs.read("${c.work}/$name.$i")).ok()?)).ok() }
+
+/// What `Vm.gather` says when no copy is left, and when all of them go on.
+priv const GONE: i32 = -1
+priv const NOBODY_YET: i32 = -2
+/// The watch over the copies: how many there were, and how many of them ended. While memory is `short`, one may have stopped early and left units behind that no other one comes to, since they only
+/// go forward, or there were too few from the beginning. Then there is a look at the table from time to time, and a new copy begins as soon as there is memory for it. When nobody is at work any more, one `must`.
+struct Wake { made: u64, most: u64, short: bool, ended: u64 = 0, still: u64 = 0, last: i32 = 0, must: bool = false, rest: u64 = 0 }
+fn Wake.of(size: u64, most: u64) -> Wake { Wake { made: size, most, short: size < most, rest: AFTER } }
+/// Looks to wait before one more copy, until the last one shows what it needs.
+priv const AFTER: u64 = 25
+/// Waits for the next copy to end, or for a moment. Gives how it ended.
+fn Wake.next(mut w: Wake) -> i32 needs { std.sys.Clock, kilat.js.Vm } {
+    let code = kilat.js.Vm.gather(if w.short { 0 } else { 1 })
+    if code == NOBODY_YET { rest_ms(30); if w.rest > 0 { w.rest -= 1 } }
+    if code >= 0 { w.ended += 1 }
+    if code == EARLY { w.short = true; code = 0 }
+    w.last = code
+    code
+}
+/// Whether a new copy should begin. A film also takes one where a copy ended because it could not help any more: only a new one can begin further back.
+fn Wake.wants(mut w: Wake, mut r: Rota, film: bool) -> bool needs { kilat.js.Vm } {
+    w.must = false
+    if !w.short && (!film || w.last == GONE) { return false }
+    r.look()
+    if !r.has(FREE) { return false }
+    w.still = if r.has(TAKEN) { 0 } else { w.still + 1 }
+    if w.short && (w.last == GONE || w.still > 3) { w.still = 0; w.must = true; return true }
+    let now = w.made - w.ended
+    if now >= w.most || w.made >= 4 * w.most || (w.short && w.rest > 0) { return false }
+    let left = kilat.js.Vm.spare()
+    (left < 0 || left > TO_BEGIN + TO_GO_ON * now.to_i64()) && r.help() is .Some(_)
+}
+/// Begins one more copy. Gives its number there, and 0 here.
+fn Wake.split(mut w: Wake) -> i32 needs { std.sys.Clock, kilat.js.Vm } {
+    w.made += 1
+    w.rest = AFTER
+    let k = kilat.js.Vm.split(1, 0)
+    if k > 0 { return w.made.to_i32() }
+    if k < 0 { w.made -= 1; rest_ms(100) }
+    0
+}
