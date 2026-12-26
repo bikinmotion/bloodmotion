@@ -220,3 +220,201 @@ test "a film is cut into kept pieces where they fit" {
     assert laid_out(again.plan(film, 60)) == "0+60k 60+60k 120+60k 180+20k "
 }
 test "numbers as text" { assert hex(0x0123456789abcdef) == "0123456789abcdef"; assert text_key("a") != text_key("b"); assert chain([1, 2]) != chain([2, 1]) }
+
+/// A whole film remembered. On an exact re-render the page is not opened at all: the manifest on the
+/// shelf lists every input with a content hash, the paths that were looked for and not found, the shape,
+/// the ordered piece names, the sound and the findings. If all of it still holds and the pieces are still
+/// there, they are linked in and the film goes straight to the join. Anything else takes the normal path.
+/// Nothing is remembered from a render whose inputs moved while it ran: each input is hashed as it is
+/// read (`Files.note_read`), its size and time are noted as it is resolved, the page and the font folders
+/// are taken before the page opens, and any input timed at or after the render's start also stops it.
+/// A save during a long render therefore leaves no manifest behind for the old pieces to be found by.
+struct ManifestHit { shape: Shape, parts: Vec<Part>, sound: bool, asked: Vec<Found> }
+/// The page, the font folders and the wall time as they were before the drawing processes started.
+struct ManifestBefore { page: str, dirs: Vec<str>, began: i64 }
+
+fn manifest_ok(o: Order, home: str) -> bool { home != "" && o.keeps() && !o.keep }
+fn manifest_key(o: Order, makers: str) -> str needs { std.sys.Env } {
+    let env: str = ""
+    for v in ["BM_ENCODER", "KILAT_FONTS", "BM_AUDIT", "HOME", "XDG_DATA_HOME", "BLOODMOTION_CACHE", "LIBGL_ALWAYS_SOFTWARE", "LP_NUM_THREADS"] { env.push("$v=${std.sys.Env.var(v) ?? ""}\n") }
+    "$makers\n$env${o.file}\n${o.dir}\n${o.format} ${o.quality} ${o.codec} ${o.num}/${o.den} ${o.start} ${o.end} ${o.crf} ${o.rate} ${o.cap} ${o.buffer} ${o.key_every} ${o.chroma} ${o.prores} ${o.size} ${o.loops} ${o.cpu_used}\n${o.vars}\n${o.strict} ${o.strict_vars} ${o.still} ${o.no_end} ${o.contrast} ${o.review} ${o.native} ${o.cache} ${o.keep_names}"
+}
+fn manifest_path(home: str, o: Order, makers: str) -> str needs { std.sys.Env } { "$home/manifests/${hex(text_key(manifest_key(o, makers)))}.txt" }
+@overflow(wrap) fn bytes_key(b: [u8]) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    let i: u64 = 0
+    while i + 8 <= b.len() { h = ((h ^ std.bytes.load_u64_le(b, i)) * 1099511628211).rotate_left(13); i += 8 }
+    while i < b.len() { h = (h ^ b[i].to_u64()) * 1099511628211; i += 1 }
+    h ^ b.len()
+}
+/// What a folder holds, by name, size and time, a few levels deep. For font folders, whose files are many.
+fn dir_key(dir: str, deep: u64) -> str needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in (try std.sys.Fs.list(dir)).ok() ?? [] { names.push(e.name.clone()) }
+    names.sort()
+    let out: str = ""
+    for n in names {
+        let p = "$dir/$n"
+        if (try std.sys.Fs.stat(p)).ok() is .Some(s) {
+            out.push("$n ${s.len} ${s.modified.ns}\n")
+            if deep > 0 && (try std.sys.Fs.list(p)).ok() is .Some(_) { out.push(dir_key(p, deep - 1)) }
+        } else { out.push("$n -\n") }
+    }
+    hex(text_key(out))
+}
+/// A content hash for one input, or nothing when it is not there. A folder is hashed by what it holds.
+fn content_key(path: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(s) = (try std.sys.Fs.stat(path)).ok() else { return .None }
+    if (try std.sys.Fs.list(path)).ok() is .Some(_) { return .Some("dir:${dir_key(path, 4)}") }
+    let .Some(b) = (try std.sys.Fs.read(path)).ok() else { return .None }
+    .Some("${hex(bytes_key(b))}:${s.len}")
+}
+/// Every folder fonts are searched in, from the one list the search itself uses, with the whole font
+/// pack ahead of it (the pack is also reached by name from the page).
+fn font_dirs() -> Vec<str> needs { std.sys.Fs, std.sys.Env, kilat.js.Vm } {
+    let pack = font_pack()
+    let dirs: Vec<str> = [pack.clone()]
+    for d in kilat.dom.font_dirs(pack) { dirs.push(d.clone()) }
+    dirs
+}
+fn manifest_before(o: Order) -> ManifestBefore needs { std.sys.Fs, std.sys.Env, std.sys.Clock, kilat.js.Vm } {
+    let dirs: Vec<str> = []
+    for d in font_dirs() { dirs.push(dir_key(d, 3)) }
+    ManifestBefore { page: content_key(o.file) ?? "", dirs, began: std.sys.Clock.wall().ns }
+}
+/// What the drawing processes recorded about each input as they resolved and read it, and the paths
+/// themselves. Nothing when a line is not a record: an unrecorded input cannot be vouched for.
+fn input_records(work: str) -> Option<(Vec<(str, str, str)>, Vec<str>)> needs { std.sys.Fs } {
+    let records: Vec<(str, str, str)> = []
+    let paths: Vec<str> = []
+    let text = std.text.from_utf8((try std.sys.Fs.read("$work/inputs")).ok() ?? []) ?? ""
+    for l in text.split("\n") {
+        if l == "" { continue }
+        let f: Vec<str> = []
+        for x in l.split("\t") { f.push(x.clone()) }
+        if f.len() == 2 && f[0] == "missing" { records.push((f[0].clone(), "", f[1].clone())) }
+        else if f.len() == 3 && (f[0] == "stat" || f[0] == "read") { records.push((f[0].clone(), f[1].clone(), f[2].clone())) }
+        else { return .None }
+        let p = records[records.len() - 1].2
+        if !paths.contains(p) { paths.push(p.clone()) }
+    }
+    paths.sort()
+    .Some((records, paths))
+}
+/// Whether every record of one input still holds: a read hash must be the file's hash now, a noted
+/// size and time must be its size and time now, and a path that was not there must still not be there.
+/// `key` is the file's content key now, `facts` its "size time" now, or "" when it is not there.
+fn records_hold(records: Vec<(str, str, str)>, path: str, key: Option<str>, facts: str) -> bool {
+    for r in records {
+        if r.2 != path { continue }
+        if r.0 == "read" { if key is .Some(k) { if k != r.1 { return false } } else { return false } }
+        else if r.0 == "stat" { if facts != r.1 { return false } }
+        else if facts != "" { return false }
+    }
+    true
+}
+test "an input that moved while the film was drawn is not remembered" {
+    let read_old: Vec<(str, str, str)> = [("read", "aaa:3", "/p/a.css"), ("stat", "3 100", "/p/a.css")]
+    assert records_hold(read_old, "/p/a.css", .Some("aaa:3"), "3 100")
+    // Saved during the render, with its time set back: the hash read no longer matches.
+    assert !records_hold(read_old, "/p/a.css", .Some("bbb:3"), "3 100")
+    // Saved during the render: size and time moved.
+    assert !records_hold(read_old, "/p/a.css", .Some("aaa:3"), "4 200")
+    // Gone, or there now though it was not when looked for.
+    assert !records_hold(read_old, "/p/a.css", .None, "")
+    assert !records_hold([("missing", "", "/p/b.css")], "/p/b.css", .Some("aaa:3"), "3 100")
+    assert records_hold([("missing", "", "/p/b.css")], "/p/b.css", .None, "")
+    // Two copies read different contents of the one path.
+    assert !records_hold([("read", "aaa:3", "/p/a.css"), ("read", "bbb:3", "/p/a.css")], "/p/a.css", .Some("aaa:3"), "3 100")
+}
+/// Writes the manifest after a good render. `sound` is "" for a silent film, else its name under `sound/` on the shelf.
+fn write_manifest(home: str, makers: str, o: Order, s: Shape, parts: Vec<Part>, work: str, sound: str, asked: Vec<Found>, before: ManifestBefore) needs { std.sys.Fs, std.sys.Env, kilat.js.Vm } {
+    let dir = shelf_dir(home, makers, o, s)
+    let names: Vec<str> = []
+    for i in 0..parts.len() {
+        let named = std.text.from_utf8((try std.sys.Fs.read("$work/p$i/shelf-name")).ok() ?? []) ?? ""
+        let name = if named != "" { named.trim().clone() } else if (try std.sys.Fs.read("$work/p$i/looks")).ok() is .Some(b) { "${hex(chain(words_of(b)))}.${o.piece_ext()}" } else { "" }
+        if name == "" || !there("$dir/$name") { return }
+        names.push("$name:${parts[i].n}")
+    }
+    if sound != "" && !there("$home/sound/$sound") { return }
+    // The page and the font folders as they were before the page opened, and no input timed at or
+    // after the render began: a save during the render must not be stored with the old pieces.
+    if before.page == "" || (content_key(o.file) ?? "") != before.page { return }
+    let dirs = font_dirs()
+    if dirs.len() != before.dirs.len() { return }
+    for i in 0..dirs.len() { if dir_key(dirs[i], 3) != before.dirs[i] { return } }
+    let .Some((records, paths)) = input_records(work) else { return }
+    if !paths.contains(o.file) { paths.push(o.file.clone()); paths.sort() }
+    let text: str = "bloodmotion-manifest 1\nshape ${s.w} ${s.h} ${s.num} ${s.den} ${s.frames} ${s.len}\npieces $dir\t${std.text.join(names, ",")}\nsound $sound\n"
+    for p in paths {
+        if p.contains("\t") || p.contains("\n") { return }
+        let facts = if (try std.sys.Fs.stat(p)).ok() is .Some(st) { if st.modified.ns >= before.began { return }; "${st.len} ${st.modified.ns}" } else { "" }
+        let key = content_key(p)
+        if !records_hold(records, p, key, facts) { return }
+        if key is .Some(k) { text.push("in\t$k\t$p\n") } else { text.push("missing\t$p\n") }
+    }
+    for i in 0..dirs.len() { text.push("dir\t${before.dirs[i]}\t${dirs[i]}\n") }
+    for f in asked { text.push("found\t${f.line()}\n") }
+    let _ = (try std.sys.Fs.make_dir_all("$home/manifests")).ok()
+    let _ = (try std.sys.Fs.write_atomic(manifest_path(home, o, makers), bytes_of(text))).ok()
+}
+/// Takes a remembered film when every input still holds. Nothing when anything moved, and the normal path runs.
+fn take_manifest(home: str, makers: str, o: Order, work: str) -> Option<ManifestHit> needs { std.sys.Fs, std.sys.Env } {
+    let .Some(b) = (try std.sys.Fs.read(manifest_path(home, o, makers))).ok() else { return .None }
+    let text = std.text.from_utf8(b) ?? ""
+    let shape = Shape { w: 0, h: 0, num: 30, den: 1, frames: 0, len: PIECE }
+    let dir: str = ""
+    let names: Vec<str> = []
+    let sound: str = ""
+    let asked: Vec<Found> = []
+    let seen_head = false
+    for l in text.split("\n") {
+        if l == "bloodmotion-manifest 1" { seen_head = true }
+        else if l.starts_with("shape ") {
+            let v: Vec<u64> = []
+            for x in l[6..].clone().split(" ") { v.push(std.text.parse_u64(x) ?? 0) }
+            if v.len() < 6 || v[4] == 0 { return .None }
+            shape = Shape { w: v[0].to_u32(), h: v[1].to_u32(), num: v[2], den: v[3], frames: v[4], len: v[5] }
+        } else if l.starts_with("pieces ") {
+            let rest = l[7..].clone()
+            let tab = (try std.text.find(rest, "\t")).ok() ?? 0
+            if tab == 0 { return .None }
+            dir = rest[0..tab].clone()
+            for n in rest[tab + 1..].clone().split(",") { if n != "" { names.push(n.clone()) } }
+        } else if l.starts_with("sound ") { sound = l[6..].trim().clone() }
+        else if l.starts_with("in\t") {
+            let rest = l[3..].clone()
+            let tab = (try std.text.find(rest, "\t")).ok() ?? 0
+            if tab == 0 { return .None }
+            if content_key(rest[tab + 1..].clone()) is .Some(k) { if k != rest[0..tab] { return .None } } else { return .None }
+        } else if l.starts_with("missing\t") {
+            if (try std.sys.Fs.exists(l[8..].clone())).ok() ?? false { return .None }
+        } else if l.starts_with("dir\t") {
+            let rest = l[4..].clone()
+            let tab = (try std.text.find(rest, "\t")).ok() ?? 0
+            if tab == 0 || dir_key(rest[tab + 1..].clone(), 3) != rest[0..tab] { return .None }
+        } else if l.starts_with("found\t") { add_found(mut asked, l[6..].clone()) }
+    }
+    if !seen_head || shape.frames == 0 || names.len() == 0 { return .None }
+    for n in names { let c = (try std.text.rfind(n, ":")).ok() ?? 0; if c == 0 || !there("$dir/${n[0..c]}") { return .None } }
+    if sound != "" && !there("$home/sound/$sound") { return .None }
+    // Link the pieces in, as a kept piece is taken. A failure anywhere leaves the normal path to run.
+    let parts: Vec<Part> = []
+    let at: u64 = 0
+    for i in 0..names.len() {
+        let _ = (try std.sys.Fs.make_dir_all("$work/p$i")).ok()
+        let c = (try std.text.rfind(names[i], ":")).ok() ?? 0
+        if !link_or_copy("$dir/${names[i][0..c]}", "$work/p$i/${o.piece_name()}") { return .None }
+        let _ = (try std.sys.Fs.set_times("$dir/${names[i][0..c]}", .Omit, .Now)).ok()
+        let _ = (try std.sys.Fs.write_atomic("$work/p$i/ok", [])).ok()
+        let n = std.text.parse_u64(names[i][c + 1..]) ?? 0
+        if n == 0 || at + n > shape.frames { return .None }
+        parts.push(Part { at, n, kept: .Some(0) })
+        at += n
+    }
+    if at != shape.frames { return .None }
+    let have_sound = sound != "" && take_sound("$home/sound/$sound", "$work/a.m4a")
+    if sound != "" && !have_sound { return .None }
+    .Some(ManifestHit { shape, parts, sound: have_sound, asked })
+}

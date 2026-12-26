@@ -76,11 +76,16 @@ fn place_in(list: [u32], step: u32) -> u64 { let i: u64 = 0; while i < list.len(
 struct Last { view: Area, keys: Vec<u64>, trails: Vec<Trail>, aside: Vec<u64>, lanes: Vec<Lane>, kept: Vec<bool> }
 fn Last.new() -> Last { Last { view: NOWHERE, keys: [], trails: [], aside: [], lanes: [], kept: [] } }
 
-/// Draws the tiles that changed and copies the whole frame to `out`.
-fn Last.paint(mut l: Last, plan: Plan, s: Store, view: Area, ground: u32, mut out: Vec<u8>) needs { std.tasks.Tasks } {
+/// Draws the tiles that changed into the lanes.
+fn Last.draw_lanes(mut l: Last, plan: Plan, s: Store, view: Area, ground: u32) needs { std.tasks.Tasks } {
     l.changed(plan, view, ground)
     let stride = view.w() * 4
     std.tasks.par_for_chunks_mut(mut l.lanes, 1, |i: u64, mut lane: [Lane]| -> () { lane[0].draw(plan, s, Sheet { at: band_of(view, i), stride }, ground) })
+}
+/// Draws the tiles that changed and copies the whole frame to `out`.
+fn Last.paint(mut l: Last, plan: Plan, s: Store, view: Area, ground: u32, mut out: Vec<u8>) needs { std.tasks.Tasks } {
+    l.draw_lanes(plan, s, view, ground)
+    let stride = view.w() * 4
     let size = stride * view.h()
     if out.len() != size {
         out.clear()
@@ -90,6 +95,29 @@ fn Last.paint(mut l: Last, plan: Plan, s: Store, view: Area, ground: u32, mut ou
     std.tasks.par_for_chunks_mut(mut to, stride * BAND.to_u64(), |i: u64, mut d: [u8]| -> () { copy_row(mut d, 0, l.lanes[i].px, 0, d.len() / 4) })
 }
 
+/// Draws the tiles that changed and converts those tiles straight from the lanes to I420 in `out`, with no whole-frame copy.
+/// A lane is 64 rows and the converter works in 64 rows, so chroma pairs never cross a lane. Tiles in `kept` are in `out` already.
+fn Last.paint_i420(mut l: Last, plan: Plan, s: Store, view: Area, ground: u32, mut out: Vec<u8>) needs { std.tasks.Tasks } {
+    l.draw_lanes(plan, s, view, ground)
+    let (wide, high) = (view.w(), view.h())
+    let all = wide * high
+    let fresh = out.len() != all * 3 / 2
+    if fresh { out.clear(); out.resize_u8(all * 3 / 2, 0) }
+    let kept = if fresh { Vec.filled<bool>(l.kept.len(), false) } else { l.kept.clone() }
+    let todo = stretches(wide, kept)
+    let half = wide / 2
+    let plane = all / 4
+    let to = out.view_of_mut()
+    std.tasks.par_for_chunks_mut(mut to[0..all], wide * ROWS, |j: u64, mut d: [u8]| -> () {
+        for t in todo { if t.0 == j { for y in 0..d.len() / wide { luma(l.lanes[j].px, (y * wide + t.1) * 4, mut d, y * wide + t.1, t.2 - t.1) } } }
+    })
+    for k in 0..2u64 {
+        let weights = if k == 0 { CB } else { CR }
+        std.tasks.par_for_chunks_mut(mut to[all + plane * k..all + plane * (k + 1)], half * (ROWS / 2), |j: u64, mut d: [u8]| -> () {
+            for t in todo { if t.0 == j { for y in 0..d.len() / half { chroma(l.lanes[j].px, (y * 2 * wide + t.1) * 4, wide * 4, weights, mut d, y * half + t.1 / 2, (t.2 - t.1) / 2) } } }
+        })
+    }
+}
 /// Finds the regions to draw again and remembers the new keys.
 fn Last.changed(mut l: Last, plan: Plan, view: Area, ground: u32) {
     let (across, down) = (tiles(view.w(), TILE), tiles(view.h(), BAND))

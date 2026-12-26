@@ -1078,14 +1078,14 @@ priv fn tables(d: Doc, n: u32) -> Vec<u8> {
 // Text
 
 /// Shapes and places the text of every <text> element, with `shown` also as each <use> shows it. Runs once per frame, before painting.
-pub fn Painter.place_text(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, shown: bool) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Painter.place_text(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, mut files: Files, shown: bool) needs { std.sys.Fs, std.sys.Stdio } {
     o.runs.clear()
     let above = o.chain.clone()
     o.chain = ""
     for n in 0..d.nodes.len() {
         if !d.nodes[n].svg || d.nodes[n].tag != "text" || c.of[n] == NONE { continue }
         if !c.pool[c.of[n].to_u64()].shown { continue }
-        o.place_one(d, c, mut f, files, n.to_u32())
+        o.place_one(d, c, mut f, mut files, n.to_u32())
     }
     // Under a <use> the letters may have another font or size.
     if shown {
@@ -1095,25 +1095,25 @@ pub fn Painter.place_text(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, file
                 if d.nodes[n.to_u64()].tag != "text" { continue }
                 o.chain = key.clone()
                 if !c.pool[o.sid(c, n).to_u64()].shown { continue }
-                o.place_one(d, c, mut f, files, n)
+                o.place_one(d, c, mut f, mut files, n)
             }
         }
     }
     o.chain = above
 }
 /// Places the letters of these <text> elements only.
-pub fn Painter.place_some(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, list: Vec<u32>, fresh: bool) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Painter.place_some(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, mut files: Files, list: Vec<u32>, fresh: bool) needs { std.sys.Fs, std.sys.Stdio } {
     if fresh { o.runs.clear() }
     let above = o.chain.clone()
     o.chain = ""
-    for n in list { if c.of[n.to_u64()] != NONE { if c.pool[c.of[n.to_u64()].to_u64()].shown { o.place_one(d, c, mut f, files, n) } } }
+    for n in list { if c.of[n.to_u64()] != NONE { if c.pool[c.of[n.to_u64()].to_u64()].shown { o.place_one(d, c, mut f, mut files, n) } } }
     o.chain = above
 }
 /// The name the letters of a <text> are kept under.
 priv fn Painter.text_key(o: Painter, n: u32) -> str { "${o.chain}$n" }
-priv fn Painter.place_one(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Painter.place_one(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, mut files: Files, n: u32) needs { std.sys.Fs, std.sys.Stdio } {
     let w = Placer { runs: [], x: 0.0, y: 0.0, chunk: 0, blank: true, xs: [], ys: [], dxs: [], dys: [], at: 0, path: NONE, turns: [], letter: 0, lift: 0.0, keep: false, view: o.room_of(d, c, n) }
-    o.place(d, c, mut f, files, n, mut w)
+    o.place(d, c, mut f, mut files, n, mut w)
     // A blank at the very end does not count.
     w.finish(c, f)
     o.runs.insert(o.text_key(n), w.runs.clone())
@@ -1141,7 +1141,7 @@ pub fn Placer.finish(mut w: Placer, c: Cascade, f: Fonts) {
     w.anchor(c)
 }
 
-priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32, mut w: Placer) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, mut files: Files, n: u32, mut w: Placer) needs { std.sys.Fs, std.sys.Stdio } {
     if c.of[n.to_u64()] == NONE { return }
     let sid = o.sid(c, n)
     let st = c.pool[sid.to_u64()]
@@ -1184,7 +1184,7 @@ priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: F
     while k != NONE {
         let id = k
         k = d.nodes[id.to_u64()].next
-        if d.nodes[id.to_u64()].kind == .Element { o.place(d, c, mut f, files, id, mut w); continue }
+        if d.nodes[id.to_u64()].kind == .Element { o.place(d, c, mut f, mut files, id, mut w); continue }
         if d.nodes[id.to_u64()].kind != .Text { continue }
         let text: str = ""
         let raw = d.nodes[id.to_u64()].text
@@ -1208,8 +1208,8 @@ priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: F
             let more = w.letter + 1 < w.turns.len() || w.at + 1 < w.xs.len() || w.at + 1 < w.ys.len() || w.at + 1 < w.dxs.len() || w.at + 1 < w.dys.len()
             let from = i
             if more { let _ = next_char(text, mut i); w.at += 1; w.letter += 1 } else { i = text.len(); w.at += 1000000; w.letter += 1000000 }
-            let list = f.pick(files, c.sheet, t)
-            let s = f.shape(files, list, t, text[from..i].clone())
+            let list = f.pick(mut files, c.sheet, t)
+            let s = f.shape(mut files, list, t, text[from..i].clone())
             let q = f.shaped[s.to_u64()]
             let rise = f.height(list, t.size)
             w.runs.push(Run { style: sid, list: q.list.clone(), faces: list, x: w.x, y: w.y + base_shift(f, list, t) + w.lift, w: q.width, squeeze: 1.0, path: w.path, back: w.back, node: n, turn, up: rise.0, down: rise.1 })

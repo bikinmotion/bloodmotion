@@ -27,7 +27,7 @@ pub fn rules_in(css: str) -> u64 {
     s.rules.len() + s.frames.len() + s.faces.len()
 }
 /// Reads a tiny page and gives a number of the style its `<p>` ends up with.
-pub fn probe(html: str, prop: str) -> f64 needs { std.sys.Fs, std.sys.Stdio } {
+pub fn probe(html: str, prop: str) -> f64 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let p = Page.of(".", 1920.0, 1080.0, Fonts.of(["/usr/share/fonts", "/usr/local/share/fonts"]))
     p.load(html)
     p.layout()
@@ -35,7 +35,7 @@ pub fn probe(html: str, prop: str) -> f64 needs { std.sys.Fs, std.sys.Stdio } {
     if n.len() == 0 { -1.0 } else { std.num.parse_f64(p.computed(n[0], REAL, prop)) ?? -2.0 }
 }
 /// Is a file there? 0 no, 1 yes, 2 it is there but its picture cannot be read, 3 a picture inside the address that nobody looked up.
-pub fn Page.has_file(p: Page, url: str) -> u32 needs { std.sys.Fs } {
+pub fn Page.has_file(mut p: Page, url: str) -> u32 needs { std.sys.Fs } {
     if p.paint.images.by_url.lookup(url) is .Some(q) { if q.id == NONE { return if url.starts_with("data:") || url.starts_with(BLOB) || p.files.read(url) is .Some(_) { 2 } else { 0 } }; return 1 }
     if url.starts_with("data:") || url.starts_with(BLOB) || url.starts_with("blob:") { return 3 }
     if (try std.sys.Fs.exists(p.files.path(url))).ok() ?? false { 1 } else { 0 }
@@ -47,7 +47,7 @@ pub fn Page.has_font(p: Page, name: str) -> u32 {
     if p.fonts.system.find_css(name, 400, false) is .Some(_) { 1 } else { 0 }
 }
 /// Where the letters of a text node stand on the page, four numbers for every line. Empty when it is not laid out as text.
-pub fn Page.text_rects(mut p: Page, n: u32) -> Vec<f64> needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.text_rects(mut p: Page, n: u32) -> Vec<f64> needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     p.layout()
     let out: Vec<f64> = []
     let mine = p.lay.letters_box(p.doc.nodes[n.to_u64()].parent, n)
@@ -91,5 +91,5 @@ test "a word nobody knows changes nothing" {
     assert rules_in("a{color:red}") == 1
 }
 test "a tiny page answers" {
-    provide { std.sys.Host } { assert probe("<style>p{z-index:7}</style><p></p>", "z-index") == 7.0 }
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert probe("<style>p{z-index:7}</style><p></p>", "z-index") == 7.0 }
 }

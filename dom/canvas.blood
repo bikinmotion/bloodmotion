@@ -120,7 +120,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                     let (sx, sy, sw, sh) = (f(n, k + 1), f(n, k + 2), f(n, k + 3), f(n, k + 4))
                     let which = p.paint.images.vector_of(id).to_u64()
                     let (kx, ky) = (to.w / sw, to.h / sh)
-                    p.paint.ready_vectors(mut p.fonts, p.files)
+                    p.paint.ready_vectors(mut p.fonts, mut p.files)
                     let (ups, blend) = p.canvas_open(mut scene, c.pen)
                     let layer = c.pen.alpha < 1.0 || blend != .Over
                     if layer { scene.ops.push(.Push(kilat.gfx.Layer { opacity: c.pen.alpha, blend })) }
@@ -357,8 +357,8 @@ priv fn Page.canvas_shape(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, move pa
 priv fn Page.canvas_text(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, text: str, x0: f32, y0: f32, limit: f32, line: bool) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if text.len() == 0 { return }
     let .Some(paint) = p.tint(if line { pen.line.clone() } else { pen.fill.clone() }, pen) else { return }
-    let list = p.fonts.pick(p.files, p.cascade.sheet, pen.font)
-    let id = p.fonts.shape_words(p.files, list, pen.font, text)
+    let list = p.fonts.pick(mut p.files, p.cascade.sheet, pen.font)
+    let id = p.fonts.shape_words(mut p.files, list, pen.font, text)
     let width = p.fonts.shaped[id.to_u64()].width
     let x = x0 - width * (match pen.align { 2 => 0.5f32, 3 | 4 => 1.0, _ => 0.0 })
     let y = y0 + canvas_base(p.fonts, list, pen.font.size, pen.base)
@@ -390,8 +390,8 @@ pub fn Page.measure_text(mut p: Page, font: str, text: str, spacing: f32, align:
     let t = font_of(font, spacing)
     t.word = word
     t.kern = kern
-    let list = p.fonts.pick(p.files, p.cascade.sheet, t)
-    let id = p.fonts.shape_words(p.files, list, t, text)
+    let list = p.fonts.pick(mut p.files, p.cascade.sheet, t)
+    let id = p.fonts.shape_words(mut p.files, list, t, text)
     let a = Area {}
     let pen: f32 = 0.0
     for g in p.fonts.shaped[id.to_u64()].list {

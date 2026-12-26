@@ -221,8 +221,8 @@ priv fn Page.look_at_fonts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdi
     for t in p.cascade.asked.clone() {
         let key = gauge_key(t)
         if p.cascade.gauges.contains(key) { continue }
-        let list = p.fonts.pick(p.files, p.cascade.sheet, t)
-        p.cascade.gauges.insert(key, p.fonts.gauge(p.files, list, t))
+        let list = p.fonts.pick(mut p.files, p.cascade.sheet, t)
+        p.cascade.gauges.insert(key, p.fonts.gauge(mut p.files, list, t))
     }
     p.cascade.asked.clear()
     true
@@ -273,7 +273,7 @@ priv fn Page.unit(p: Page, n: u32) -> u32 {
     NONE
 }
 /// Lays out only the parts that changed. False when that cannot be done.
-priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     if p.cascade.anchored { return false }
     let units: Vec<u32> = []
     for n in p.shifts.clone() {
@@ -295,7 +295,7 @@ priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio
         p.size_rubies()
         // Its text asks what stands before it.
         p.lay.boxes[fresh.to_u64()].parent = p.lay.boxes[old.to_u64()].parent
-        p.lay.prepare_from(p.cascade.pool, mut p.fonts, p.files, p.cascade.sheet, from)
+        p.lay.prepare_from(p.cascade.pool, mut p.fonts, mut p.files, p.cascade.sheet, from)
         p.lay.swap_in(old, fresh)
         p.lay.place_out(p.cascade.pool, p.fonts, old)
         p.lay.nudge_from(p.cascade.pool, from)
@@ -308,7 +308,7 @@ priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio
     false
 }
 
-pub fn Page.layout(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.layout(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     p.style()
     if !p.box_old {
         if p.shifts.len() == 0 { return }
@@ -341,7 +341,7 @@ priv fn Page.boxes(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
     p.lay.build(p.doc, mut p.cascade, p.nat)
     p.size_initials()
     p.size_rubies()
-    p.lay.prepare(p.cascade.pool, mut p.fonts, p.files, p.cascade.sheet)
+    p.lay.prepare(p.cascade.pool, mut p.fonts, mut p.files, p.cascade.sheet)
     p.lay.run(p.cascade.pool, p.fonts)
 }
 /// Gives a first letter with `initial-letter` its size: its capitals reach from those of the first line down to the baseline of the last line it covers.
@@ -350,18 +350,18 @@ priv fn Page.size_initials(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
         let (b, q) = (x.0.to_u64(), x.1.to_u64())
         let up = p.cascade.pool[p.lay.boxes[b].style.to_u64()].clone()
         let st = p.cascade.pool[p.lay.boxes[q].style.to_u64()].clone()
-        let list = p.fonts.pick(p.files, p.cascade.sheet, up.inh)
-        let around = p.fonts.gauge(p.files, list, up.inh)
+        let list = p.fonts.pick(mut p.files, p.cascade.sheet, up.inh)
+        let around = p.fonts.gauge(mut p.files, list, up.inh)
         let (asc, desc, normal) = p.fonts.height(list, up.inh.size)
         let line = if up.inh.line_kind == 0 { normal } else { line_px(up.inh, 1.2) }
-        let own_list = p.fonts.pick(p.files, p.cascade.sheet, st.inh)
-        let own = p.fonts.gauge(p.files, own_list, st.inh)
+        let own_list = p.fonts.pick(mut p.files, p.cascade.sheet, st.inh)
+        let own = p.fonts.gauge(mut p.files, own_list, st.inh)
         if own.cap <= 0.0 { continue }
         let cap = line * (st.initial - 1.0) + around.cap * up.inh.size
         st.inh.size = cap / own.cap
         let (a, d, _) = p.fonts.height(own_list, st.inh.size)
         let text = p.lay.boxes[p.lay.boxes[q].first.to_u64()].text.clone()
-        let ink = p.fonts.ink_of(p.files, own_list, st.inh, text)
+        let ink = p.fonts.ink_of(mut p.files, own_list, st.inh, text)
         // The box is as large as the ink, on whole pixels. A letter that reaches to the left of its pen keeps doing so.
         let (up_ink, down_ink) = (std.f32.ceil(-ink.1), std.f32.ceil(ink.3))
         let skip = most(0.0, std.f32.floor(ink.0))
@@ -398,9 +398,19 @@ priv fn Page.measure_containers(mut p: Page) -> bool {
 }
 
 /// Loads the pictures the page uses and notes their natural sizes.
-priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let all: Vec<u32> = []
     for top in tops { let at = top; while at != NONE { all.push(at); at = p.doc.after(top, at, false) } }
+    let urls: Vec<str> = []
+    for id in all {
+        let tag = p.doc.nodes[id.to_u64()].tag
+        if tag == "img" || tag == "image" || tag == "feImage" {
+            let src = p.doc.attr(id, if tag == "img" { "src" } else { "href" })
+            if src == "" { src = p.doc.attr(id, "xlink:href") }
+            urls.push(src)
+        }
+    }
+    p.paint.images.preload(mut p.files, urls)
     for id in all {
         let n = id.to_u64()
         if p.cascade.of[n] == NONE { continue }
@@ -410,7 +420,7 @@ priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.S
             if src == "" { src = p.doc.attr(id, "xlink:href") }
             if tag == "img" && is_torn(p.doc, Natural { map: Map.new() }, id) && p.paint.images.sign == NONE && src == "" { p.paint.images.sign = p.paint.raster.add_image(torn_picture()) }
             if src == "" || src.starts_with("#") { if tag == "img" { let _ = p.nat.map.remove(id) }; continue }
-            let q = p.paint.images.load(mut p.paint.raster, p.files, src)
+            let q = p.paint.images.load(mut p.paint.raster, mut p.files, src)
             p.paint.images.by_node.insert(id, q)
             if q.id == NONE { let _ = p.nat.map.remove(id); if p.paint.images.sign == NONE { p.paint.images.sign = p.paint.raster.add_image(torn_picture()) } }
             if q.id != NONE { p.nat.map.insert(id, (q.w, q.h, if q.h > 0.0 { q.w / q.h } else { 0.0 })) }
@@ -426,7 +436,7 @@ priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.S
             if p.paint.images.by_node.lookup(id) is .Some(q) { if q.h > 0.0 { p.nat.map.insert(id, (q.w, q.h, q.w / q.h)) } }
         }
     }
-    p.paint.images.load_styles(mut p.paint.raster, p.files, p.cascade.pool, std.mem.replace(mut p.cascade.pictured, []))
+    p.paint.images.load_styles(mut p.paint.raster, mut p.files, p.cascade.pool, std.mem.replace(mut p.cascade.pictured, []))
 }
 priv fn canvas_size(d: Doc, n: u32, name: str, other: f32) -> f32 { let v = d.attr(n, name); if v == "" { other } else { number(v) } }
 
@@ -441,9 +451,9 @@ pub fn Page.steps(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Task
     p.cascade.follow_uses(p.doc)
     p.cascade.lend_sight()
     p.paint.ids.clear()
-    p.paint.ready_vectors(mut p.fonts, p.files)
+    p.paint.ready_vectors(mut p.fonts, mut p.files)
     p.rooms()
-    p.paint.place_text(p.doc, p.cascade, mut p.fonts, p.files, true)
+    p.paint.place_text(p.doc, p.cascade, mut p.fonts, mut p.files, true)
     p.paint.page(p.doc, p.cascade, p.lay, p.fonts)
 }
 /// Draws the pictures that the recorded steps use: canvases, pictures of videos, tiles of patterns and gradients, drawings from files.
@@ -467,7 +477,7 @@ pub fn Page.picture_of(mut p: Page, n: u32) -> u32 needs { std.sys.Fs, std.sys.S
     if p.paint.images.by_node.lookup(n) is .Some(q) { return q.id }
     let src = p.doc.attr(n, "src")
     if src == "" { return NONE }
-    let q = p.paint.images.load(mut p.paint.raster, p.files, src)
+    let q = p.paint.images.load(mut p.paint.raster, mut p.files, src)
     p.paint.images.by_node.insert(n, q)
     q.id
 }
@@ -538,7 +548,7 @@ pub fn Page.svg_map(mut p: Page, n: u32) -> (kilat.geom.Mat, View) {
     }
     (m, v)
 }
-pub fn Page.rect(mut p: Page, n: u32) -> [f64; 4] needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.rect(mut p: Page, n: u32) -> [f64; 4] needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     p.layout()
     if n.to_u64() >= p.lay.of.len() { return [0.0, 0.0, 0.0, 0.0] }
     let b = p.lay.of[n.to_u64()]
@@ -584,21 +594,21 @@ pub fn Page.svg_text(mut p: Page, n: u32) needs { std.sys.Fs, std.sys.Stdio } {
     at = top
     while at != NONE {
         let tag = p.doc.nodes[at.to_u64()].tag
-        if tag == "use" { p.paint.ids.clear(); p.paint.sync(p.fonts); p.paint.place_text(p.doc, p.cascade, mut p.fonts, p.files, false); p.placed.insert(NONE, true); return }
+        if tag == "use" { p.paint.ids.clear(); p.paint.sync(p.fonts); p.paint.place_text(p.doc, p.cascade, mut p.fonts, mut p.files, false); p.placed.insert(NONE, true); return }
         if tag == "text" && !p.placed.contains(at) { list.push(at) }
         at = p.doc.after(top, at, false)
     }
     if list.len() == 0 { return }
     let fresh = p.placed.len() == 0
     if fresh { p.paint.ids.clear(); p.paint.sync(p.fonts) }
-    p.paint.place_some(p.doc, p.cascade, mut p.fonts, p.files, list, fresh)
+    p.paint.place_some(p.doc, p.cascade, mut p.fonts, mut p.files, list, fresh)
     for x in list { p.placed.insert(x, true) }
 }
 /// Questions of a script that change nothing.
 priv fn only_asks(op: u32) -> bool { op == 5 || (op >= 8 && op <= 10) || op == 14 || op == 15 || op == 16 || (op >= 20 && op <= 22) || op == 24 || op == 25 || op == 26 || op == 29 || op == 33 || op == 41 || op == 42 || op == 49 || (op >= 53 && op <= 56) || op == 58 || op == 91 }
 
 /// offsetLeft, offsetTop, offsetWidth, offsetHeight, clientWidth, clientHeight, scrollWidth, scrollHeight, clientLeft, clientTop.
-pub fn Page.sizes(mut p: Page, n: u32) -> [f64; 10] needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.sizes(mut p: Page, n: u32) -> [f64; 10] needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     p.layout()
     let out: [f64; 10] = [0.0; 10]
     if n.to_u64() >= p.lay.of.len() { return out }
@@ -1082,7 +1092,7 @@ priv fn Page.attr_changed(mut p: Page, n: u32, name: str, old: str) {
     if shows_in_control(name) { p.box_old = true }
     if name == "src" || name == "width" || name == "height" || name == "viewBox" { p.shifts.push(n); p.pics_old = true }
 }
-priv fn Page.ruler(mut p: Page, n: u32) -> Ruler needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.ruler(mut p: Page, n: u32) -> Ruler needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     // A path outside the page still has a length.
     if p.doc.nodes[n.to_u64()].tag == "path" { return measure(parse_path(p.doc.attr(n, "d"))) }
     p.style()

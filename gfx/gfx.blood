@@ -125,6 +125,16 @@ pub fn Raster.fill(mut r: Raster, scene: Scene, id: u32, over: bool) needs { std
     r.store.costs.note("picture ${size_word(seen)}", seen)
     r.store.keep.step()
 }
+/// Draws a whole frame as I420 into `out`, converting changed tiles straight from the lanes. Both sides must be even.
+pub fn Raster.render_i420(mut r: Raster, scene: Scene, w: u32, h: u32, background: Color, mut out: Vec<u8>) needs { std.tasks.Tasks } {
+    let view = Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
+    let ground = premul(background)
+    let plan = plan_ops(scene.ops, view, Lens.none(), ground, mut r.store)
+    r.store.costs.begin()
+    r.last.paint_i420(plan, r.store, view, ground, mut out)
+    r.store.costs.note("frame", view)
+    r.store.keep.step()
+}
 /// Room for the pixels of a picture. If the first step covers all of it, whatever is there may stay.
 fn Store.room(mut s: Store, n: u64, over: bool) -> Vec<u8> {
     for k in 0..s.spare.len() { if over && s.spare[k].len() == n { if (try s.spare.remove(k)).ok() is .Some(v) { return v } } }

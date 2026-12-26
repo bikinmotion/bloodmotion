@@ -18,6 +18,7 @@ priv const GLANCE: u64 = 15
 /// Draws until nothing is left. The first process tells the parent about the page. With a crew, this one only opens the page and then splits,
 /// so that opening is done once, and all copies share what it left in memory.
 pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+    let seat_t0 = std.perf.now_ns()
     let o = asked.clone()
     let got: Result<Stage, str> = open_or_say(o)
     let s = match move got {
@@ -55,13 +56,17 @@ pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
             s.alone = w.must
             seat = w.split()
         }
-        if seat > 0 { o.seat = (seat - 1).to_u64(); o.first = seat == 1; s.watch = Watch { at: 0, spent: [0; 9] } }
+        if seat > 0 { o.seat = (seat - 1).to_u64(); o.first = seat == 1; s.watch = Watch { at: 0, spent: [0; 9], on: false, cur: [0; 9] } }
     }
     if s.early.len() == 0 { s.early = s.decoding(shape) }
     let plan = s.plan(o, shape)?
     s.watch.lap(1)
-    s.draw_parts(o, shape, plan)?
+    s.watch.on = (std.sys.Env.var("BM_TRACE") ?? "") != ""
+    let draw_t0 = std.perf.now_ns()
+    let seat_stats = s.draw_parts(o, shape, plan)?
+    if s.watch.on { for i in 0..s.trace_rows.len() { std.sys.Stdio.eprintln(s.trace_line(s.trace_at[i], s.trace_rows[i])) } }
     if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln(s.watch.tell()) }
+    if (std.sys.Env.var("BM_SEAT") ?? "") != "" { std.sys.Stdio.eprintln("seat ${o.seat} jobs ${o.jobs} crew ${o.crew} start_ms ${seat_t0 / 1000000} draw_start_ms ${draw_t0 / 1000000} end_ms ${std.perf.now_ns() / 1000000} elapsed_ms ${(std.perf.now_ns() - seat_t0) / 1000000} frames ${seat_stats.0} first ${seat_stats.1} last ${seat_stats.2} handed ${seat_stats.3} taken ${seat_stats.4} idle_loops ${seat_stats.5}") }
     s.found.push(found_in(mut s.page))
     std.sys.Fs.write_atomic("${o.work}/found.${o.seat}", bytes_of(std.text.join(s.found, "\n")))?
     if o.first { for l in s.page.log { std.sys.Stdio.eprintln("page: $l") } }
@@ -127,7 +132,7 @@ fn Stage.plan(mut s: Stage, o: Order, f: Shape) -> Division needs { std.sys.Fs, 
             if parts[i].kept is .Some(k) {
                 std.sys.Fs.make_dir_all("${o.work}/p$i")?
                 have = shelf.take(k, "${o.work}/p$i/${o.piece_name()}")
-                if have { std.sys.Fs.write_atomic("${o.work}/p$i/ok", [])? }
+                if have { std.sys.Fs.write_atomic("${o.work}/p$i/ok", [])?; std.sys.Fs.write_atomic("${o.work}/p$i/shelf-name", bytes_of("${hex(shelf.kept[k].name)}.${o.piece_ext()}"))? }
             }
             v.push(parts[i].at); v.push(parts[i].n); v.push(if have { 1 } else { 0 })
         }
@@ -169,7 +174,7 @@ fn Stage.sharing(s: Stage, o: Order, f: Shape, shots: [Shot]) -> Rota needs { st
     Rota.new("${o.work}/shots", know)?
 }
 /// Whether a new copy would be of use.
-fn Stage.wants(mut s: Stage, o: Order, f: Shape, mut w: Wake) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+fn Stage.wants(mut s: Stage, o: Order, f: Shape, mut w: Wake) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
     if !w.short && (w.last == GONE || w.made >= 4 * w.most) { return false }
     let plan = s.plan(o, f)?
     let r = s.sharing(o, f, shots_in(plan.parts))?
@@ -179,7 +184,13 @@ fn Stage.wants(mut s: Stage, o: Order, f: Shape, mut w: Wake) -> bool needs { st
 /// Draws and encodes the pieces that are not from the shelf. A process goes on from frame to frame as long as nobody else has the next one.
 /// Then it goes on further ahead, where it saves the most time. What it draws of a piece that another one began, it hands over in files.
 /// Who draws a frame makes no difference for the film: each piece goes through one encoder from its first frame to its last.
-fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) -> (u64, i64, i64, u64, u64, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+    let seat_frames: u64 = 0
+    let seat_first: i64 = -1
+    let seat_last: i64 = -1
+    let seat_handed: u64 = 0
+    let seat_taken: u64 = 0
+    let seat_idle: u64 = 0
     let planar = o.planar(f)
     let shots = shots_in(plan.parts)
     let rota = s.sharing(o, f, shots)?
@@ -204,6 +215,7 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
                 s.watch.lap(7)
                 own[i].take(all[24..all.len()], native, tiles)
                 s.watch.lap(8)
+                seat_taken += 1
                 own[i].next += 1
             }
             if own[i].next < own[i].end { i += 1 } else if (try own.remove(i)).ok() is .Some(q) { q.finish(o)?; if (try q.coder.pop()).ok() is .Some(c) { spare.push(move c) } }
@@ -223,6 +235,7 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
         let .Some(u) = got else {
             if own.len() == 0 { break }
             idle += 1
+            seat_idle += 1
             if idle % 128 == 0 { stop_if_broken(o.work)? }
             rest_ms(1)
             continue
@@ -240,11 +253,12 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
                 coder.push((try spare.pop()).ok() ?? kilat.h264.Coder.new(f.w, f.h, f.num, f.den, kilat.h264.Taste { crf: o.crf_of().to_f32() }))
                 coder[0].restart()
             } else {
-                let .Some(run) = kilat.media.Stream.open(o.piece_command(f, p, k.at), "w") else { return }
+                let .Some(run) = kilat.media.Stream.open(o.piece_command(f, p, k.at), "w") else { return (seat_frames, seat_first, seat_last, seat_handed, seat_taken, seat_idle) }
                 to.push(run)
             }
             own.push(Own { part: k.part, to, coder, out: [], next: b, end: b + plan.parts[k.part].n, looks: [], px: [] })
         }
+        if s.watch.on { s.watch.begin() }
         let look = s.frame(o, k.at, if k.at < plan.seen.len() { plan.seen[k.at] } else { UNSEEN }, planar, mut last)?
         if plan.seen.len() == 0 && rota.know.start[b] { look_for(mut s.page) }
         s.watch.lap(7)
@@ -260,9 +274,15 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
             }
             hand_over("$dir/$b", head, if native { raw } else { last.out })?
         }
+        if s.watch.on { s.trace_rows.push(s.watch.cur); s.trace_at.push(k.at) }
+        if !mine { seat_handed += 1 }
+        seat_frames += 1
+        if seat_first < 0 { seat_first = k.at.to_i64() }
+        seat_last = k.at.to_i64()
         let us = (std.perf.now_ns() - began).to_i64() / 1000
         rota.done(b, way, !mine, us)
     }
+    (seat_frames, seat_first, seat_last, seat_handed, seat_taken, seat_idle)
 }
 /// Draws frame `i` as the encoder wants it. One that shows exactly the same as the one before is there already.
 /// `seen` is what it showed when the page came by for the first time. If it shows something else after the page went back, its scripts do
@@ -279,10 +299,10 @@ fn Stage.frame(mut s: Stage, o: Order, i: u64, seen: kilat.gfx.Look, planar: boo
     if key == last.key && last.out.len() > 0 { last.kept = if follows && planar { s.page.paint.raster.all_kept() } else { [] }; return look }
     s.page.develop()
     s.watch.lap(4)
-    s.shoot(mut last.px)
+    if planar { s.shoot_i420(mut last.out) } else { s.shoot(mut last.px) }
     s.watch.lap(5)
     last.kept = s.page.paint.raster.kept()
-    if planar { kilat.gfx.to_i420_new(last.px, s.w, s.h, last.kept, mut last.out) } else { kilat.gfx.to_straight(last.px, mut last.out) }
+    if !planar { kilat.gfx.to_straight(last.px, mut last.out) }
     if !follows { last.kept = [] }
     s.watch.lap(6)
     last.key = key
@@ -294,6 +314,7 @@ fn Stage.again(mut s: Stage, o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.
     found.push(found_in(mut s.page))
     let log = s.page.log.clone()
     let (vain, watch, early, alone, stopped) = (s.vain, s.watch, s.early.clone(), s.alone, s.stopped)
+    let (trace_rows, trace_at) = (s.trace_rows.clone(), s.trace_at.clone())
     s.page.leave()
     let got: Result<Stage, str> = open_or_say(o)
     if got is .Err(e) { std.sys.Stdio.eprintln(e); let _ = std.sys.Fs.read("${o.work}/nothing")? }
@@ -303,6 +324,8 @@ fn Stage.again(mut s: Stage, o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.
     s.found = found
     s.vain = vain
     s.watch = watch
+    s.trace_rows = trace_rows
+    s.trace_at = trace_at
     s.early = early
     s.alone = alone
     s.stopped = stopped

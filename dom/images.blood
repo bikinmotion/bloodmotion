@@ -4,7 +4,7 @@ namespace kilat.dom
 @derive(Copy)
 pub struct Pic { pub id: u32, pub w: f32, pub h: f32 }
 
-pub struct Images { pub by_url: Map<str, Pic>, pub by_node: Map<u32, Pic>, pub tiles: Map<str, u32>, pub vectors: Vec<Vector>, pub sharp: Vec<Sharp>, pub turn: u64, pub sign: u32 = NONE }
+pub struct Images { pub by_url: Map<str, Pic>, pub by_node: Map<u32, Pic>, pub tiles: Map<str, u32>, pub vectors: Vec<Vector>, pub sharp: Vec<Sharp>, pub turn: u64, pub sign: u32 = NONE, pub pre: Map<str, kilat.gfx.Image> = Map.new() }
 /// An SVG file used as a picture. `id` is the stand-in the page knows it by.
 pub struct Vector { pub id: u32, pub doc: Doc, pub cascade: Cascade, pub root: u32, pub w: f32, pub h: f32, pub runs: Map<str, Vec<Run>>, pub ready: bool }
 /// An SVG file drawn at one size, and the frame that last used it.
@@ -19,10 +19,62 @@ pub fn decode_image(bytes: Vec<u8>) -> Option<kilat.gfx.Image> {
     .Some(kilat.gfx.Image { w: m.w, h: m.h, px })
 }
 
-pub fn Images.load(mut im: Images, mut r: kilat.gfx.Raster, files: Files, url: str) -> Pic needs { std.sys.Fs, std.sys.Stdio } {
+/// Decodes a batch of pictures side by side, for the loads that follow. SVG and unreadable files are left to `load`.
+pub fn Images.preload(mut im: Images, mut files: Files, urls: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let jobs: Vec<(str, Vec<u8>)> = []
+    for url in urls {
+        if url == "" || url.starts_with("#") || im.by_url.lookup(url) is .Some(_) || im.pre.lookup(url) is .Some(_) { continue }
+        let seen = false
+        for j in jobs { if j.0 == url { seen = true } }
+        if seen { continue }
+        if files.read(url) is .Some(bytes) {
+            let k: u64 = 0
+            while k < bytes.len() && bytes[k] <= 32 { k += 1 }
+            if k < bytes.len() && bytes[k] != '<' { jobs.push((url.clone(), bytes)) }
+        }
+    }
+    if jobs.len() < 2 { return }
+    let slots: Vec<kilat.gfx.Image> = []
+    for _ in jobs { slots.push(kilat.gfx.Image { w: 0, h: 0, px: [] }) }
+    let to = slots.view_of_mut()
+    std.tasks.par_for_chunks_mut(mut to, 1, |i: u64, mut d: [kilat.gfx.Image]| -> () {
+        if decode_image(jobs[i].1.clone()) is .Some(img) { d[0] = move img }
+    })
+    for i in 0..jobs.len() { if slots[i].w > 0 { im.pre.insert(jobs[i].0.clone(), slots[i].clone()) } }
+}
+
+/// Pictures in the page folder, decoded side by side before scripts ask for them one by one.
+/// Bounded: a few levels deep, at most 64 pictures and 64 MB, so a big folder cannot stall opening.
+pub fn Images.preload_folder(mut im: Images, mut files: Files) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let urls: Vec<str> = []
+    let total: u64 = 0
+    scan_pictures(files.base.clone(), "", 4, mut urls, mut total)
+    im.preload(mut files, urls)
+}
+fn scan_pictures(dir: str, rel: str, deep: u64, mut urls: Vec<str>, mut total: u64) needs { std.sys.Fs } {
+    if deep == 0 || urls.len() >= 64 || total > 64_000_000 { return }
+    for e in (try std.sys.Fs.list(dir)).ok() ?? [] {
+        if urls.len() >= 64 || total > 64_000_000 { return }
+        let name = e.name.clone()
+        if name.starts_with(".") { continue }
+        let path = "$dir/$name"
+        let here = if rel == "" { name.clone() } else { "$rel/$name" }
+        if (try std.sys.Fs.list(path)).ok() is .Some(_) { scan_pictures(path, here, deep - 1, mut urls, mut total); continue }
+        let lower = lower(name)
+        if lower.ends_with(".webp") || lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".gif") || lower.ends_with(".avif") || lower.ends_with(".bmp") {
+            if (try std.sys.Fs.stat(path)).ok() is .Some(s) { total += s.len; urls.push(here) }
+        }
+    }
+}
+
+pub fn Images.load(mut im: Images, mut r: kilat.gfx.Raster, mut files: Files, url: str) -> Pic needs { std.sys.Fs, std.sys.Stdio } {
     if im.by_url.lookup(url) is .Some(p) { return p }
     let pic = Pic { id: NONE, w: 0.0, h: 0.0 }
-    if files.read(url) is .Some(bytes) {
+    if im.pre.remove(url) is .Some(img) {
+        pic.w = img.w.to_f32()
+        pic.h = img.h.to_f32()
+        pic.id = r.add_image(move img)
+    } else if files.read(url) is .Some(bytes) {
         if read_vector(bytes) is .Some(v) {
             v.id = r.add_image(kilat.gfx.Image { w: 1, h: 1, px: [0, 0, 0, 0] })
             pic = Pic { id: v.id, w: v.w, h: v.h }
@@ -39,12 +91,20 @@ pub fn Images.load(mut im: Images, mut r: kilat.gfx.Raster, files: Files, url: s
 }
 
 /// Loads every picture that some of the styles name.
-pub fn Images.load_styles(mut im: Images, mut r: kilat.gfx.Raster, files: Files, s: Vec<Style>, which: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Images.load_styles(mut im: Images, mut r: kilat.gfx.Raster, mut files: Files, s: Vec<Style>, which: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let urls: Vec<str> = []
     for k in which {
         let st = s[k.to_u64()]
-        for x in st.backs.images { if x is .Url(u) { let _ = im.load(mut r, files, u) } }
-        if st.frame is .Some(q) { if q.img is .Url(u) { let _ = im.load(mut r, files, u) } }
-        for x in st.mask.images { if x is .Url(u) { if !u.starts_with("#") { let _ = im.load(mut r, files, u) } } }
+        for x in st.backs.images { if x is .Url(u) { urls.push(u.clone()) } }
+        if st.frame is .Some(q) { if q.img is .Url(u) { urls.push(u.clone()) } }
+        for x in st.mask.images { if x is .Url(u) { urls.push(u.clone()) } }
+    }
+    im.preload(mut files, urls)
+    for k in which {
+        let st = s[k.to_u64()]
+        for x in st.backs.images { if x is .Url(u) { let _ = im.load(mut r, mut files, u) } }
+        if st.frame is .Some(q) { if q.img is .Url(u) { let _ = im.load(mut r, mut files, u) } }
+        for x in st.mask.images { if x is .Url(u) { if !u.starts_with("#") { let _ = im.load(mut r, mut files, u) } } }
     }
 }
 
@@ -77,13 +137,13 @@ priv fn read_vector(bytes: Vec<u8>) -> Option<Vector> {
 priv fn side(s: str) -> f32 { if s == "" || s.ends_with("%") || s == "auto" { 0.0 } else { number(s) } }
 
 /// Places the text of SVG pictures that were loaded since the last look.
-pub fn Painter.ready_vectors(mut o: Painter, mut f: Fonts, files: Files) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Painter.ready_vectors(mut o: Painter, mut f: Fonts, mut files: Files) needs { std.sys.Fs, std.sys.Stdio } {
     for k in 0..o.images.vectors.len() {
         if o.images.vectors[k].ready { continue }
         o.images.vectors[k].ready = true
         let (doc, cascade) = (o.images.vectors[k].doc.clone(), o.images.vectors[k].cascade.clone())
         let (runs, ids) = (std.mem.replace(mut o.runs, Map.new()), std.mem.replace(mut o.ids, Map.new()))
-        o.place_text(doc, cascade, mut f, files, true)
+        o.place_text(doc, cascade, mut f, mut files, true)
         o.images.vectors[k].runs = std.mem.replace(mut o.runs, runs)
         o.ids = ids
     }

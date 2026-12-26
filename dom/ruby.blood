@@ -62,7 +62,7 @@ pub fn Page.size_rubies(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
     for x in p.lay.rubies.clone() {
         let (q, k, w) = (x.0.to_u64(), x.1.to_u64(), x.2.to_u64())
         let (low, high) = (p.cascade.pool[p.lay.boxes[w].style.to_u64()].clone(), p.cascade.pool[p.lay.boxes[k].style.to_u64()].clone())
-        let (la, ha) = (p.fonts.pick(p.files, p.cascade.sheet, low.inh), p.fonts.pick(p.files, p.cascade.sheet, high.inh))
+        let (la, ha) = (p.fonts.pick(mut p.files, p.cascade.sheet, low.inh), p.fonts.pick(mut p.files, p.cascade.sheet, high.inh))
         if p.fonts.lists[la.to_u64()].len() == 0 || p.fonts.lists[ha.to_u64()].len() == 0 { continue }
         let (em_low, em_high) = (em_top(p.fonts.faces[p.fonts.lists[la.to_u64()][0].to_u64()].metrics), em_top(p.fonts.faces[p.fonts.lists[ha.to_u64()][0].to_u64()].metrics))
         let (asc, _, _) = p.fonts.height(la, low.inh.size)
@@ -74,8 +74,8 @@ pub fn Page.size_rubies(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
         high.h = px(size)
         high.margin[2] = px(em_low * low.inh.size - asc)
         p.lay.boxes[q].above = most(0.0, em_low * low.inh.size + size - asc)
-        let over = p.fonts.shape(p.files, ha, high.inh, p.lay.said(x.1).trim())
-        let under = p.fonts.shape(p.files, la, low.inh, p.lay.said(x.2).trim())
+        let over = p.fonts.shape(mut p.files, ha, high.inh, p.lay.said(x.1).trim())
+        let under = p.fonts.shape(mut p.files, la, low.inh, p.lay.said(x.2).trim())
         let more = p.fonts.shaped[over.to_u64()].width - p.fonts.shaped[under.to_u64()].width
         if more > 0.0 {
             let st = p.cascade.pool[p.lay.boxes[q].style.to_u64()].clone()

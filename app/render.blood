@@ -26,7 +26,7 @@ fn Order.place(o: Order) -> str needs { std.sys.Fs, kilat.media.Pipe } {
 }
 
 /// Runs the whole job. `args` are the words it came from, which the drawing processes read again.
-pub fn render(o: Order, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
+pub fn render(o: Order, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
     let t0 = std.perf.now_ns()
     for i in o.idle { std.sys.Stdio.eprintln("$i has no meaning here and is ignored") }
     let film = o.place()
@@ -39,7 +39,7 @@ pub fn render(o: Order, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys
     for t in ["looks", "shots"] { kilat.js.Vm.table_gone("$work/$t") }
     if wrong is .Some(w) { fail w.clone() }
 }
-fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
+fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
     let o = o0.clone()
     if o.codec == "png-sequence" { std.sys.Fs.make_dir_all("$work/frames")? }
     let words: str = ""
@@ -56,13 +56,18 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     let home = shelf_home(o)
     let makers = if home == "" { "" } else { makers() }
     if home != "" && o.keeps() { std.sys.Fs.write_atomic("$work/shelf", bytes_of("$home\n$makers"))? }
+    let hit: Option<ManifestHit> = if manifest_ok(o, home) { take_manifest(home, makers, o, work) } else { .None }
+    // What the inputs were before the page opens, so a save during the render cannot be remembered with the old pieces.
+    let before: Option<ManifestBefore> = if hit is .None && manifest_ok(o, home) { .Some(manifest_before(o)) } else { .None }
+    let sound_rel: str = ""
+    let sound_uncacheable = false
     let crew: Vec<kilat.media.Stream> = []
     let all = cores()
     let jobs = if o.jobs == 0 { hands(all) } else { o.jobs }
     let share = if o.jobs == 0 && jobs > 1 { 1u64 } else { std.num.max(1u64, all / jobs) }
     // One process for each core opens the page once and splits. With threads of their own they cannot, and each opens it for itself.
     let together = share == 1 && jobs > 1
-    for i in 0..if together { 1u64 } else { jobs } {
+    for i in 0..if hit is .Some(_) { 0u64 } else if together { 1u64 } else { jobs } {
         let first = if together { " --first --crew $jobs --most ${if o.jobs == 0 { all } else { jobs }}" } else if i == 0 { " --first" } else { "" }
         if kilat.media.Stream.open("${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --seat $i$first || { : > ${kilat.media.quoted("$work/broken")}; exit 1; }", "r") is .Some(s) { crew.push(s) }
     }
@@ -72,6 +77,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     let t1 = t0
     // What the join needs to know about the page.
     let s = Shape { w: 0, h: 0, num: 30, den: 1, frames: 0, len: PIECE }
+    if hit is .Some(h) { s = h.shape; sound = h.sound }
     if crew.len() > 0 && crew[0].until(SAID) is .Some(said) {
         let lines: Vec<str> = []
         for l in said.split("\n") { lines.push(l.clone()) }
@@ -85,7 +91,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
             if lines[1] != "" { wrong = .Some(Wrong { title: "Unknown sound effects", hint: "This program does not know: ${lines[1]}" }) }
             let mix = kilat.sound.Mix.read(said)
             let known = if home == "" || o.keep { "" } else { "$home/sound/${sound_name(makers, said)}.m4a" }
-            if !mix.silent() && wrong is .None && o.format != "gif" && known != "" { sound = take_sound(known, "$work/a.m4a") }
+            if !mix.silent() && wrong is .None && o.format != "gif" && known != "" { sound = take_sound(known, "$work/a.m4a"); if sound { sound_rel = "${sound_name(makers, said)}.m4a" } }
             if !mix.silent() && wrong is .None && o.format != "gif" && !sound {
                 let bad: Vec<str> = []
                 let all = mix.play(v[2], mut bad)
@@ -94,17 +100,18 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
                 if o.keep { std.sys.Fs.write("$film.f32", all.bytes())? }
                 if all.deliver("$work/a.m4a") is .Some(k) { sound = true; tries = k }
                 if !sound { wrong = .Some(Wrong { title: "Render failed", hint: "The sound could not be encoded." }) }
-                if sound && known != "" && bad.len() == 0 { leave_sound("$work/a.m4a", known) }
+                if sound && known != "" && bad.len() == 0 { leave_sound("$work/a.m4a", known); sound_rel = "${sound_name(makers, said)}.m4a" }
+                if sound && sound_rel == "" { sound_uncacheable = true }
             }
         }
-    } else { wrong = .Some(Wrong { title: "Render failed", hint: "The page did not open." }) }
+    } else if hit is .None { wrong = .Some(Wrong { title: "Render failed", hint: "The page did not open." }) }
     let t2 = std.perf.now_ns()
     for c in crew { let (_, code) = c.rest(); if code != 0 && wrong is .None { wrong = .Some(Wrong { title: "Render failed", hint: "A drawing process ended with $code." }) } }
     if wrong is .Some(w) { fail w.clone() }
     let t3 = std.perf.now_ns()
-    let parts = parts_of(work, s)?
+    let parts = if hit is .Some(h) { h.parts } else { parts_of(work, s)? }
     let list: Vec<str> = []
-    let asked: Vec<Found> = []
+    let asked: Vec<Found> = if hit is .Some(h) { h.asked } else { [] }
     let fresh: u64 = 0
     for i in 0..parts.len() {
         if !there("$work/p$i/ok") { fail Wrong { title: "Render failed", hint: "Piece $i of the film is missing." } }
@@ -112,7 +119,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
         list.push("p$i/${o.piece_name()}")
     }
     let i: u64 = 0
-    while i < jobs || there("$work/found.$i") { if (try std.sys.Fs.read("$work/found.$i")).ok() is .Some(b) { add_found(mut asked, std.text.from_utf8(b) ?? "") }; i += 1 }
+    while hit is .None && (i < jobs || there("$work/found.$i")) { if (try std.sys.Fs.read("$work/found.$i")).ok() is .Some(b) { add_found(mut asked, std.text.from_utf8(b) ?? "") }; i += 1 }
     asked.sort_by_key(|f: Found| -> str { f.line() })
     let lost: u64 = 0
     for f in asked { if f.bad() { lost += 1; std.sys.Stdio.eprintln(f.told()) } }
@@ -129,6 +136,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     }
     if !o.quiet && !o.json { std.sys.Stdio.eprintln("${s.frames} frames, ${if fresh < s.frames { "$fresh of them new, " } else { "" }}page ${since(t0, t1)} ms, sound ${since(t1, t2)} ms in $tries encodings, drawn after ${since(t0, t3)} ms, done after ${since(t0, std.perf.now_ns())} ms\nfilm: $film") }
     if home != "" && o.keeps() && fresh > 0 { leave_pieces(home, shelf_dir(home, makers, o, s), o, work, parts)? }
+    if before is .Some(b) && !sound_uncacheable { write_manifest(home, makers, o, s, parts, work, sound_rel, asked, b) }
 }
 /// Makes the MP4 file of its pieces without ffmpeg. False when they are not of one kind, or too large for one file of this kind.
 fn join(o: Order, s: Shape, work: str, list: Vec<str>, sound: bool, name: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -186,6 +194,63 @@ fn cut_out(w: kilat.sound.Wave, at: u64, n: u64) -> kilat.sound.Wave {
     for i in 0..n { if at + i < w.l.len() { o.l[i] = w.l[at + i]; o.r[i] = w.r[at + i] } }
     o
 }
-/// How many processors this machine lets us use.
-fn cores() -> u64 needs { kilat.media.Pipe } { std.num.max(1u64, std.text.parse_u64(kilat.media.output("nproc 2>/dev/null || sysctl -n hw.ncpu").trim()) ?? 1) }
+/// How many processors this machine lets us use. `nproc` follows affinity, not a cgroup quota, so a container
+/// with a quota below its processor count would start too many copies, each opening the page for itself.
+/// The quota (cgroup v2 `cpu.max`, v1 `cpu.cfs_quota_us`) caps it. `BM_CORES` says it outright, for a machine
+/// whose sharing no file tells of (shared vCPUs): with it, `-w 2` on two effective cores opens the page once
+/// and splits, and a finished copy is replaced where it helps.
+fn cores() -> u64 needs { kilat.media.Pipe, std.sys.Fs, std.sys.Env } {
+    let named = std.text.parse_u64((std.sys.Env.var("BM_CORES") ?? "").trim()) ?? 0
+    if named > 0 { return named }
+    let n = std.num.max(1u64, std.text.parse_u64(kilat.media.output("nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null").trim()) ?? 1)
+    let q = quota_cores()
+    if q > 0 && q < n { q } else { n }
+}
+/// The cgroup CPU quota in whole cores, rounded up, or 0 when there is none. Ancestors count too: the
+/// tightest quota on the way to the root is the one that binds.
+fn quota_cores() -> u64 needs { std.sys.Fs } {
+    let best: u64 = 0
+    let path = cgroup_path()
+    for _ in 0..32u64 {
+        if (try std.sys.Fs.read("/sys/fs/cgroup$path/cpu.max")).ok() is .Some(b) {
+            let q = quota_of(std.text.from_utf8(b) ?? "")
+            if q > 0 && (best == 0 || q < best) { best = q }
+        }
+        if path == "" { break }
+        let cut = (try std.text.rfind(path, "/")).ok() ?? 0
+        path = if cut == 0 { "" } else { path[0..cut].clone() }
+    }
+    if best == 0 {
+        let quota = file_u64("/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
+        let period = file_u64("/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+        if quota > 0 && period > 0 { best = (quota + period - 1) / period }
+    }
+    best
+}
+/// Where this process sits in the cgroup v2 tree, as a path under /sys/fs/cgroup. Linux only:
+/// where there is no such file, there is no quota to read and the processor count stands.
+fn cgroup_path() -> str needs { std.sys.Fs } {
+    let text = if (try std.sys.Fs.read("/proc/self/cgroup")).ok() is .Some(b) { std.text.from_utf8(b) ?? "" } else { "" }
+    for line in text.split("\n") { if line.starts_with("0::") { return line[3..line.len()].trim().clone() } }
+    ""
+}
+fn file_u64(path: str) -> u64 needs { std.sys.Fs } {
+    if (try std.sys.Fs.read(path)).ok() is .Some(b) { std.text.parse_u64((std.text.from_utf8(b) ?? "").trim()) ?? 0 } else { 0 }
+}
+/// `cpu.max` holds "QUOTA PERIOD" in microseconds, or "max PERIOD" for no quota.
+fn quota_of(text: str) -> u64 {
+    let words: Vec<str> = []
+    for w in text.trim().split(" ") { if w != "" { words.push(w.clone()) } }
+    if words.len() == 0 { return 0 }
+    let quota = std.text.parse_u64(words[0]) ?? 0
+    let period = if words.len() > 1 { std.text.parse_u64(words[1]) ?? 100000 } else { 100000 }
+    if quota == 0 || period == 0 { 0 } else { (quota + period - 1) / period }
+}
+test "a cgroup quota counts in whole cores, rounded up" {
+    assert quota_of("150000 100000\n") == 2
+    assert quota_of("200000 100000") == 2
+    assert quota_of("50000 100000") == 1
+    assert quota_of("max 100000") == 0
+    assert quota_of("") == 0
+}
 fn since(a: u64, b: u64) -> u64 { (b - a) / 1000000 }
