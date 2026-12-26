@@ -96,6 +96,7 @@ A change that makes things faster also needs the same pictures with and without 
 - **CSS values and functions**: `reads(prop, value)` in `dom/known.blood` sets the value on a bare style and compares it with a nonsense word. If both give the same style, the value is not understood. A reader that falls back to a default for words it does not know is what makes this work. Do not make it accept a value it does not draw.
 - **At-rules, nesting, layers**: `TRY` in `audit.js` holds a tiny page per feature and the number it must give. A new at-rule needs one line there.
 - **Elements**: known when a file in `dom/` other than `tree.blood` (the parser) and `page.blood` (the scripts) has the tag in quotes. **Filter steps**: any file of `dom/`.
+- **Frames**: asked one by one. A frame that opened and has no scripts is `harmless` (only the hinting of its letters differs), one with scripts may differ, one that did not open is named with its address.
 - **Gradient spaces**: known when the gradient differs from the one without the space.
 - **Script functions**: a function in `prelude.js` whose body is empty or only returns a constant counts as a stand-in. Write a real body and it is gone. Its name must stand in the `stand(...)` lines to be watched at all.
 - **HyperFrames hooks** (`hf-seek`, `__hfLottie` and so on): known when `prelude.js` names them.

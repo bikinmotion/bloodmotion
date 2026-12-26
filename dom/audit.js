@@ -110,7 +110,9 @@ const at = (head, body, sel) => {
 const sheet = text => { for (const [head, body] of pieces(text)) { if (head.startsWith('@')) at(head, body); else if (body !== null && head) block(head, body); } };
 
 // Elements. A tag that Chrome draws in its own way and that no line of the engine names is not drawn right.
-const LOOKS = { iframe: 1, object: 1, embed: 1, marquee: 1, meter: 1, progress: 1, math: 1, ruby: 1, input: e => !/^(hidden)$/.test(e.getAttribute('type') || ''), textarea: 1, select: 1, button: e => !/appearance|border|background/.test(e.getAttribute('style') || '') && computedOf(e, 'border-top-style') === 'none' && 0, details: e => !e.hasAttribute('open'), dialog: e => e.hasAttribute('open'), fieldset: e => computedOf(e, 'border-top-style') === 'none', frameset: 1, hr: e => computedOf(e, 'border-top-style') === 'none' && !computedOf(e, 'height').match(/^[1-9]/) };
+// A frame is drawn as a part of the page. What stands still in it comes out right but for the hinting of its letters. Its scripts get less than a window of their own, and a page from elsewhere is not opened.
+const frame = e => { const from = e.getAttribute('srcdoc') ? '' : e.getAttribute('src') || ''; if (e._doc) return e._doc.querySelector('script') ? note('element', 'iframe with scripts', place(e)) : note('element', 'iframe', place(e), true); if (from && from !== 'about:blank') note('element', 'iframe not opened: ' + from, place(e)); };
+const LOOKS = { object: 1, embed: 1, marquee: 1, meter: 1, progress: 1, math: 1, ruby: 1, input: e => !/^(hidden)$/.test(e.getAttribute('type') || ''), textarea: 1, select: 1, button: e => !/appearance|border|background/.test(e.getAttribute('style') || '') && computedOf(e, 'border-top-style') === 'none' && 0, details: e => !e.hasAttribute('open'), dialog: e => e.hasAttribute('open'), fieldset: e => computedOf(e, 'border-top-style') === 'none', frameset: 1, hr: e => computedOf(e, 'border-top-style') === 'none' && !computedOf(e, 'height').match(/^[1-9]/) };
 const LIST = e => computedOf(e, 'list-style-type') !== 'none';
 const SVG = { marker: 1, switch: 1, animate: 1, animateTransform: 1, animateMotion: 1, set: 1, foreignObject: 1, textPath: 1, view: 0, mpath: 0, discard: 0, tref: 0, hatch: 0, solidcolor: 0, mesh: 0 };
 const computedOf = (e, p) => { try { return String(getComputedStyle(e).getPropertyValue(p)); } catch { return ''; } };
@@ -141,7 +143,8 @@ const look = () => {
       const tag = e._tag || e.tagName, svg = e._svg ?? /[a-z]/.test(e.tagName);
       if (/^fe[A-Z]/.test(tag) || /^fe[a-z]/.test(tag)) { if (!words.has(tag) && !words.has(tag.toLowerCase()) && !(tag === 'feMergeNode' && words.has('femerge'))) note('svg filter step', tag, place(e.closest('filter') || e)); }
       if (tag === 'template' && e.hasAttribute('shadowrootmode') && !words.has('shadowrootmode')) note('element', 'declarative shadow DOM', place(e.parentElement || e));
-      if (svg ? SVG[tag] : LOOKS[tag]) { const f = svg ? 1 : LOOKS[tag]; if (!(tag === 'iframe' ? words.has('srcdoc') : tags.has(tag)) && (f === 1 || f(e)) && (svg || shown(e))) note('element', tag, place(e)); }
+      if (svg ? SVG[tag] : LOOKS[tag]) { const f = svg ? 1 : LOOKS[tag]; if (!tags.has(tag) && (f === 1 || f(e)) && (svg || shown(e))) note('element', tag, place(e)); }
+      if (tag === 'iframe' && shown(e)) frame(e);
       if (!svg && tag === 'li' && !props.has('list-style-type') && shown(e) && LIST(e) && !props.has('list-style')) note('element', 'list markers', place(e));
       const src = tag === 'img' ? e.getAttribute('src') : tag === 'image' || tag === 'feImage' || tag === 'use' ? e.getAttribute('href') || e.getAttribute('xlink:href') : null; if (src) address(src, place(e), tag);
       if (tag === 'use' && src && !src.startsWith('#')) note('element', 'use of another file', place(e));

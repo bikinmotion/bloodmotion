@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}iframe{position:absolute;border:0;width:150px;height:100px;background:#eee}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="340" style="position:absolute;left:0;top:0;width:640px;height:340px;overflow:hidden;background:#fff">
+<iframe id="changed" style="left:325px;top:5px" srcdoc="&lt;body style='background:#000'&gt;"></iframe>
+<iframe id="stripped" style="left:485px;top:5px" src="lib/framed.html" srcdoc="&lt;body style='background:#000'&gt;"></iframe>
+<iframe id="emptied" style="left:325px;top:115px" srcdoc="&lt;body style='background:#000'&gt;"></iframe>
+</div>
+<script>
+const root = document.getElementById('root'), $ = id => document.getElementById(id);
+const make = (x, y) => { const f = document.createElement('iframe'); f.style.left = x + 'px'; f.style.top = y + 'px'; return f; };
+const text = (color, word) => `<style>*{text-rendering:geometricPrecision}</style><body style="margin:0;background:${color};font:20px sans-serif">${word}</body>`;
+// the address after the frame is on the page, before it, as an attribute, and a text
+let f = make(5, 5); root.appendChild(f); f.src = './lib/framed.html';
+f = make(165, 5); f.src = 'lib/framed.html'; root.appendChild(f);
+f = make(5, 115); root.appendChild(f); f.setAttribute('src', 'lib/framed.html');
+f = make(165, 115); root.appendChild(f); f.srcdoc = text('#7bd', 'a text');
+// frames that already show something
+$('changed').srcdoc = text('#8c6', 'another');
+$('stripped').removeAttribute('srcdoc');
+$('emptied').srcdoc = ''; $('emptied').removeAttribute('srcdoc');
+// a size that comes after the address
+f = make(485, 115); root.appendChild(f); f.src = 'lib/framed.html'; f.style.width = '100px';
+// inside something else, and as text
+let d = document.createElement('div'); d.appendChild(make(5, 225)).src = 'lib/framed.html'; root.appendChild(d);
+d = document.createElement('div'); root.appendChild(d); d.innerHTML = '<iframe src="lib/framed.html" style="left:165px;top:225px"></iframe>';
+d.insertAdjacentHTML('beforeend', '<iframe src="lib/framed.html" style="left:325px;top:225px"></iframe>');
+// a script that looks into the frame when it has been loaded
+f = make(485, 225); f.onload = () => { f.contentDocument.querySelector('p').textContent = 'loaded'; }; f.src = 'lib/framed.html'; root.appendChild(f);
+</script></body></html>

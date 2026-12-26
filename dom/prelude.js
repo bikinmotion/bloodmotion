@@ -171,7 +171,7 @@ class Node extends EventTarget {
     H(INSERT, this._id, c._id, ref ? ref._id : null);
     if (minders.size) { if (old) mutated(old, 'childList', { removedNodes: [c] }); if (added.length) mutated(this, 'childList', { addedNodes: added, previousSibling: added[0].previousSibling, nextSibling: ref || null }); }
     if (made.size) { if (old) left(c); for (const x of added) joined(x); }
-    for (const x of added) { grown(x); if ((x._tag === 'iframe' || x._tag === 'object') && x.isConnected) run(() => x._tag === 'iframe' ? openFrame(x) : openObject(x)); }
+    for (const x of added) { grown(x); if (x._tag === 'object' && x.isConnected) run(() => openObject(x)); }
     return c;
   }
   removeChild(c) { c.remove(); return c; }
@@ -285,9 +285,9 @@ class Element extends Node {
   get localName() { return this._tag; }
   get namespaceURI() { return this._svg ? SVGNS : XHTML; }
   getAttribute(n) { n = this._svg ? String(n) : String(n).toLowerCase(); if (n === 'style') { let v = this._text; if (v === undefined) v = this._text = R(ATTR, this._id, n); return v; } const m = this._at ??= new Map(); let v = m.get(n); if (v === undefined) m.set(n, v = R(ATTR, this._id, n)); return v; }
-  setAttribute(n, v) { n = this._svg ? String(n) : String(n).toLowerCase(); if (n === 'style') this._known?.clear(); const heed = minders.size || this._watch, was = heed ? this.getAttribute(n) : null; v = String(v); if (!heed && n !== 'src' && n !== 'href' && this._at?.get(n) === v) return; H(SETATTR, this._id, n, v); if (n !== 'style' && v.length < 60) (this._at ??= new Map()).set(n, v); if (heed) attrChanged(this, n, was, String(v)); if (n === 'src' || n === 'href') loads(this); }
+  setAttribute(n, v) { n = this._svg ? String(n) : String(n).toLowerCase(); if (n === 'style') this._known?.clear(); const heed = minders.size || this._watch, was = heed ? this.getAttribute(n) : null; v = String(v); if (!heed && n !== 'src' && n !== 'href' && this._at?.get(n) === v) return; H(SETATTR, this._id, n, v); if (n !== 'style' && v.length < 60) (this._at ??= new Map()).set(n, v); if (heed) attrChanged(this, n, was, String(v)); if (n === 'src' || n === 'href') loads(this); if (this._tag === 'iframe' && (n === 'src' || n === 'srcdoc')) reframe(this); }
   setAttributeNS(ns, n, v) { this.setAttribute(n, v); } getAttributeNS(ns, n) { return this.getAttribute(n); } hasAttributeNS(ns, n) { return this.hasAttribute(n); } removeAttributeNS(ns, n) { this.removeAttribute(n); }
-  removeAttribute(n) { if (n === 'style') this._known?.clear(); n = this._svg ? String(n) : String(n).toLowerCase(); const was = minders.size || this._watch ? this.getAttribute(n) : null; H(DROPATTR, this._id, n); if (was !== null) attrChanged(this, n, was, null); }
+  removeAttribute(n) { if (n === 'style') this._known?.clear(); n = this._svg ? String(n) : String(n).toLowerCase(); const was = minders.size || this._watch ? this.getAttribute(n) : null; H(DROPATTR, this._id, n); if (was !== null) attrChanged(this, n, was, null); if (this._tag === 'iframe' && (n === 'src' || n === 'srcdoc')) reframe(this); }
   hasAttribute(n) { return this.getAttribute(n) !== null; }
   toggleAttribute(n, on) { const want = on === undefined ? !this.hasAttribute(n) : !!on; want ? this.hasAttribute(n) || this.setAttribute(n, '') : this.removeAttribute(n); return want; }
   getAttributeNames() { const s = H(ATTRS, this._id); return s ? s.split('\u0001') : []; }
@@ -304,7 +304,7 @@ class Element extends Node {
       deleteProperty: (t, p) => { el.removeAttribute('data-' + kebab(p)); return true; }, ownKeys: () => el.getAttributeNames().filter(n => n.startsWith('data-')).map(n => camel(n.slice(5))), getOwnPropertyDescriptor: (t, p) => ({ value: el.getAttribute('data-' + kebab(p)), enumerable: true, configurable: true, writable: true }),
     }));
   }
-  get innerHTML() { return H(HTML, this._id); } set innerHTML(v) { const was = minders.size || made.size ? this.childNodes : null; H(SETHTML, this._id, v = String(v ?? '')); if (/<(animate|set)/.test(v)) smilOn = true; if (was) { mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); for (const x of this.childNodes) joined(x); } for (const c of this.querySelectorAll('img[src],image')) loads(c); }
+  get innerHTML() { return H(HTML, this._id); } set innerHTML(v) { const was = minders.size || made.size ? this.childNodes : null; H(SETHTML, this._id, v = String(v ?? '')); if (/<(animate|set)/.test(v)) smilOn = true; if (was) { mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); for (const x of this.childNodes) joined(x); } for (const c of this.querySelectorAll('img[src],image,iframe')) c._tag === 'iframe' ? reframe(c) : loads(c); }
   get outerHTML() { return H(OUTER, this._id); } set outerHTML(v) { this.insertAdjacentHTML('beforebegin', v); this.remove(); }
   insertAdjacentHTML(where, html) { if (/<(animate|set)/.test(html)) smilOn = true; const f = wrap(H(PARSE, String(html), this._svg ? 1 : 0)); this.insertAdjacentElement(where, f); }
   insertAdjacentElement(where, e) { switch (String(where).toLowerCase()) { case 'beforebegin': this.parentNode.insertBefore(e, this); break; case 'afterbegin': this.insertBefore(e, this.firstChild); break; case 'beforeend': this.appendChild(e); break; default: this.parentNode.insertBefore(e, this.nextSibling); } return e; }
@@ -400,7 +400,7 @@ class DOMException extends Error { constructor(m, n) { super(m); this.name = n |
 const loads = el => {
   if (el._tag === 'img' || el._tag === 'image') { const ok = !!H(PICTURE, el._id); later(() => { el._done = true; el.dispatchEvent(new Event(ok ? 'load' : 'error')); }, 0, false, []); }
 };
-const grown = n => { if (n.nodeType !== 1) return; if (n._tag === 'script') launch(n); else for (const s of n.querySelectorAll('script')) launch(s); if (n._tag === 'link') later(() => n.dispatchEvent(new Event('load')), 0, false, []); };
+const grown = n => { if (n.nodeType !== 1) return; if (n._tag === 'script') launch(n); else if (n._tag === 'iframe') reframe(n); else for (const s of n.querySelectorAll('script,iframe')) s._tag === 'iframe' ? reframe(s) : launch(s); if (n._tag === 'link') later(() => n.dispatchEvent(new Event('load')), 0, false, []); };
 // HyperFrames keeps GSAP from turning a 2D move into a 3D one.
 let flattened = null;
 const flat = () => { const g = G.gsap; if (g && g !== flattened) { flattened = g; g.config?.({ force3D: false }); G.__seek?.stamp(g); } };
@@ -1232,10 +1232,10 @@ const hang = (host, o) => {
 };
 // A page in a frame is drawn as a shadow tree of the <iframe>, with styles of its own. Its scripts get a document that looks no further.
 const openFrame = el => {
-  if (el._root) return; let code = el.getAttribute('srcdoc'); const src = el.getAttribute('src') || '';
+  if (el._root && !el._stale) return; el._stale = false; for (const x of [...(el._root?.childNodes ?? [])]) x.remove(); el._doc = el._win = null; let code = el.getAttribute('srcdoc'); const src = el.getAttribute('src') || '';
   if (code === null && (/^data:text\/html/i.test(src) || (/\.html?([?#]|$)/i.test(src) && !/^(\w+:)?\/\//.test(src)))) code = H(READ, src.startsWith('data:') ? src : src.replace(/[?#].*$/, ''));
   if (!code) return;
-  const f = wrap(H(PARSE, code, 0)), had = f.querySelector('body'), root = hang(el, { mode: 'closed' }), html = wrap(H(MAKE, 'html', 0)), body = wrap(H(MAKE, 'body', 0)), was = f.querySelector('html');
+  const f = wrap(H(PARSE, code, 0)), had = f.querySelector('body'), root = el._root || hang(el, { mode: 'closed' }), html = wrap(H(MAKE, 'html', 0)), body = wrap(H(MAKE, 'body', 0)), was = f.querySelector('html');
   for (const [a, b] of [[was, html], [had, body]]) if (a) for (const n of a.getAttributeNames()) H(SETATTR, b._id, n, a.getAttribute(n));
   for (const s of f.querySelectorAll('script')) s._ran = true; const w = el.clientWidth, h = el.clientHeight, first = [...f.querySelectorAll('style,link,script')].filter(x => !had || !had.contains(x));
   const lengths = t => t.replace(/(-?\d*\.?\d+)(vw|vh|vmin|vmax)\b/g, (_, n, u) => n * (u === 'vw' ? w : u === 'vh' ? h : u === 'vmin' ? Math.min(w, h) : Math.max(w, h)) / 100 + 'px');
@@ -1253,6 +1253,8 @@ const openFrame = el => {
   const look = getComputedStyle(html), mine = getComputedStyle(body); if (look.backgroundColor === 'rgba(0, 0, 0, 0)' && look.backgroundImage === 'none') { html.style.backgroundColor = mine.backgroundColor; if (mine.backgroundImage !== 'none') { const pic = mine.backgroundImage, size = mine.backgroundSize; html.style.minHeight = '0'; const tall = html.offsetHeight; html.style.minHeight = '100%'; html.style.backgroundImage = pic; html.style.backgroundSize = /^auto( auto)?$/.test(size) && /gradient\(/.test(pic) ? `100% ${tall}px` : size; html.style.backgroundRepeat = mine.backgroundRepeat; html.style.backgroundPosition = mine.backgroundPosition; } body.style.background = 'none'; }
   later(() => el.dispatchEvent(new Event('load')), 0, false, []);
 };
+// A frame that comes onto the page, or gets another address or text there, opens once the script that did it has ended, as in a browser: then it knows its size. Whoever looks into it before that opens it at once.
+const reframe = el => { if (el._stale || !el.isConnected) return; el._stale = true; later(() => { if (el._stale && el.isConnected) openFrame(el); el._stale = false; }, 0, false, []); };
 class HTMLIFrameElement extends HTMLElement { get contentDocument() { openFrame(this); return this._doc || null; } get contentWindow() { openFrame(this); return this._win || null; } get src() { return this.getAttribute('src') || ''; } set src(v) { this.setAttribute('src', v); } get srcdoc() { return this.getAttribute('srcdoc') || ''; } set srcdoc(v) { this.setAttribute('srcdoc', v); } }
 classes.iframe = HTMLIFrameElement; classes.slot = HTMLSlotElement;
 /// A drawing in an <object> or <embed> is a picture. When it cannot be read, what stands inside the <object> shows.
@@ -1763,17 +1765,30 @@ const nameDrawings = () => {
   for (const s of scopes) { const to = id => s.map.get(id) ?? (s.ids.has(id) ? undefined : far.get(id));
     for (const [e, n, v, link] of s.refs) { const w = link ? (to(v.slice(1)) ? '#' + to(v.slice(1)) : v) : v.replace(REF, (m, q, id) => to(id) ? `url(${q}#${to(id)}${q})` : m); if (w !== v) e.setAttribute(n, w); } }
 };
+// The variables of a page as CSS, the way the compiler of HyperFrames writes them: those of a mounted file for its host, those of the page for `:root`, and each element that declares some gets them as well. A name that a sheet of the page sets itself is left alone.
+const varStyles = () => {
+  const by = G.__hfVariablesByComp || {}, own = [...document.querySelectorAll('[data-composition-variables]')], over = G.__hfVariables || {}; if (!own.length && !Object.keys(by).length) return;
+  const css = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n'), named = new Set(); for (const [w] of css.matchAll(/[\w-]+(?=\s*:)/g)) for (let i = w.indexOf('--'); i >= 0; i = w.indexOf('--', i + 1)) named.add(w.slice(i));
+  const rules = [], put = (sel, vars) => { const l = Object.entries(vars).filter(([, v]) => typeof v === 'string' && v !== '' || typeof v === 'number').map(([k, v]) => `${__start.css(k)}: ${String(v).replace(/[;{}<>\r\n]/g, '')};`); if (l.length) rules.push(`${sel} {${l.join('')}}`); };
+  const layer = (said, host = {}) => { const out = {}; for (const k in said) if (!named.has(__start.css(k))) out[k] = said[k]; for (const k in host) if (Object.hasOwn(said, k)) out[k] = host[k]; for (const k in over) if (Object.hasOwn(said, k) || Object.hasOwn(host, k)) out[k] = over[k]; return out; };
+  for (const id in by) { const v = {}; for (const k in by[id]) if (Object.hasOwn(over, k)) v[k] = over[k]; else if (!named.has(__start.css(k))) v[k] = by[id][k]; put(`[data-composition-id="${CSS.escape(id)}"]`, v); }
+  put(':root', layer(readVars(document.documentElement, 'data-composition-variables')));
+  own.forEach((el, i) => { el.setAttribute('data-hf-var-scope', i + 1); put(`[data-hf-var-scope="${i + 1}"]`, layer(readVars(el, 'data-composition-variables'), readVars(el.parentElement?.closest('[data-variable-values]'), 'data-variable-values'))); });
+  if (!rules.length) return; const s = document.createElement('style'); s.setAttribute('data-hf-composition-variables', ''); s.textContent = rules.join('\n'); document.head.appendChild(s);
+};
 const boot = () => {
   G.__HF_RENDER_CAPTURE_MODE = true; run(() => quietly(() => __run(H(GRADING, 1), 'queue.js')));
   const hosts = [...document.querySelectorAll('[data-composition-src]')]; nameHosts(hosts);
   for (const el of hosts) include(el);
-  run(dressFonts);
+  run(varStyles); run(dressFonts);
   hangTemplates(document); openInside(document); run(nameDrawings);
+  run(() => __start.words(document));
   // Modules and deferred files run when the page has been read, before anyone hears that it is ready.
   const all = [...document.querySelectorAll('script')], late = s => s.getAttribute('type') === 'module' || (s.hasAttribute('defer') && s.hasAttribute('src'));
   for (const s of all) if (!late(s)) launch(s);
   for (const s of all) if (late(s)) launch(s);
   launchHeld();
+  run(() => __start.bind(document));
   // The HyperFrames runtime holds the film's own box to its size, whatever the page says. It also makes it `relative`. Out of the flow in the corner it looks the same, and there a change inside costs a small layout only.
   run(() => { const el = document.querySelector('[data-composition-id]'); if (!el || el._svg) return; const px = n => parseFloat(el.getAttribute(n) || '') || 0, w = px('data-width'), h = px('data-height'); const now = getComputedStyle(el), free = /absolute|fixed/.test(now.position) && parseFloat(now.top) === 0 && parseFloat(now.left) === 0; if (!el.style.position && !free) el.style.position = 'relative'; if (now.overflow !== 'hidden') el.style.overflow = 'hidden'; if (w > 0 && now.width !== w + 'px') el.style.width = w + 'px'; if (h > 0 && now.height !== h + 'px') el.style.height = h + 'px'; });
   document.readyState = 'interactive'; document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
@@ -1848,6 +1863,7 @@ const include = (el, deep = 0) => {
   const comp = id || said, scriptComp = said || id || '', live = liveId || comp, rootId = inner?.id || '', scope = `[data-composition-id="${live}"]`;
   if (!id && live) el.setAttribute('data-composition-id', live);
   const vars = { ...readVars(f.querySelector('html'), 'data-composition-variables'), ...readVars(inner, 'data-composition-variables'), ...readVars(el, 'data-variable-values') };
+  if (live && Object.keys(vars).length) (G.__hfVariablesByComp ??= {})[live] = vars;
   const styles = [...(t ? [] : f.querySelectorAll('head style')), ...from.querySelectorAll('style')], links = f.querySelectorAll('link'), codes = [...(t ? [] : f.querySelectorAll('head script')), ...from.querySelectorAll('script')];
   const runs = codes.filter(s => { const k = s.getAttribute('type') || ''; return !k || /javascript|module/.test(k); });
   for (const s of runs) s._ran = true;

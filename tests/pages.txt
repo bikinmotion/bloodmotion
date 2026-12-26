@@ -80,6 +80,7 @@ foreign-percent 0.999998
 form-controls 0.999602
 form-controls-dressed 0.999352
 frames 0.997381
+frames-from-scripts 0.999982
 gap-animated-box-fractions 0.999937
 gap-animated-path 1.000000
 gap-animation-lists 1.000000
@@ -245,6 +246,7 @@ underline-by-size 0.998676
 use-of-a-symbol-filtered 0.999351
 values-a-script-may-not-set 0.999989
 variables-and-types 0.999959
+variables-in-texts 0.999945
 video-graded 1.000000
 video-turned-and-clear 0.999553
 webgl-effects 0.998980
