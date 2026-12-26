@@ -189,6 +189,8 @@ Everything is written in [Blood](https://github.com/anomalyco/blood): the HTML a
 
 </details>
 
+Found a hole? Report it privately, as [SECURITY.md](.github/SECURITY.md) says. A page can run scripts and read your files, so only render pages you trust.
+
 ## Licence
 
 Apache-2.0, see [`LICENSE`](LICENSE). Copyright 2026 Ginanjar Noviawan. `NOTICE.md` names the licences of the parts that others made.

@@ -1,0 +1,4 @@
+# Whoever changes these can publish a release or change what an installer does on the machines of others.
+/.github/ @gnoviawan
+/install.sh @gnoviawan
+/install.ps1 @gnoviawan

@@ -84,6 +84,7 @@ A change that makes things faster also needs the same pictures with and without 
 - `js/jsc.c` holds what differs. macOS brings JavaScriptCore itself and asks other functions for the stack, so `js/stack.c` puts others in their place with `__interpose`. That has to be a library: macOS passes over it in the program itself. A copy of a process that used Apple's frameworks may not go on, so there every copy starts the program again (`begin_anew`), and `kgl_splits` says no.
 - Commands for the shell have to work with the tools of macOS too: no `mv -t`, no `readlink -f`, no `/proc`. The program's own path comes from `kilat.js.program()`.
 - `.github/workflows/build.yml` builds, tests the archive and installs it on empty machines. `ci.yml` runs it for `dev` and pull requests, `release.yml` for a new `VERSION` on `main`.
+- `dev` and `main` only take pull requests whose check `gate` is green: the builds of all platforms, and zizmor over the workflows. Tags `v*` cannot be moved. Actions are held to a full commit, and Dependabot brings newer ones. `.github/SECURITY.md` says what a page may do and what counts as a hole, `.coderabbit.yaml` what CodeRabbit looks at.
 
 ## The report of what is not supported
 
