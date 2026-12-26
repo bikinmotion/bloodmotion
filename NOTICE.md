@@ -19,3 +19,5 @@ The code tables in `sound/tables.blood` are the numbers of ISO/IEC 11172-3 and 1
 This program starts `ffmpeg` and `ffprobe` as separate programs. They are not part of it.
 
 Used by the test pages only: `tests/clips/assets/gsap.min.js` is GSAP 3 under the GSAP standard licence, `tests/pages/lib/lottie.min.js` is lottie-web 5.13.0 (MIT, Airbnb), `tests/pages/lib/anime.js` is Anime.js 4.5.0 (MIT, Julian Garnier).
+
+The logo in `docs/sponsors` belongs to kenari (https://kenari.id) and is not under the licence of this repository.
