@@ -99,7 +99,19 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
         }
     } else { wrong = .Some(Wrong { title: "Render failed", hint: "The page did not open." }) }
     let t2 = std.perf.now_ns()
-    for c in crew { let (_, code) = c.rest(); if code != 0 && wrong is .None { wrong = .Some(Wrong { title: "Render failed", hint: "A drawing process ended with $code." }) } }
+    let (drawn, told) = (0u64, 0u64)
+    for c in crew {
+        // Every frame is a line that says how many there are to draw.
+        while o.progress {
+            let .Some(lines) = c.until("\n") else { break }
+            let all: Vec<str> = []
+            for l in lines.split("\n") { all.push(l.clone()) }
+            drawn += all.len()
+            if since(told, std.perf.now_ns()) >= 50 { told = std.perf.now_ns(); std.sys.Stdio.eprintln("drawn $drawn of ${all[0]}") }
+        }
+        let (_, code) = c.rest()
+        if code != 0 && wrong is .None { wrong = .Some(Wrong { title: "Render failed", hint: "A drawing process ended with $code." }) }
+    }
     if wrong is .Some(w) { fail w.clone() }
     let t3 = std.perf.now_ns()
     let parts = parts_of(work, s)?

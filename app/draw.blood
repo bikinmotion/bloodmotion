@@ -262,6 +262,7 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
         }
         let us = (std.perf.now_ns() - began).to_i64() / 1000
         rota.done(b, way, !mine, us)
+        if o.progress { std.sys.Stdio.write_out("${shots.len()}\n")? }
     }
 }
 /// Draws frame `i` as the encoder wants it. One that shows exactly the same as the one before is there already.
