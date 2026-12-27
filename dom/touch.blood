@@ -1,0 +1,126 @@
+namespace kilat.dom
+
+// For a program that uses a page as its interface: what lies under a point, where a letter stands, and a fresh start that keeps fonts and pictures.
+
+/// A box as it was painted last. `at` is the number of steps before it.
+pub struct Touch {
+    pub node: u32
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub mat: kilat.geom.Mat
+    pub at: u64
+    /// What the clips around it leave, in pixels.
+    pub room: Area = Area {}
+}
+
+/// Gives every box the room that the clips around it leave.
+fn cut_touches(mut list: Vec<Touch>, ops: Vec<kilat.gfx.Op>) {
+    let all = Area { l: -1e30, t: -1e30, r: 1e30, b: 1e30 }
+    let rooms: Vec<Area> = [all]
+    let k: u64 = 0
+    for i in 0..ops.len() + 1 {
+        while k < list.len() && list[k].at <= i {
+            list[k].room = rooms[rooms.len() - 1]
+            k += 1
+        }
+        if i == ops.len() { break }
+        let now = rooms[rooms.len() - 1]
+        match ops[i] {
+            .Clip { path, mat, .. } => rooms.push(both_areas(now, path_area(path), mat))
+            .ClipBox { rect, mat } => rooms.push(both_areas(now, Area { l: rect.x, t: rect.y, r: rect.x + rect.w, b: rect.y + rect.h }, mat))
+            .Push { .. } => rooms.push(now)
+            .Pop => { if rooms.len() > 1 { rooms.truncate(rooms.len() - 1) } }
+            _ => {}
+        }
+    }
+}
+priv fn both_areas(a: Area, b: Area, m: kilat.geom.Mat) -> Area {
+    let q = Area {}
+    q.join(b, m)
+    Area { l: most(a.l, q.l), t: most(a.t, q.t), r: least(a.r, q.r), b: least(a.b, q.b) }
+}
+
+/// The element on top at a point of the page as it was painted last, or NONE. `paint.feels` has to be on.
+pub fn Page.under(p: Page, x: f32, y: f32) -> u32 {
+    let (px, py) = (x * p.paint.zoom, y * p.paint.zoom)
+    let k = p.paint.touches.len()
+    while k > 0 {
+        k -= 1
+        let t = p.paint.touches[k].clone()
+        if px < t.room.l || px >= t.room.r || py < t.room.t || py >= t.room.b { continue }
+        let .Some(back) = kilat.geom.Mat.invert(t.mat) else { continue }
+        let (u, v) = (back.x(px, py), back.y(px, py))
+        if u >= t.x && u < t.x + t.w && v >= t.y && v < t.y + t.h { return t.node }
+    }
+    NONE
+}
+
+/// The lines of a text node: from which byte to which, the place of the first letter, how wide the line is, and where each byte begins.
+pub struct Row {
+    pub x: f32
+    pub y: f32
+    pub h: f32
+    /// Bytes of the text, and the distance of each from `x`. The last one is the end of the line.
+    pub bytes: Vec<u32>
+    pub steps: Vec<f32>
+}
+/// Where the letters of a text node stand. Only for text without a turn, from left to right.
+pub fn Page.rows(mut p: Page, n: u32) -> Vec<Row> needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    p.layout()
+    let out: Vec<Row> = []
+    let mine = p.lay.letters_box(p.doc.nodes[n.to_u64()].parent, n)
+    if mine == NONE { return out }
+    let b = p.lay.holder(mine)
+    if b == NONE { return out }
+    let (m, x, y) = p.map_of(b)
+    let flat = m4_flat(m)
+    for f in p.lay.boxes[b.to_u64()].frags {
+        if f.kind != 0 { continue }
+        let bx = p.lay.boxes[f.box.to_u64()]
+        if bx.node != n || bx.shaped == NONE { continue }
+        let r = reach(p.cascade.pool[bx.style.to_u64()], p.fonts, bx.list)
+        let row = Row { x: flat.x(x + f.x, y + f.base - r.asc), y: flat.y(x + f.x, y + f.base - r.asc), h: (r.asc + r.desc) * flat.d, bytes: [], steps: [] }
+        let list = p.fonts.shaped[bx.shaped.to_u64()].list
+        let pen: f32 = 0.0
+        for i in f.from.to_u64()..std.num.min(f.to.to_u64(), list.len()) {
+            row.bytes.push(list[i].at)
+            row.steps.push(pen * flat.a)
+            pen += list[i].adv
+        }
+        row.bytes.push(if f.to.to_u64() < list.len() { list[f.to.to_u64()].at } else { bx.text.len().to_u32() })
+        row.steps.push(pen * flat.a)
+        out.push(row)
+    }
+    out
+}
+
+/// Starts over with an empty document. Fonts and pictures stay, so what follows opens fast.
+pub fn Page.renew(mut p: Page) {
+    p.doc = Doc.new()
+    p.cascade = Cascade.new(p.vw, p.vh)
+    p.lay = Layout.new(p.vw, p.vh)
+    p.canvases = Map.new()
+    p.nat = Natural { map: Map.new() }
+    p.asked = Map.new()
+    p.placed = Map.new()
+    p.links = Map.new()
+    p.shifts.clear()
+    p.soft.clear()
+    p.deep.clear()
+    p.waves.clear()
+    p.paint.images.by_node = Map.new()
+    p.paint.ids.clear()
+    p.paint.runs.clear()
+    p.paint.rooms.clear()
+    p.paint.touches.clear()
+    p.paint.ops.clear()
+    p.shape = 0
+    p.resized = false
+    p.sheet_old = true
+    p.style_old = true
+    p.box_old = true
+    p.rooms_old = true
+    p.pics_old = true
+}

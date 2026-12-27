@@ -6,9 +6,9 @@ priv struct Spot { item: u64, glyph: u64, w: f32 }
 
 /// What an inline box adds above and below the baseline.
 @derive(Copy)
-priv struct Reach { up: f32, down: f32, shift: f32, asc: f32, desc: f32, edge: u8, more: f32 = 0.0 }
+struct Reach { up: f32, down: f32, shift: f32, asc: f32, desc: f32, edge: u8, more: f32 = 0.0 }
 
-priv fn reach(st: Style, f: Fonts, list: u32) -> Reach {
+fn reach(st: Style, f: Fonts, list: u32) -> Reach {
     let (a, d, normal) = f.height(list, st.inh.size)
     let (a, d) = central(st.inh, a, d)
     let (over, under) = if st.inh.line_kind == 0 { let half = half_lead(normal - a - d); (half, normal - a - d - half) } else {

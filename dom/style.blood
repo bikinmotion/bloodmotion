@@ -65,6 +65,8 @@ pub struct Inh {
     pub fill_c: kilat.gfx.Color = kilat.gfx.Color { r: 0.0, g: 0.0, b: 0.0, a: -1.0 }
     pub stroke_first: bool = false
     pub visible: bool = true
+    /// `pointer-events: none`. Only a program that uses a page as its interface asks.
+    pub deaf: bool = false
     /// Inside a clip that is off: nothing in it shows, whatever it says.
     pub off: bool = false
     pub accent: Option<kilat.gfx.Color> = .None
@@ -1291,6 +1293,7 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
             t.marks_at = if kinds[0] == "markers" { 0 } else if kinds[1] == "markers" { 1 } else { 2 }
         }
         "visibility" => t.visible = s == "visible"
+        "pointer-events" => t.deaf = s == "none"
         "border-collapse" => t.joined = s == "collapse"
         "border-spacing" => { let w = pieces(s); if w.len() > 0 { t.space_x = len_or(w[0], u, z).px; t.space_y = len_or(w[w.len() - 1], u, z).px } }
         "caption-side" => t.caption_low = s == "bottom"

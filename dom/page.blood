@@ -721,6 +721,13 @@ pub fn Page.put(mut p: Page, n: u32, name: str, value: str) {
     p.doc.set_attr(n, name, value)
     p.attr_changed(n, name, old)
 }
+pub fn Page.bare(mut p: Page, n: u32, name: str) {
+    if !p.doc.has(n, name) { return }
+    p.placed.clear()
+    let old = p.doc.attr(n, name)
+    p.doc.drop_attr(n, name)
+    p.attr_changed(n, name, old)
+}
 pub fn Page.dress(mut p: Page, n: u32, prop: str, value: str) {
     p.placed.clear()
     let list = p.doc.nodes[n.to_u64()].inline.clone()
