@@ -1,0 +1,23 @@
+<!doctype html><!-- In a question to an element `:scope` stands for that element. In a sheet it is the root of the page. A bar for each answer, as long as what it found. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}#root{position:relative;width:320px;height:200px}
+#bars i{display:block;height:8px;margin:4px 0 0 10px;background:#2456a8}
+:scope{--long:60px}#mark{position:absolute;left:10px;bottom:10px;width:var(--long,5px);height:10px;background:#2e8b57}
+</style></head><body><div id="root" data-composition-id="main" data-width="320" data-height="200" data-start="0" data-duration="1">
+<div id="bars"></div><div id="mark"></div>
+<section id="s" hidden><p class="k"><b></b><b></b></p><p><b></b></p><div><p><b></b></p></div></section>
+</div><script>
+const s = document.getElementById('s'), bars = document.getElementById('bars'), first = s.firstElementChild;
+const bar = n => { const i = document.createElement('i'); i.style.width = 10 + 20 * n + 'px'; bars.append(i); };
+bar(s.querySelectorAll(':scope > p').length);
+bar(s.querySelectorAll(':scope p').length);
+bar(s.querySelectorAll('p').length);
+bar(s.querySelectorAll(':scope > p > b, :scope > div').length);
+bar(first.querySelectorAll(':scope.k > b:first-child').length);
+bar(s.querySelector(':scope > div > p') ? 5 : 0);
+bar(first.matches(':scope') ? 6 : 0);
+bar(first.closest(':scope') === first ? 7 : 0);
+bar(document.querySelectorAll(':scope').length);
+bar(document.querySelectorAll(':scope > body').length);
+bar(s.querySelectorAll(':not(:scope) > p').length);
+</script></body></html>

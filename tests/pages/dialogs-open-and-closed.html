@@ -1,0 +1,10 @@
+<!doctype html><!-- A dialog that is not open does not show. One with the attribute stands in the middle of the lines, over what follows, and leaves no room. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}#root{position:relative;width:360px;height:260px;font:16px/20px sans-serif;color:#223}
+p{margin:0 0 6px 10px}
+</style></head><body><div id="root" data-composition-id="main" data-width="360" data-height="260" data-start="0" data-duration="1">
+<p>before</p><dialog>closed, so nobody reads it</dialog><p>between</p>
+<dialog open>open</dialog><p>under it</p><p>and more lines</p><p>and more lines</p>
+<dialog open style="margin:0;border:2px solid #e4572e;padding:4px;background:#ffc914;color:#223">at the left</dialog><p>again</p><p>and again</p>
+<dialog id="d" style="width:120px">by a script</dialog><p>the end</p><p>of it</p>
+</div><script>document.getElementById('d').setAttribute('open', '');</script></body></html>

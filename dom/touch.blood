@@ -125,3 +125,52 @@ pub fn Page.renew(mut p: Page) {
     p.rooms_old = true
     p.pics_old = true
 }
+
+/// A page of 200 x 100 without scripts, laid out.
+priv fn quiet_page(html: str) -> Page needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } {
+    let p = Page.open(".", "", 200.0, 100.0)
+    p.paint.feels = true
+    p.load(html)
+    p.record()
+    p
+}
+priv fn Page.one(p: Page, words: str) -> u32 { p.doc.select(0, parse_selectors(words), true)[0] }
+
+test "a class given right after the size reaches what is inside" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        let p = quiet_page("<style>.on b{color:#008000}</style><p><b>words</b></p>")
+        p.resize(200.0, 100.0)
+        let (up, b) = (p.one("p"), p.one("b"))
+        p.put(up, "class", "on")
+        assert p.computed(b, REAL, "color") == "rgb(0, 128, 0)"
+    }
+}
+test "a page that starts over styles all of its new elements" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        let p = quiet_page("<p>one</p>")
+        // Changed and not looked at before it goes.
+        let old = p.one("p")
+        p.put(old, "style", "color:#ff0000")
+        p.renew()
+        p.load("<p>two</p>")
+        p.record()
+        let new = p.one("p")
+        assert new == old
+        p.put(new, "style", "color:#008000")
+        assert p.computed(new, REAL, "color") == "rgb(0, 128, 0)"
+    }
+}
+test "what lies under a point, and where its letters stand" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        let p = quiet_page("<style>body{margin:0}div{position:absolute;width:50px;height:50px}</style><div id=a></div><div id=b style=\"left:40px\"></div><div id=c style=\"left:40px;pointer-events:none\"></div><p style=\"position:absolute;left:100px;top:10px;margin:0\">two words</p>")
+        assert p.under(20.0, 20.0) == p.one("#a") && p.under(45.0, 20.0) == p.one("#b") && p.under(195.0, 95.0) != p.one("#b")
+        let text = p.doc.nodes[p.one("p").to_u64()].first
+        let rows = p.rows(text)
+        assert rows.len() == 1 && rows[0].x == 100.0 && rows[0].bytes.len() == 10 && rows[0].steps[9] > rows[0].steps[4] && rows[0].steps[0] == 0.0
+        let up = p.one("p")
+        p.dress(up, "width", "40px")
+        p.words(up, "two words more")
+        let rows = p.rows(p.doc.nodes[up.to_u64()].first)
+        assert rows.len() == 3 && rows[2].y > rows[1].y && rows[1].y > rows[0].y
+    }
+}

@@ -68,10 +68,12 @@ css-layers 0.999991
 css-nesting 0.999974
 css-property 0.999999
 details 0.999549
+dialogs-open-and-closed 0.999996
 displace-on-boxes 0.999999
 dots-turned-and-scaled 0.999885
 drawing-files-are-strict 0.997938
 drawing-in-the-turn-of-a-tween 1.000000
+drawings-put-in-anew 1.000000
 drawings-without-lengths-as-masks 0.998792
 drawings-without-lengths-behind-boxes 0.999043
 drawings-without-lengths-of-their-own 0.999947
@@ -216,11 +218,13 @@ pattern-content 0.999316
 pattern-small 1.000000
 pattern-turned 0.999417
 perspective-of-the-parent-alone 0.998392
+pictures-of-a-few-dots 0.998756
 pictures-that-a-column-stretches 0.999214
 pictures-that-a-row-stretches 0.999978
 pictures-without-lengths-of-their-own 0.998336
 pill-with-noise-background 0.999874
 progress-follows-the-film 1.000000
+questions-about-the-own-children 1.000000
 quotation-marks 0.999329
 right-to-left 0.999805
 rows-as-wide-as-what-they-hold 0.999876
@@ -245,6 +249,7 @@ shapes-and-corners 0.999341
 shapes-beyond-the-edge 0.999863
 sheets-in-folders 0.999986
 shrunk-to-nothing 0.999677
+sizes-after-an-inherited-font 0.999996
 sizes-by-the-last-digit 0.999868
 sizes-that-ignore-the-content 1.000000
 spaces-at-the-end-of-a-line 0.999952
@@ -293,6 +298,7 @@ text-raised 0.996016
 text-scaled 0.999973
 text-snap-scaled 0.999999
 text-stroke-shadow 0.999341
+texts-that-become-nothing 1.000000
 thin-lines-in-a-tilted-filter 0.997393
 tight-lines 0.999929
 tiles-in-scaled-group 0.999017
@@ -313,6 +319,7 @@ use-of-a-symbol-filtered 0.999351
 values-a-script-may-not-set 0.999989
 variables-and-types 0.999959
 variables-in-texts 0.999945
+variables-of-parent-and-child 1.000000
 video-graded 0.999984
 video-turned-and-clear 0.999553
 videos-of-scenes-that-are-over 1.000000
