@@ -212,24 +212,35 @@ fn Grad.mixed(g: Grad, t: simd<f32, 8>, hint: u64) -> (simd<f32, 8>, simd<f32, 8
     (float8(m) * f8(2.0 / 128.0) - f8(63.0 / 128.0)) * f8(1.0 / 255.0)
 }
 /// How far apart the tiles begin in which Chrome fills a page of this size, or 0 where one tile holds it all. Tiles are 256 pixels wide and high, or 512 where the page is short the other way, and share a rim of one pixel.
-fn tiles_for(w: u32, h: u32) -> Tiles { if w < 512 && h < 512 { Tiles {} } else { Tiles { x: apart(w, h), y: apart(h, w) } } }
+fn tiles_for(w: u32, h: u32) -> Tiles { if w < 512 && h < 512 { Tiles { page: true } } else { Tiles { x: apart(w, h), y: apart(h, w), page: true } } }
 fn apart(long: u32, other: u32) -> i32 {
     let size: u32 = if other < 256 { 512 } else { 256 }
     if long <= size { 0 } else { size.to_i32() - 2 }
 }
 @derive(Copy)
-struct Tiles { x: i32 = 0, y: i32 = 0 }
+struct Tiles {
+    x: i32 = 0, y: i32 = 0
+    /// Belongs to a page, and not to a canvas or a picture.
+    page: bool = false
+    /// From pixels of a surface to pixels of the page.
+    dx: i32 = 0, dy: i32 = 0
+    /// What a filter works on has a surface of its own in each tile. It begins a pixel before the content, or before what the filter needs of the tile and of the clip around it (`cut`), whichever comes later.
+    inner: bool = false, left: i32 = 0, top: i32 = 0, more_x: i32 = 0, more_y: i32 = 0, cut_x: i32 = 0, cut_y: i32 = 0
+}
 @inline(always) fn tile_of(v: i32, step: i32) -> i32 { if step == 0 { 0 } else { std.num.max(v - 1, 0) / step } }
+/// Where the pattern begins for the tile `k`, in pixels of the page.
+@inline(always) fn start_of(k: i32, step: i32, inner: bool, first: i32, more: i32, cut: i32) -> i32 { if inner { std.num.max(first, (if step == 0 { cut } else { std.num.max(k * step, cut) }) - more) - 1 } else { k * step } }
 /// The steps for eight pixels from (x, y) on a page with such tiles, and the first x that needs other ones. The pattern begins anew with each tile.
 fn tiled8(tiles: Tiles, x: i32, y: i32) -> (simd<f32, 8>, i32) {
     let (p, q) = (tiles.x, tiles.y)
-    let v = y - tile_of(y, q) * q
-    if p == 0 { return (dither8(x, v), 0x7fffffffi32) }
-    let (a, b) = (tile_of(x, p), tile_of(x + 7, p))
-    let one = dither8(x - a * p, v)
-    let edge = a * p + p + 1
+    let (h, i) = (x + tiles.dx, y + tiles.dy)
+    let v = (i - start_of(tile_of(i, q), q, tiles.inner, tiles.top + tiles.dy, tiles.more_y, tiles.cut_y)) & 7
+    let (a, b) = (tile_of(h, p), tile_of(h + 7, p))
+    let one = dither8((h - start_of(a, p, tiles.inner, tiles.left + tiles.dx, tiles.more_x, tiles.cut_x)) & 7, v)
+    if p == 0 { return (one, 0x7fffffffi32) }
+    let edge = a * p + p + 1 - tiles.dx
     if a == b { return (one, edge) }
-    let (o, two) = (std.simd.f32x8.to_array(one), std.simd.f32x8.to_array(dither8(x - b * p, v)))
+    let (o, two) = (std.simd.f32x8.to_array(one), std.simd.f32x8.to_array(dither8((h - start_of(b, p, tiles.inner, tiles.left + tiles.dx, tiles.more_x, tiles.cut_x)) & 7, v)))
     for i in 0..8u64 { if x + i.to_i32() >= edge { o[i] = two[i] } }
     (std.simd.f32x8.from_array(o), x)
 }
@@ -446,6 +457,12 @@ fn test_stops() -> Vec<Stop> {
     [Stop { at: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } }, Stop { at: 1.0, color: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 } }]
 }
 
+test "the pattern of a gradient begins with the surface of its tile" {
+    assert start_of(2, 254, false, 0, 0, 0) == 508 && start_of(0, 0, false, 9, 9, 9) == 0
+    // Content in the middle of a tile, content that comes in from the tile before, the same below a shadow, and content cut by a clip.
+    assert start_of(0, 254, true, 203, 0, 0) == 202 && start_of(1, 254, true, 203, 0, 0) == 253
+    assert start_of(1, 254, true, 203, 16, 0) == 237 && start_of(1, 254, true, 364, 0, 371) == 370 && start_of(0, 0, true, 364, 2, 371) == 368
+}
 test "a linear gradient runs between its ends and holds beyond them" {
     let g = Grad.linear(10.0, 0.0, 110.0, 0.0, kilat.geom.Mat.id(), .Pad, true)
     g.set_stops(test_stops())
