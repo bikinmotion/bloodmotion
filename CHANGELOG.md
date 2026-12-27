@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- A film no longer waits up to five minutes for a file from the web when an earlier render was stopped while it fetched that file.
+- A cache folder where nothing can be written, as for a user without a home, no longer makes a render fail or wait forever.
+
 ## 0.3.0
 
 - **WebGL looks as in HyperFrames.** On Linux with x86-64 it is drawn by ANGLE and SwiftShader, built from the sources of the Chrome that HyperFrames uses. The driver is part of the download. Elsewhere the EGL of the system draws, as before.

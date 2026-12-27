@@ -37,7 +37,7 @@ Run them from anywhere. They find their own checkout, so each git worktree has i
 | `tools/score [name...]` | 70 real productions, 4 moments each, and what moved against `tests/score.txt` | 4 min for all |
 | `tools/export` | `tests/export/page` in every format against HyperFrames' files in `tests/export/truth`: size, rate, length, pixel format, color tags, pictures, alpha. `tools/export truth` makes those files anew | 1 min |
 | `tools/commands` | the words of the command line that the skills use, one by one | 2 min |
-| `tools/again` | a film rendered again after changes (another word, a longer scene, another clip, damaged cache): only the changed frames are drawn, and the file has the same bytes as one made from nothing | 1 min |
+| `tools/again` | a film rendered again after changes (another word, a longer scene, another clip, damaged cache): only the changed frames are drawn, and the file has the same bytes as one made from nothing. And whether files from the web are asked for once | 1 min |
 | `tools/ways [--from s] [--to s] <production or page>...` | whether a frame shows the same, whichever way the page got there. A render has many processes that jump, and nobody may see that | 10 s to 2 min |
 | `tools/why <production or page> <frame>...` | which elements stand elsewhere in a frame that `tools/ways` found, and which tweens they have | 1 min |
 | `tools/twice <production or page>...` | a film made with all processes and with three: every picture has to have the same bytes | 1 min |
@@ -246,7 +246,8 @@ The layout gives some boxes a style of its own: vertical text, tables with a cap
 
 Any address that begins with `http:`, `https:` or `//` goes through `Files.fetched` in `dom/web.blood`: pictures, clips, sounds, scripts, stylesheets, fonts, `fetch()`. `dom/web.sh` runs curl and keeps the file in `~/.cache/bloodmotion/web`. The scripts of a page wait for it, as in a browser. What the text of a page names in plain sight is fetched ahead, all at once.
 
-- A file stays valid as long as its server promises, when that is 30 days or more, and Google's font sheets for a day. Everything else is asked for once in each run (`If-None-Match`). A run is known by the moment the page was opened: a mark on disk that is newer than that needs no question.
+- A file stays valid as long as its server promises, when that is 30 days or more, and Google's font sheets for a day. Everything else is asked for once in each run (`If-None-Match`). A run is known by the moment it began, which a render tells its drawing processes (`--since`): a mark on disk that is newer than that needs no question.
+- One process asks for a file, and others that want it wait. `<file>.who` names the one who asks. When that process is gone, the next one takes over.
 - A server that does not answer is left alone for five minutes. Files that were fetched before are used then.
 - `dressFonts` in `dom/prelude.js` asks Google for families that are neither in the font pack nor brought by the page, with the same words as HyperFrames: all letters of the page in both cases (`text=`), eleven weights. A `<link>` of the page to that family is asked instead. `tools/symbols.py` puts the arrows and signs of the pack's families into the pack, so a page with these does not need the web.
 - HyperFrames takes `@import url(https://…)` out of a `<style>` and links the sheet at the end of `<head>`, so it wins over the rules around it. `liftImports` does the same.
