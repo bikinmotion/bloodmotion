@@ -3,7 +3,8 @@ namespace kilat.dom
 /// Where a page's files come from. Long `data:` addresses are taken out of the text when it is read and kept here.
 /// `made` holds what scripts put behind a `blob:` address, and files that a program gives itself in place of those on disk. `pack` is the folder of the font pack; a page reaches it as `kilat-fonts:`.
 /// `web` is the folder for files from the web, and `now` when the page was opened, in billionths of a second. Without a folder nothing is fetched.
-pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>>, pub web: str = "", pub now: i64 = 0 }
+/// `inside` is for pages that somebody else wrote: the one folder they may read from, where a link counts as what it leads to. Then they get nothing from the network around this computer either. Without it a page reads whatever its user can.
+pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>>, pub web: str = "", pub now: i64 = 0, pub inside: str = "" }
 
 pub const PACK: str = "kilat-fonts:"
 
@@ -68,8 +69,22 @@ pub fn unescape_url(s: str) -> str {
     std.text.from_utf8(out) ?? s.clone()
 }
 
-/// The path of an address on disk.
+/// The path of an address on disk. For one that the page may not read it is a place where nothing lies.
 pub fn Files.path(f: Files, url: str) -> str needs { std.sys.Fs, kilat.media.Pipe } {
+    let at = f.place(url)
+    if f.allows(at) { at } else { "${f.base}/outside-of-the-film" }
+}
+priv fn Files.allows(f: Files, at: str) -> bool needs { std.sys.Fs } {
+    if f.inside == "" { return true }
+    let .Some(real) = (try std.sys.Fs.resolve(at)).ok() else { return true }
+    lies_in(real, f.inside) || lies_in(real, f.pack) || lies_in(real, f.web)
+}
+priv fn lies_in(real: str, folder: str) -> bool needs { std.sys.Fs } {
+    if folder == "" { return false }
+    let .Some(own) = (try std.sys.Fs.resolve(folder)).ok() else { return false }
+    real == own || real.starts_with("$own/")
+}
+priv fn Files.place(f: Files, url: str) -> str needs { std.sys.Fs, kilat.media.Pipe } {
     if url.starts_with(PACK) { return "${f.pack}/${url[PACK.len()..]}" }
     if is_web(url) { return f.fetched(url) ?? "${f.base}/${url[(std.text.find(url, "//") ?? 0) + 2..]}" }
     let u = url.clone()
