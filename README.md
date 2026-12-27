@@ -13,6 +13,10 @@
 
 <a href="https://bikinmotion.id/motion-engine"><img src="examples/launch-film.webp" width="100%" alt="Seven seconds of the bloodmotion launch film: particles, WebGL glass and a GSAP timeline, all rendered from an HTML page to video without a browser"></a>
 
+Sponsored by
+
+<a href="https://kenari.id"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/sponsors/kenari-on-canvas.svg"><img src="docs/sponsors/kenari.svg" height="48" alt="kenari"></picture></a>
+
 </div>
 
 bloodmotion is an open source HTML to video renderer. You write a web page the [HyperFrames](https://github.com/heygen-com/hyperframes) way, and the program draws every frame itself and writes the film with its sound. It has its own HTML and CSS engine, so there is no browser to install or start.
@@ -39,7 +43,7 @@ irm https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.
 
 You also need [ffmpeg](https://ffmpeg.org): `sudo apt install ffmpeg` or `brew install ffmpeg`. On Fedora take the one from [RPM Fusion](https://rpmfusion.org), because Fedora's own cannot write H.264 above draft quality. It reads video files and encodes everything above draft quality. `bloodmotion doctor` says whether anything is missing.
 
-The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.2.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
+The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.2.1` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
 
 What does not work yet: pages with WebGL on macOS, Macs with an Intel processor, and a Windows program without WSL2.
 
@@ -188,6 +192,12 @@ Everything is written in [Blood](https://github.com/anomalyco/blood): the HTML a
 `tools/env.sh` says where Blood 0.0.22 and the reference pictures are looked for. Set `BLOOD_HOME` and `REF` to change that.
 
 </details>
+
+Found a hole? Report it privately, as [SECURITY.md](.github/SECURITY.md) says. A page can run scripts and read your files, so only render pages you trust.
+
+## Sponsors
+
+[kenari](https://kenari.id) is an LLM gateway: one endpoint for the OpenAI and the Anthropic API, many model providers behind it, billed in Indonesian rupiah.
 
 ## Licence
 

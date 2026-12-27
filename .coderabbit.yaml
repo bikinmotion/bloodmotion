@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit gives advice. The checks that decide are in .github/workflows/ci.yml.
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  auto_review: { enabled: true, drafts: false }
+  path_filters:
+    - "!js/vendor/**"
+    - "!gl/include/**"
+    - "!gl/lib/**"
+    - "!hf/**"
+    - "!fonts/**"
+    - "!tests/**/*.png"
+    - "!tests/export/truth/**"
+  path_instructions:
+    - path: "**/*.blood"
+      instructions: |
+        This is Blood (https://github.com/anomalyco/blood), not Rust. AGENTS.md lists what surprises: a plain `let` can be assigned again, cloning is automatic, arithmetic stops the program on overflow, `needs` stands before `fails`. Do not propose Rust syntax or crates.
+        Look for: text of a page or a file name that reaches a shell without `kilat.media.quoted`, reads past the end of untrusted fonts, pictures, sounds and MP4 files, sizes from a file that are used before they are checked, and anything that makes a frame depend on the frames before it, on a clock, an address or the order of a hash.
+    - path: "{js,gl}/*.c"
+      instructions: |
+        Pages that nobody checked reach this code. Look for lengths and offsets from scripts that are used without a check, for overflow in products of sizes, and for what is not allowed between fork and exec. It has to build on Linux and on macOS.
+    - path: "dom/prelude.js"
+      instructions: |
+        This is the browser that the scripts of a page see. It copies what Chrome and HyperFrames do, also where that looks odd. Do not propose nicer behaviour that Chrome does not have.
+    - path: ".github/**"
+      instructions: |
+        Actions are held to a full commit, tokens can only read unless a job publishes, and no text from a pull request may stand inside a `run` line.
+    - path: "{install.sh,install.ps1}"
+      instructions: |
+        These run on the machines of others. They have to work in sh of Debian and macOS, and in Windows PowerShell 5.1. Every download has to be compared with SHA256SUMS before it is unpacked.

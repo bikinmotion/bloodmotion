@@ -20,6 +20,12 @@ for a, b in (('function SN(e){return(e.getChildren?.(!0,!0,!0)??[]).filter(EN)}'
     assert seek.count(a) == 1, a
     seek = seek.replace(a, b)
 seek = open('../hf/still.js').read() + seek
+# What it does to a page when it starts: edits of the Studio, variables, texts and files bound to them, and its own eases. Also its own functions. Reporting and color grading stay outside.
+def part(a, b):
+    assert run.count(a) == 1 and run.count(b) >= 1, a
+    i = run.index(a); return run[i:run.index(b, i)]
+seek += ('\n(()=>{const An=()=>{},z=An,RB=An,Ae=e=>e?.nodeType===1,we=e=>Ae(e)&&!e._svg,ut=Ae,Pe=e=>e.getAttribute("src");' + part('function Ug(e){', 'function gse(e)') + part('var wx="data-hf-edit-base-x"', 'var FI=') + part('function Dne(e){', 'function lg(e,t,n,r)')
+    + part('var LB=new Set(["img","video","audio","source"])', 'var av=5e3;') + part('var jme=', 'var Dh="first-frame"') + 'globalThis.__start={edits:Ju,bind:qg,words:Kg,vars:sH,css:Pa,eases:M3};})();\n')
 # The grading draws once a frame, not once when it looks for what to grade and once more after that: see frame() in prelude.js.
 gt = 'function Gt(e){if(e.destroyed||e.contextLost)return!1;'
 assert run.count(gt) == 1

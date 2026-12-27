@@ -84,6 +84,7 @@ A change that makes things faster also needs the same pictures with and without 
 - `js/jsc.c` holds what differs. macOS brings JavaScriptCore itself and asks other functions for the stack, so `js/stack.c` puts others in their place with `__interpose`. That has to be a library: macOS passes over it in the program itself. A copy of a process that used Apple's frameworks may not go on, so there every copy starts the program again (`begin_anew`), and `kgl_splits` says no.
 - Commands for the shell have to work with the tools of macOS too: no `mv -t`, no `readlink -f`, no `/proc`. The program's own path comes from `kilat.js.program()`.
 - `.github/workflows/build.yml` builds, tests the archive and installs it on empty machines. `ci.yml` runs it for `dev` and pull requests, `release.yml` for a new `VERSION` on `main`.
+- `dev` and `main` only take pull requests whose check `gate` is green: the builds of all platforms, and zizmor over the workflows. Tags `v*` cannot be moved. Actions are held to a full commit, and Dependabot brings newer ones. `.github/SECURITY.md` says what a page may do and what counts as a hole, `.coderabbit.yaml` what CodeRabbit looks at.
 
 ## The report of what is not supported
 
@@ -95,6 +96,7 @@ A change that makes things faster also needs the same pictures with and without 
 - **CSS values and functions**: `reads(prop, value)` in `dom/known.blood` sets the value on a bare style and compares it with a nonsense word. If both give the same style, the value is not understood. A reader that falls back to a default for words it does not know is what makes this work. Do not make it accept a value it does not draw.
 - **At-rules, nesting, layers**: `TRY` in `audit.js` holds a tiny page per feature and the number it must give. A new at-rule needs one line there.
 - **Elements**: known when a file in `dom/` other than `tree.blood` (the parser) and `page.blood` (the scripts) has the tag in quotes. **Filter steps**: any file of `dom/`.
+- **Frames**: asked one by one. A frame that opened and has no scripts is `harmless` (only the hinting of its letters differs), one with scripts may differ, one that did not open is named with its address.
 - **Gradient spaces**: known when the gradient differs from the one without the space.
 - **Script functions**: a function in `prelude.js` whose body is empty or only returns a constant counts as a stand-in. Write a real body and it is gone. Its name must stand in the `stand(...)` lines to be watched at all.
 - **HyperFrames hooks** (`hf-seek`, `__hfLottie` and so on): known when `prelude.js` names them.

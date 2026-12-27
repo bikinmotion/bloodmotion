@@ -1,0 +1,8 @@
+# The actions of the workflows are held to a commit. This brings the newer ones, a week after they came out.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/engine]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { actions: { patterns: ['*'] } }
