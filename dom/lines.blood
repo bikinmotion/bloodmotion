@@ -38,30 +38,39 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
     let items = l.boxes[i].items.clone()
     let free = !probe && l.floats.len() > 0
     for it in items { if it.kind == 6 { if probe { let _ = l.intrinsic(s, f, it.box) } else { free = true } } }
-    for it in items { if it.kind == 3 { l.put_atomic(s, f, it.box, w, h, probe) } else if it.kind == 1 { l.edge(s, it.box, w) } }
+    for it in items { if it.kind == 3 { l.put_atomic(s, f, it.box, w, h, probe) } else if it.kind == 1 { l.edge(s, it.box, w) } else if it.kind == 7 && probe { let _ = l.intrinsic(s, f, it.box) } }
     let limit = w
-    if !probe && st.inh.balance == 1 && st.inh.wrap { limit = l.balanced(s, f, items, w) }
+    let crossed = l.boxes[i].crossed
+    if !probe && st.inh.balance == 1 && st.inh.wrap && !crossed { limit = l.balanced(s, f, items, w) }
     if probe {
         let (_, widest, _) = l.count_lines(s, f, items, limit, st.inh.indent.of(0.0), w == 0.0, true)
         return (lu_up(widest), 0.0)
     }
     l.boxes[i].lines.clear()
     l.boxes[i].frags.clear()
-    if free { return l.line_beside(s, f, b, items, w) }
+    if free { return l.line_beside(s, f, b, items, w, h) }
     let (left, top) = (edges(l.boxes[i], 3), edges(l.boxes[i], 0))
     // The signs over the first line reach into the padding and the margin above the block before they push the line down.
     let y: f32 = if st.inh.sign != "" { 0.0 - least(reach(st, f, l.boxes[i].list).more, most(l.boxes[i].margin[0], 0.0) + l.boxes[i].padding[0]) } else { 0.0 }
-    let tower: f32 = 0.0
-    for it in items { if it.kind == 3 { tower = most(tower, l.boxes[it.box.to_u64()].above) } }
-    if tower > 0.0 { let r = reach(st, f, l.boxes[i].list); y -= least(most(0.0, tower - r.up + r.asc), most(l.boxes[i].margin[0], 0.0) + l.boxes[i].padding[0]) }
     let at = Spot { item: 0, glyph: 0, w: 0.0 }
     let widest: f32 = 0.0
     let open: Vec<u32> = []
     let indent = st.inh.indent.of(w)
     let n: u32 = 0
     let worn = l.dressed_items(items)
-    let plan: Vec<f32> = if st.inh.balance == 2 && st.inh.wrap && worn is .None && st.clamp == 0 { l.pretty(s, f, items, w, indent) } else { [] }
+    let gate = Gate { top: true, held: 0.0 }
+    let plan: Vec<f32> = if st.inh.balance == 2 && st.inh.wrap && worn is .None && st.clamp == 0 && !crossed { l.pretty(s, f, items, w, indent) } else { [] }
     while at.item < items.len() {
+        if crossed {
+            let to = l.next_across(s, f, items, at)
+            if to <= items.len() {
+                y = l.cross(s, f, b, items, at.item, to, w, h, y, mut open, mut gate)
+                at = Spot { item: to + 1, glyph: 0, w: 0.0 }
+                continue
+            }
+            y += gate.held
+            gate = Gate { top: false, held: 0.0 }
+        }
         if n == 0 { if worn is .Some(v) {
             let end = l.scan_line(s, f, v, at, limit - indent, false, false)
             let next = l.after_newline(s, f, v, end)
@@ -74,10 +83,17 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
             continue
         } }
         let end = l.scan_line(s, f, items, at, if n.to_u64() < plan.len() { plan[n.to_u64()] } else { limit - (if n == 0 { indent } else { 0.0 }) }, false, false)
+        let tower = l.tower(items, at, end)
+        if tower > 0.0 {
+            // Small letters over words use what is free above them first: the rest of the line before, and for the first line also the margin.
+            let r = reach(st, f, l.boxes[i].list)
+            let room = if n > 0 { l.left_under(st, f, i) } else if l.stands_apart(s, b) { l.boxes[i].padding[0] } else { most(l.boxes[i].margin[0], 0.0) + l.boxes[i].padding[0] + (if top == 0.0 { l.left_before(s, f, b) } else { 0.0 }) }
+            y -= least(most(0.0, tower - r.up + r.asc), room)
+        }
         n += 1
         let next = l.after_newline(s, f, items, end)
         let forced = next.item != end.item || next.glyph != end.glyph
-        let last = end.item >= items.len()
+        let last = end.item >= items.len() || items[end.item].kind == 7
         if st.clamp > 0 && n == st.clamp && !last { l.set_line(s, f, b, items, at, end, left + (if n == 1 { indent } else { 0.0 }), top + y, w, false, mut open, true); let k = l.boxes[i].lines.len() - 1; y += l.boxes[i].lines[k].h; widest = most(widest, end.w); break }
         l.set_line(s, f, b, items, at, end, left + (if n == 1 { indent } else { 0.0 }), top + y, w - (if n == 1 { indent } else { 0.0 }), last || forced, mut open, false)
         let k = l.boxes[i].lines.len() - 1
@@ -85,6 +101,7 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
         widest = most(widest, end.w)
         at = next
     }
+    if crossed && !l.joins_bottom(s, b) { y += gate.held }
     let lines = l.boxes[i].lines
     if lines.len() > 0 {
         let (a, z) = (lines[0].base, lines[lines.len() - 1].base)
@@ -93,8 +110,103 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
     }
     (widest, y)
 }
+
+// Blocks in the middle of an inline box
+
+/// What the last block left for whatever comes next: whether nothing stood above so far, and the margin that is still open.
+priv struct Gate { top: bool, held: f32 }
+/// The index of the next blocks when nothing is set before them, or the number of items when nothing is set to the end. One more than that when a line comes first.
+/// The way there makes no line then, only inline boxes that open and close.
+priv fn Layout.next_across(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at: Spot) -> u64 {
+    let i = at.item
+    while i < items.len() {
+        let bx = l.boxes[items[i].box.to_u64()]
+        let st: view Style = s[bx.style.to_u64()]
+        match items[i].kind {
+            0 => if bx.shaped != NONE {
+                let list = f.shaped[bx.shaped.to_u64()].list
+                for g in (if i == at.item { at.glyph } else { 0u64 })..list.len() { if !st.inh.collapse || bx.text.byte(list[g].at.to_u64()) != ' ' { return items.len() + 1 } }
+            }
+            1 => if has_edge(st, 3) { return items.len() + 1 }
+            2 => if has_edge(st, 1) { return items.len() + 1 }
+            3 | 4 => return items.len() + 1
+            7 => return i
+            _ => ()
+        }
+        i += 1
+    }
+    i
+}
+priv fn has_edge(st: Style, side: u64) -> bool { (!st.margin[side].is_auto() && st.margin[side] != (Len {})) || st.padding[side] != (Len {}) || (st.line[side] > 0 && st.border[side] > 0.0) }
+/// The blocks that come first among the lines of `b`, or last, when no line stands between them and the edge of the box.
+pub fn Layout.outer_across(l: Layout, s: Vec<Style>, b: u32, first: bool) -> u32 {
+    let x = l.boxes[b.to_u64()]
+    if !x.crossed { return NONE }
+    let k: u64 = 0
+    while k < x.items.len() {
+        let it = x.items[if first { k } else { x.items.len() - 1 - k }]
+        let bx = l.boxes[it.box.to_u64()]
+        match it.kind {
+            0 => if !l.blank(s, it.box) { return NONE }
+            1 => if has_edge(s[bx.style.to_u64()], 3) { return NONE }
+            2 => if has_edge(s[bx.style.to_u64()], 1) { return NONE }
+            3 | 4 => return NONE
+            7 => return it.box
+            _ => ()
+        }
+        k += 1
+    }
+    NONE
+}
+/// Goes from an item to the next blocks without a line, and sets those from `y` down. Their margins join with what is above and below, as if no inline box were around them.
+priv fn Layout.cross(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Vec<Item>, from: u64, to: u64, w: f32, h: f32, y0: f32, mut open: Vec<u32>, mut gate: Gate) -> f32 {
+    let i = b.to_u64()
+    let y = y0
+    let (left, top) = (edges(l.boxes[i], 3), edges(l.boxes[i], 0))
+    let (x1, y1) = (l.fx, l.fy)
+    for k in from..to {
+        let n = items[k].box.to_u64()
+        match items[k].kind {
+            1 => { open.push(items[k].box); l.boxes[n].x = left; l.boxes[n].y = top + y; l.boxes[n].w = 0.0; l.boxes[n].h = 0.0 }
+            2 => open.truncate(open.len() - 1)
+            5 => { l.boxes[n].sx = left; l.boxes[n].sy = top + y + gate.held }
+            6 => { let q = l.set_float(s, f, items[k].box, w, x1 + left, x1 + left + w, y1 + top + y + gate.held); l.hang_float(b, q, items[k].box) }
+            _ => ()
+        }
+    }
+    if to >= items.len() { return y }
+    let k = items[to].box
+    let n = k.to_u64()
+    let m = l.top_margin(s, k, w)
+    y += if gate.top { if l.joins_top(s, b) { 0.0 } else { m } } else { join(gate.held, m) }
+    l.fx = x1 + left
+    l.fy = y1 + top + y
+    l.put(s, f, k, w, h, OPEN, OPEN)
+    l.fx = x1
+    l.fy = y1
+    let (bw, bh) = (l.boxes[n].w, l.boxes[n].h)
+    l.boxes[n].x = left
+    l.boxes[n].y = top + y
+    // An inline box reaches around the blocks in it.
+    for q in open {
+        let o = l.boxes[q.to_u64()]
+        let empty = o.w == 0.0 || o.h == 0.0
+        let (x0, y0) = if empty { (left, top + y) } else { (least(o.x, left), least(o.y, top + y)) }
+        let (x2, y2) = if empty { (left + bw, top + y + bh) } else { (most(o.x + o.w, left + bw), most(o.y + o.h, top + y + bh)) }
+        l.boxes[q.to_u64()].x = x0
+        l.boxes[q.to_u64()].y = y0
+        l.boxes[q.to_u64()].w = x2 - x0
+        l.boxes[q.to_u64()].h = y2 - y0
+    }
+    let base = l.boxes[n].base
+    let at = l.boxes[i].frags.len().to_u32()
+    l.boxes[i].frags.push(Frag { kind: 1, box: k, x: left, y: top + y, w: bw, h: bh, from: 0, to: 0, base: 0.0, extra: 0.0, starts: true, ends: true })
+    l.boxes[i].lines.push(Line { y: top + y, h: bh, base: top + y + (if is_open(base) { bh } else { base }), from: at, to: at + 1 })
+    gate = Gate { top: false, held: l.bottom_margin(s, k, w) }
+    y + bh
+}
 /// Lines that share their block with floats. Each one is as wide as the room between them.
-priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Vec<Item>, w: f32) -> (f32, f32) {
+priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Vec<Item>, w: f32, h: f32) -> (f32, f32) {
     let i = b.to_u64()
     let st = s[l.boxes[i].style.to_u64()]
     let (left, top) = (edges(l.boxes[i], 3), edges(l.boxes[i], 0))
@@ -110,7 +222,20 @@ priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items
     let placed: u64 = 0
     let plain = items.clone()
     let worn = l.dressed_items(plain)
+    let crossed = l.boxes[i].crossed
+    let gate = Gate { top: true, held: 0.0 }
     while at.item < plain.len() {
+        if crossed {
+            let to = l.next_across(s, f, plain, at)
+            if to <= plain.len() {
+                y = l.cross(s, f, b, plain, std.num.max(at.item, placed), to, w, h, y, mut open, mut gate)
+                placed = std.num.max(placed, to)
+                at = Spot { item: to + 1, glyph: 0, w: 0.0 }
+                continue
+            }
+            y += gate.held
+            gate = Gate { top: false, held: 0.0 }
+        }
         let items: Vec<Item> = if n == 0 && worn is .Some(v) { v.clone() } else { plain.clone() }
         // Floats that nothing follows make no line.
         let some = false
@@ -148,7 +273,7 @@ priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items
         n += 1
         let next = l.after_newline(s, f, items, end)
         let forced = next.item != end.item || next.glyph != end.glyph
-        let last = end.item >= items.len()
+        let last = end.item >= items.len() || items[end.item].kind == 7
         let cut = st.clamp > 0 && n == st.clamp && !last
         l.set_line(s, f, b, items, at, end, left + a - cl + gap, top + y, z - a - gap, last || forced, mut open, cut)
         let k = l.boxes[i].lines.len() - 1
@@ -159,6 +284,7 @@ priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items
         if n == 1 && next.item < plain.len() { next.glyph = l.undress(f, plain[next.item], items[next.item], next.glyph) }
         at = next
     }
+    if crossed && !l.joins_bottom(s, b) { y += gate.held }
     let lines = l.boxes[i].lines
     if lines.len() > 0 {
         let (p, q) = (lines[0].base, lines[lines.len() - 1].base)
@@ -271,7 +397,7 @@ pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at
                 let up = l.boxes[it.box.to_u64()].parent
                 soft = up == NONE || s[l.boxes[up.to_u64()].style.to_u64()].inh.wrap
             }
-            4 => return Spot { item: i, glyph: 0, w: solid }
+            4 | 7 => return Spot { item: i, glyph: 0, w: solid }
             6 => if probe {
                 if begun { good = .Some(Spot { item: i, glyph: 0, w: solid }) }
                 let nx = x + l.atomic_width(it.box, probe, narrow)
@@ -293,6 +419,7 @@ pub fn Layout.count_lines(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, 
     let n: u32 = 0
     let widest: f32 = 0.0
     while at.item < items.len() {
+        if items[at.item].kind == 7 { widest = most(widest, l.atomic_width(items[at.item].box, probe, narrow)); at = Spot { item: at.item + 1, glyph: 0, w: 0.0 }; continue }
         let gap = if n == 0 { indent } else { 0.0 }
         let end = l.scan_line(s, f, items, at, w - gap, narrow, probe)
         n += 1
@@ -447,7 +574,7 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
                         // Other fonts the text needed count too where the line height is `normal`.
                         if tst.inh.line_kind == 0 && list[k].face != face {
                             face = list[k].face
-                            let (a, d, all) = face_height(f.faces[face.to_u64()].metrics, tst.inh.size)
+                            let (a, d, all) = face_height(f.faces[face.to_u64()].metrics, tst.inh.size, tst.inh.rough)
                             let over = std.f32.floor((all - a - d) / 2.0)
                             up = most(up, a + over - now.shift)
                             down = most(down, all - a - over + now.shift)
@@ -566,8 +693,11 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
         l.boxes[q.0].sy = if !in_line && q.2 { y + h } else { y }
     }
     let extra: f32 = 0.0
-    if align == .Stretch && !last && free > 0.0 {
+    if (align == .Around || (align == .Stretch && !last)) && free > 0.0 {
         for fr in frags { if fr.kind == 0 { spaces += l.spaces_in(f, fr) } }
+        if spaces > 0 && l.ends_block(f, frags) { spaces -= 1 }
+        // In `<ruby>` each end gets half of what goes between two letters, but no more than an em.
+        if align == .Around { shift = free / 2.0; if spaces > 0 { shift = least(shift / (spaces + 1).to_f32(), st.inh.size); free -= 2.0 * shift } }
         if spaces > 0 { extra = free / spaces.to_f32() }
     }
     let grown: f32 = 0.0
@@ -615,8 +745,51 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
 pub fn Layout.spaces_in(l: Layout, f: Fonts, fr: Frag) -> u32 {
     let n = fr.box.to_u64()
     let c: u32 = 0
-    for g in fr.from.to_u64()..fr.to.to_u64() { if l.boxes[n].text.byte(f.shaped[l.boxes[n].shaped.to_u64()].list[g].at.to_u64()) == ' ' { c += 1 } }
+    for g in fr.from.to_u64()..fr.to.to_u64() { if opens(l.boxes[n].text, f.shaped[l.boxes[n].shaped.to_u64()].list[g].at.to_u64()) { c += 1 } }
     c
+}
+/// Whether a spread line gets wider after the letter at `at`: after a space, and on both sides of a letter of Chinese or Japanese.
+pub fn opens(text: str, at: u64) -> bool {
+    if text.byte(at) == ' ' { return true }
+    let i = at
+    let c = next_char(text, mut i)
+    is_block(c) || (i < text.len() && text.byte(i) >= 0xe2 && is_block(next_char(text, mut i)))
+}
+/// Letters that fill a square, as Chrome counts them. Those of Korean are not among them.
+priv fn is_block(c: u32) -> bool {
+    c >= 0x2e80 && (c < 0x3130 || (c >= 0x3190 && c < 0xa000) || (c >= 0xf900 && c < 0xfb00) || (c >= 0xfe30 && c < 0xfe50) || (c >= 0xff00 && c < 0xfff0) || (c >= 0x20000 && c < 0x40000))
+}
+/// Whether the last letter of a line fills a square. The line does not get wider after it.
+priv fn Layout.ends_block(l: Layout, f: Fonts, frags: Vec<Frag>) -> bool {
+    let k = frags.len()
+    while k > 0 {
+        k -= 1
+        let fr = frags[k]
+        if fr.kind == 0 && fr.to > fr.from {
+            let bx: view Bx = l.boxes[fr.box.to_u64()]
+            let i = f.shaped[bx.shaped.to_u64()].list[fr.to.to_u64() - 1].at.to_u64()
+            return is_block(next_char(bx.text, mut i))
+        }
+        if fr.kind != 2 { return false }
+    }
+    false
+}
+/// How much a line of this text has above its letters, and how much more of it a font brings that stands in for a missing letter.
+pub fn lead_of(st: Style, f: Fonts, list: u32, text: u32) -> (f32, f32) {
+    let r = reach(st, f, list)
+    let up = r.up
+    if st.inh.line_kind == 0 { for g in f.shaped[text.to_u64()].list {
+        let (a, d, all) = face_height(f.faces[g.face.to_u64()].metrics, st.inh.size, st.inh.rough)
+        up = most(up, a + std.f32.floor((all - a - d) / 2.0))
+    } }
+    (r.up - r.asc, up - r.up)
+}
+/// How far the small letters over the words of a line reach.
+priv fn Layout.tower(l: Layout, items: Vec<Item>, from: Spot, to: Spot) -> f32 {
+    let t: f32 = 0.0
+    if l.rubies.len() == 0 { return t }
+    for k in from.item..std.num.min(to.item + 1, items.len()) { if items[k].kind == 3 && (k < to.item || to.glyph > 0) { t = most(t, l.boxes[items[k].box.to_u64()].above) } }
+    t
 }
 
 /// The width of the collapsible space at the end of a line.

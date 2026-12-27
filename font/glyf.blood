@@ -31,6 +31,8 @@ struct Work {
     sum_x: Vec<f32>
     sum_y: Vec<f32>
     left: u64
+    /// Every step ends on whole units, as hinting needs it.
+    whole: bool = false
 }
 priv const MAX_WORK: u64 = 20_000_000
 priv const MAX_DEPTH: u64 = 8
@@ -213,6 +215,7 @@ struct Part {
 }
 priv const WORDS: u64 = 1
 priv const OFFSETS: u64 = 2
+priv const OWN_PEN: u64 = 0x200
 priv const SCALED: u64 = 0x800
 
 priv fn read_parts(d: [u8], s: Span) -> Vec<Part> {
@@ -276,24 +279,34 @@ fn Font.load_composite(f: Font, coords: [i32], glyph: u64, s: Span, pen: Pen, mu
         if !w.spend(64) { break }
         let p = parts[k]
         let from = out.xs.len()
-        let _ = f.load(coords, p.glyph, mut out, mut w, depth + 1)
-        place_part(p, spots.xs[k], spots.ys[k], base, from, mut out)
+        let own = f.load(coords, p.glyph, mut out, mut w, depth + 1)
+        if w.whole && p.flags & OWN_PEN != 0 { moved = own }
+        place_part(p, spots.xs[k], spots.ys[k], base, from, w.whole, mut out)
     }
     moved
 }
 
+/// A number of 1/65536.
+priv fn sixteen(v: f32) -> i32 { (v * 65536.0).to_i32() }
+/// Whole units times a scale, rounded.
+priv fn times(v: f32, scale: f32) -> f32 { mul16(v.to_i32(), sixteen(scale)).to_f32() }
+
 /// Scales a part's points and moves them by its offset, or so that its anchor meets the parent's.
-priv fn place_part(p: Part, x: f32, y: f32, base: u64, from: u64, mut out: Points) {
+priv fn place_part(p: Part, x: f32, y: f32, base: u64, from: u64, whole: bool, mut out: Points) {
     for k in from..out.xs.len() {
         let px = out.xs[k]
         let py = out.ys[k]
-        out.xs[k] = px * p.xx + py * p.yx
-        out.ys[k] = px * p.xy + py * p.yy
+        out.xs[k] = if whole { times(px, p.xx) + times(py, p.yx) } else { px * p.xx + py * p.yx }
+        out.ys[k] = if whole { times(px, p.xy) + times(py, p.yy) } else { px * p.xy + py * p.yy }
     }
     if p.flags & OFFSETS != 0 {
         let scaled = p.flags & SCALED != 0
         let kx = if scaled { std.f32.hypot(p.xx, p.xy) } else { 1.0 }
         let ky = if scaled { std.f32.hypot(p.yx, p.yy) } else { 1.0 }
+        if whole && scaled && p.flags & 0x1000 == 0 {
+            out.shift(from, times(x, span(sixteen(p.xx), sixteen(p.yx)).to_f32() / 65536.0), times(y, span(sixteen(p.yy), sixteen(p.xy)).to_f32() / 65536.0))
+            return
+        }
         out.shift(from, x * kx, y * ky)
         return
     }

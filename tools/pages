@@ -1,14 +1,15 @@
 #!/bin/bash
 # pages [--chrome] [name...]: draws the small pages of tests/pages and compares them with Chrome's stored pictures. Prints the ones that moved against tests/pages.txt.
-# --chrome first makes the pictures that are missing. A page is drawn at 0 s, or at the time in a comment like <!-- at 1.5 -->.
+# --chrome first makes the pictures that are missing. A page is drawn at 0 s, or at the time in a comment like <!-- at 1.5 -->. With <!-- at 1.5 played --> it goes there as a render does.
 . "$(dirname "$0")/env.sh"; cd "$TOP/tests/pages"; export APP=${APP:-$TOP/out/bloodmotion}; chrome=; [ "$1" != --chrome ] || { chrome=1; shift; }
 [ $# -gt 0 ] || set -- $(ls *.html | sed 's/\.html$//')
-at() { grep -o '<!-- at [0-9.]* -->' "$1.html" | head -1 | tr -cd '0-9.' | grep . || echo 0; }
-export -f at; export d=$(mktemp -d /tmp/bm-pages-XXXXXX); trap 'rm -rf "$d"' EXIT
+at() { grep -oE '<!-- at [0-9.]+( played)? -->' "$1.html" | head -1 | tr -cd '0-9.' | grep . || echo 0; }
+how() { ! grep -qE '<!-- at [0-9.]+ played -->' "$1.html" || echo --played; }
+export -f at how; export d=$(mktemp -d /tmp/bm-pages-XXXXXX); trap 'rm -rf "$d"' EXIT
 [ -z "$chrome" ] || printf '%s\n' "$@" | slot chrome 1 xargs -P 3 -I{} bash -c '[ -f {}.png ] || { node "'"$TOP"'/tools/ref.mjs" {} "$PWD/{}.html" "$d" $(at {}); mv "$d/{}-r0.png" {}.png; }'
 one() {
   [ -f $1.png ] || { echo "$1 has no Chrome picture, run pages --chrome $1" >&2; return; }
-  timeout 60 nice -n 5 "$APP" "$PWD/$1.html" --at "$(at $1)" --out "$d/$1" > "$d/$1.log" 2>&1 || echo "$1 ended badly: $(tail -1 "$d/$1.log" | cut -c1-200)" >&2
+  timeout 60 nice -n 5 "$APP" "$PWD/$1.html" $(how $1) --at "$(at $1)" --out "$d/$1" > "$d/$1.log" 2>&1 || echo "$1 ended badly: $(tail -1 "$d/$1.log" | cut -c1-200)" >&2
   s=$(ffmpeg -v error -i "$d/$1-0.ppm" -i "$1.png" -lavfi "[0]format=rgb24[a];[1]format=rgb24[b];[a][b]ssim=f=-" -f null - 2>/dev/null | grep -o 'All:[0-9.]*' | cut -c5-); echo "$1 ${s:-0}"; rm -f "$d/$1-0.ppm"
 }
 export -f one; printf '%s\n' "$@" | xargs -P "${JOBS:-3}" -I{} bash -c 'one {}' | sort > "$TOP/out/pages.txt"

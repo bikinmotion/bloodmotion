@@ -7,9 +7,9 @@ priv fn edges(x: Bx, side: u64) -> f32 { x.border[side] + x.padding[side] }
 priv fn wide(x: Bx) -> f32 { edges(x, 1) + edges(x, 3) }
 priv fn tall(x: Bx) -> f32 { edges(x, 0) + edges(x, 2) }
 
-pub fn holds_absolute(st: Style) -> bool { st.place != .Static || holds_fixed(st) }
+pub fn holds_absolute(st: Style) -> bool { st.place != .Static || st.will_hold == 1 || holds_fixed(st) }
 pub fn holds_fixed(st: Style) -> bool {
-    st.way.kind != 0 || st.tf.len() > 0 || st.move_.len() > 0 || st.turn.len() > 0 || st.scale.len() > 0 || st.depth > 0.0 || st.filter.len() > 0 || st.backdrop.len() > 0 || st.keep_3d || st.will || st.container > 0 || st.tight != 0
+    st.way.kind != 0 || st.tf.len() > 0 || st.move_.len() > 0 || st.turn.len() > 0 || st.scale.len() > 0 || st.depth > 0.0 || st.filter.len() > 0 || st.backdrop.len() > 0 || st.keep_3d || st.will_hold == 2 || st.tight != 0
 }
 
 pub fn Layout.run(mut l: Layout, s: Vec<Style>, f: Fonts) {
@@ -70,7 +70,7 @@ pub fn Layout.clamp_w(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, cw
     let v = if is_open(hi) { w } else { least(w, hi) }
     if is_open(lo) { v } else { most(v, lo) }
 }
-priv fn clamp_h(st: Style, x: Bx, h: f32, ch: f32) -> f32 {
+pub fn clamp_h(st: Style, x: Bx, h: f32, ch: f32) -> f32 {
     let hi = size_of(st.max_h, ch, tall(x), st.border_box)
     let lo = size_of(st.min_h, ch, tall(x), st.border_box)
     let v = if is_open(hi) { h } else { least(h, hi) }
@@ -108,14 +108,14 @@ pub fn Layout.intrinsic(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> (f32,
     l.boxes[i].max_c = most(lo, hi)
     (lo, most(lo, hi))
 }
-priv fn from_height(st: Style, x: Bx, h: f32) -> f32 { if st.border_box { lu(h * st.aspect) } else { lu((h - tall(x)) * st.aspect) + wide(x) } }
-priv fn from_width(st: Style, x: Bx, w: f32) -> f32 { if st.border_box { lu(w / st.aspect) } else { lu((w - wide(x)) / st.aspect) + tall(x) } }
+pub fn from_height(st: Style, x: Bx, h: f32) -> f32 { if st.border_box { lu(h * st.aspect) } else { lu((h - tall(x)) * st.aspect) + wide(x) } }
+pub fn from_width(st: Style, x: Bx, w: f32) -> f32 { if st.border_box { lu(w / st.aspect) } else { lu((w - wide(x)) / st.aspect) + tall(x) } }
 
 pub fn Layout.picture_width(l: Layout, st: Style, b: u32, e: f32) -> (f32, f32) {
     let x = l.boxes[b.to_u64()]
     let h = size_of(st.h, OPEN, tall(x), st.border_box)
     let ratio = if st.aspect > 0.0 { st.aspect } else { x.ratio }
-    let w = if !is_open(h) && ratio > 0.0 { (h - tall(x)) * ratio } else if x.nat_w > 0.0 { x.nat_w } else if x.ratio > 0.0 && x.nat_h > 0.0 { x.nat_h * x.ratio } else { 300.0 }
+    let w = if !is_open(h) && ratio > 0.0 { (h - tall(x)) * ratio } else if x.nat_w > 0.0 { x.nat_w } else if x.ratio > 0.0 { x.nat_h * x.ratio } else { 300.0 }
     let lo = if st.w.pct != 0.0 || st.max_w.pct != 0.0 { 0.0 } else { w }
     (lo + e, w + e)
 }
@@ -130,7 +130,7 @@ pub fn Layout.kids(l: Layout, b: u32) -> Vec<u32> {
 pub fn Layout.content_width(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> (f32, f32) {
     let i = b.to_u64()
     let st = s[l.boxes[i].style.to_u64()]
-    if st.container > 0 && l.boxes[i].kind == .Block { return (0.0, 0.0) }
+    if st.bound > 0 && l.boxes[i].kind == .Block { return (st.taken_w, st.taken_w) }
     if l.boxes[i].nat_w > 0.0 { return (l.boxes[i].nat_w, l.boxes[i].nat_w) }
     if l.boxes[i].inline_ctx {
         let hi = l.line_run(s, f, b, 1000000.0, OPEN, true)
@@ -155,8 +155,9 @@ pub fn Layout.content_width(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> (
         let kst = s[l.boxes[k.to_u64()].style.to_u64()]
         let m = (if kst.margin[1].pct == 0.0 { l.boxes[k.to_u64()].margin[1] } else { 0.0 }) + (if kst.margin[3].pct == 0.0 { l.boxes[k.to_u64()].margin[3] } else { 0.0 })
         if across {
-            hi += z + m
-            if st.flex_wrap > 0 { lo = most(lo, a + m) } else { lo += (if kst.shrink == 0.0 { z } else { a }) + m }
+            let (p, q) = l.along(s, f, k, st, a, z)
+            hi += q + m
+            if st.flex_wrap > 0 { lo = most(lo, a + m) } else { lo += p + m }
         } else if kst.float != 0 && st.inner != .Flex { lo = most(lo, a + m); beside += z + m; hi = most(hi, beside) }
         else { lo = most(lo, a + m); hi = most(hi, z + m); beside = 0.0 }
     }
@@ -167,6 +168,28 @@ pub fn Layout.content_width(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> (
         if st.flex_wrap == 0 { lo += gap }
     }
     (lo, hi)
+}
+
+/// What an item adds to the narrowest and to the widest form of its row. `a` and `z` are what its content asks for. It leaves its basis only as far as it may shrink or grow.
+priv fn Layout.along(mut l: Layout, s: Vec<Style>, f: Fonts, k: u32, up: Style, a: f32, z: f32) -> (f32, f32) {
+    let x = l.boxes[k.to_u64()]
+    let st = s[x.style.to_u64()]
+    let e = wide(x)
+    let base = if st.basis.is_auto() || st.basis_share { OPEN } else { size_of(st.basis, OPEN, e, st.border_box) }
+    if is_open(base) { return (if st.shrink == 0.0 && !st.basis_share && st.basis.pct == 0.0 { z } else { a }, z) }
+    let low = (a > base && st.grow == 0.0) || (a < base && st.shrink == 0.0)
+    let high = (z > base && st.grow == 0.0) || (z < base && st.shrink == 0.0)
+    if !low && !high { return (a, z) }
+    if x.kind == .Picture || !st.w.is_auto() {
+        let q = l.bend(s, f, k, true, OPEN, OPEN, up)
+        base = clamp(q.basis, q.lo, q.hi)
+    } else {
+        let max = size_of(st.max_w, OPEN, e, st.border_box)
+        let min = size_of(st.min_w, OPEN, e, st.border_box)
+        if is_open(min) { min = if st.clip_x { e } else { a } }
+        base = most(min, if is_open(max) { base } else { least(base, max) })
+    }
+    (if low { base } else { a }, if high { base } else { z })
 }
 
 /// Lays out one box. `cw` and `ch` are the containing block's content size, `fw` and `fh` force the border box; any of them may be OPEN.
@@ -206,16 +229,20 @@ pub fn Layout.put(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f32, ch: f
     if from_ratio { h = from_width(st, l.boxes[i], w) }
     if !is_open(h) && is_open(fh) { h = clamp_h(st, l.boxes[i], h, ch) }
     let inner_h = if is_open(h) { OPEN } else { most(0.0, h - tall(l.boxes[i])) }
+    l.boxes[i].soft_h = false
     let used = l.fill(s, f, b, w - e, inner_h)
     if l.boxes[i].nat_h > 0.0 { used = l.boxes[i].nat_h }
+    let filled = used
+    let bound = st.bound == 2 && l.boxes[i].kind == .Block && st.inner != .Table
+    if bound { used = st.taken_h }
     if is_open(h) { h = clamp_h(st, l.boxes[i], used + tall(l.boxes[i]), ch) }
     else if from_ratio && st.min_h.is_auto() && !st.clip_y { h = most(h, used + tall(l.boxes[i])) }
     h = most(h, tall(l.boxes[i]))
     l.boxes[i].h = h
-    l.boxes[i].full_h = used + tall(l.boxes[i])
+    l.boxes[i].full_h = filled + tall(l.boxes[i])
     // Content that is centered or stretched against the height needs the final one.
     if (st.inner == .Flow || st.inner == .Root) && st.align_content != .Normal { l.sink(st, b, h - tall(l.boxes[i]) - used) }
-    if is_open(inner_h) && (st.inner == .Flex || st.inner == .Grid) && h != used + tall(l.boxes[i]) { let _ = l.fill(s, f, b, w - e, h - tall(l.boxes[i])) }
+    if is_open(inner_h) && (st.inner == .Flex || st.inner == .Grid) && (bound || h != used + tall(l.boxes[i])) { l.boxes[i].soft_h = true; let _ = l.fill(s, f, b, w - e, h - tall(l.boxes[i])) }
 }
 
 /// `align-content` in a block: the content goes down by a share of the room that is left.
@@ -329,7 +356,7 @@ pub fn Layout.put_picture(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f3
 // Block flow
 
 /// The items of flex and grid containers keep the margins of their content inside.
-priv fn Layout.is_item(l: Layout, s: Vec<Style>, b: u32) -> bool {
+pub fn Layout.is_item(l: Layout, s: Vec<Style>, b: u32) -> bool {
     let up = l.boxes[b.to_u64()].parent
     if up == NONE { return false }
     let k = s[l.boxes[up.to_u64()].style.to_u64()].inner
@@ -338,21 +365,21 @@ priv fn Layout.is_item(l: Layout, s: Vec<Style>, b: u32) -> bool {
 pub fn Layout.joins_top(l: Layout, s: Vec<Style>, b: u32) -> bool {
     let x = l.boxes[b.to_u64()]
     let st = s[x.style.to_u64()]
-    x.kind == .Block && st.inner == .Flow && st.columns == 0 && st.column_w == 0.0 && !st.clip_x && !st.clip_y && !x.out && st.float == 0 && st.container == 0 && st.tight == 0 && st.trim == 0 && !st.inline && edges(x, 0) == 0.0 && !x.inline_ctx && !l.is_item(s, b) && b != l.root
+    x.kind == .Block && st.inner == .Flow && st.columns == 0 && st.column_w == 0.0 && !st.clip_x && !st.clip_y && !x.out && st.float == 0 && st.container == 0 && st.tight == 0 && st.trim == 0 && !st.inline && edges(x, 0) == 0.0 && (!x.inline_ctx || l.outer_across(s, b, true) != NONE) && !l.is_item(s, b) && b != l.root
 }
 pub fn Layout.joins_bottom(l: Layout, s: Vec<Style>, b: u32) -> bool {
     let x = l.boxes[b.to_u64()]
     let st = s[x.style.to_u64()]
-    x.kind == .Block && st.inner == .Flow && st.columns == 0 && st.column_w == 0.0 && !st.clip_x && !st.clip_y && !x.out && st.float == 0 && st.container == 0 && st.tight == 0 && st.trim == 0 && !st.inline && edges(x, 2) == 0.0 && !x.inline_ctx && st.h.is_auto() && !l.is_item(s, b) && b != l.root
+    x.kind == .Block && st.inner == .Flow && st.columns == 0 && st.column_w == 0.0 && !st.clip_x && !st.clip_y && !x.out && st.float == 0 && st.container == 0 && st.tight == 0 && st.trim == 0 && !st.inline && edges(x, 2) == 0.0 && (!x.inline_ctx || l.outer_across(s, b, false) != NONE) && st.h.is_auto() && !l.is_item(s, b) && b != l.root
 }
-priv fn join(a: f32, b: f32) -> f32 { if a >= 0.0 && b >= 0.0 { most(a, b) } else if a < 0.0 && b < 0.0 { least(a, b) } else { a + b } }
+pub fn join(a: f32, b: f32) -> f32 { if a >= 0.0 && b >= 0.0 { most(a, b) } else if a < 0.0 && b < 0.0 { least(a, b) } else { a + b } }
 
 /// The margin above a box, joined with that of its first child when nothing stands between them.
 pub fn Layout.top_margin(mut l: Layout, s: Vec<Style>, b: u32, cw: f32) -> f32 {
     l.edge(s, b, cw)
     let own = l.boxes[b.to_u64()].margin[0]
     if !l.joins_top(s, b) { return own }
-    let kids = l.flow_kids(s, b)
+    let kids: Vec<u32> = if l.boxes[b.to_u64()].inline_ctx { [l.outer_across(s, b, true)] } else { l.flow_kids(s, b) }
     if kids.len() == 0 { return own }
     let m = l.top_margin(s, kids[0], cw)
     join(own, m)
@@ -360,7 +387,7 @@ pub fn Layout.top_margin(mut l: Layout, s: Vec<Style>, b: u32, cw: f32) -> f32 {
 pub fn Layout.bottom_margin(mut l: Layout, s: Vec<Style>, b: u32, cw: f32) -> f32 {
     let own = l.boxes[b.to_u64()].margin[2]
     if !l.joins_bottom(s, b) { return own }
-    let kids = l.flow_kids(s, b)
+    let kids: Vec<u32> = if l.boxes[b.to_u64()].inline_ctx { [l.outer_across(s, b, false)] } else { l.flow_kids(s, b) }
     if kids.len() == 0 { return own }
     let last = kids[kids.len() - 1]
     l.edge(s, last, cw)

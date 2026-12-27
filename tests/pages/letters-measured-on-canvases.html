@@ -1,0 +1,16 @@
+<!-- at 0 -->
+<html><head><meta charset="utf-8"><style>@font-face{font-family:"Jakarta Here";src:url(jakarta.ttf);font-weight:200 800}@font-face{font-family:"Unbounded Here";src:url(ub.ttf);font-weight:700}@font-face{font-family:"Space Mono";src:url(jetbrains-mono.woff2)}</style></head><body style="margin:0"><div data-composition-id="main" data-start="0" data-duration="4" data-width="960" data-height="960" style="position:absolute;left:0;top:0;width:960px;height:960px;overflow:hidden;background:#fff">
+<canvas id="c" width="960" height="960"></canvas>
+<script>
+const x = document.getElementById("c").getContext("2d");
+const F = ['Arial', 'serif', 'monospace', '"Nimbus Sans"', 'C059', '"Jakarta Here"', '"DejaVu Sans"', '700 "Unbounded Here"', 'italic "FreeSerif"', '700 FreeSans'];
+const S = [6.5, 9, 11.5, 13, 16, 19, 23.7, 32, 48, 75];
+const W = ['Hg', 'x', 'Tap', 'Qj 1', 'Ey.', '-'];
+let i = 0; const n = v => String(Math.round(v * 1000) / 1000);
+Promise.all([document.fonts.load('600 20px "Jakarta Here"'), document.fonts.load('400 20px "Jakarta Here"'), document.fonts.load('700 20px "Unbounded Here"'), document.fonts.load('12px "Space Mono"')]).then(() => {
+for (const f of F) for (const s of S) { const w = W[i % W.length]; const st = /^(700|italic) /.exec(f); x.font = (st ? st[0] : '') + s + 'px ' + (st ? f.slice(st[0].length) : f); const m = x.measureText(w);
+  const t = [m.width, m.actualBoundingBoxLeft, m.actualBoundingBoxRight, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent, m.fontBoundingBoxAscent, m.fontBoundingBoxDescent].map(n).join(' ');
+  x.font = '12px "Space Mono"'; x.fillText(w + ' ' + t, 4 + 480 * (i % 2), 14 + 19 * Math.floor(i / 2)); i++; }
+});
+</script>
+</div></body></html>

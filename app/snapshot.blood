@@ -42,6 +42,7 @@ pub fn snapshot(o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sy
     add_found(mut list, found_in(mut s.page))
     for f in list { if f.bad() { bad.push(json_text(f.told())); if !o.json { std.sys.Stdio.eprintln(f.told()) } } }
     let told = look(mut s, "envelope({cleared:$gone,warnings:[${std.text.join(bad, ",")}]})")?
+    drop_web(s.page)
     if o.json { say(told) } else { for n in names { say("$dir/$n") }; for l in sheets.split("\n") { if (try std.text.find(l, "\t")).ok() is .Some(i) { say("$dir/${l[0..i]}") } } }
 }
 /// Whether more than one picture is wanted: then it pays that copies share them.

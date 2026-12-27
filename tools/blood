@@ -1,0 +1,3 @@
+#!/bin/bash
+# blood <words...>: Blood itself, in the version this checkout pins and with its build store. For what has no tool here: bench, profile, pkg.
+. "$(dirname "$0")/env.sh"; cd "$TOP"; exec blood "$@"

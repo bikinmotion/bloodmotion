@@ -30,7 +30,7 @@ pub struct Frag {
 @derive(Copy)
 pub struct Line { pub y: f32, pub h: f32, pub base: f32, pub from: u32, pub to: u32 }
 
-/// kind: 0 text, 1 open inline, 2 close inline, 3 atomic, 4 forced break, 5 out of flow, 6 float.
+/// kind: 0 text, 1 open inline, 2 close inline, 3 atomic, 4 forced break, 5 out of flow, 6 float, 7 blocks between the lines.
 @derive(Copy)
 pub struct Item { pub kind: u8, pub box: u32, pub brk: bool }
 
@@ -68,6 +68,10 @@ pub struct Bx {
     pub hyphen: u32 = NONE
     /// Holds lines of inline content rather than blocks.
     pub inline_ctx: bool = false
+    /// Holds the blocks that stand in the middle of an inline box. They take the whole width, between the lines before and after them.
+    pub across: bool = false
+    /// Has such blocks among its lines.
+    pub crossed: bool = false
     pub items: Vec<Item> = []
     pub lines: Vec<Line> = []
     pub frags: Vec<Frag> = []
@@ -76,6 +80,8 @@ pub struct Bx {
     pub sy: f32 = 0.0
     /// `sx` is where its right edge would stand.
     pub from_right: bool = false
+    /// The height comes from a limit and not from the page, so nothing inside may reckon with it.
+    pub soft_h: bool = false
     /// First and last baseline from the top edge, or OPEN.
     pub base: f32 = -1000000000.0
     pub last_base: f32 = -1000000000.0
@@ -267,6 +273,8 @@ pub fn Layout.build_foreign(mut l: Layout, d: Doc, mut c: Cascade, nat: Natural,
 
 pub fn Layout.build_kids(mut l: Layout, d: Doc, mut c: Cascade, nat: Natural, n: u32, b: u32) {
     let k = d.nodes[n.to_u64()].first
+    // What `content-visibility: hidden` holds is not laid out.
+    if c.of[n.to_u64()] != NONE && l.boxes[b.to_u64()].node == n && l.boxes[b.to_u64()].kind == .Block && c.pool[c.of[n.to_u64()].to_u64()].skips == 2 { return }
     // Shut details only show their first summary.
     let shut = d.nodes[n.to_u64()].tag == "details" && !d.has(n, "open")
     while k != NONE {
@@ -284,7 +292,7 @@ pub fn Layout.add_marker(mut l: Layout, d: Doc, mut c: Cascade, n: u32, b: u32, 
     let text = if bullet > 1 { count_text(0, inh.list) } else if inh.list == "none" { "" } else { let v = counter_values(d, c, n, REAL, "list-item"); marker_in(c.sheet, v[v.len() - 1], inh.list) }
     if c.part_style(d, n, MARKER, sid) is .Some(st) {
         inh = st.inh.clone()
-        if st.content is .Some(v) { text = content_text(d, c, n, REAL, v); bullet = 1 }
+        if st.content is .Some(v) { text = content_text(d, c, n, REAL, v, inh.quotes); bullet = 1 }
     }
     if text == "" { return }
     inh.collapse = false
@@ -316,12 +324,13 @@ pub fn Layout.add_pseudo(mut l: Layout, d: Doc, mut c: Cascade, nat: Natural, n:
     if !st.shown { return }
     let out = st.place == .Absolute || st.place == .Fixed
     let kind: Bk = if st.inline && st.inner == .Flow { .Inline } else { .Block }
-    let text = content_text(d, c, n, which, content)
+    let text = content_text(d, c, n, which, content, st.inh.quotes)
     let p = l.add(b, Bx { node: n, which, style: sid, kind, out })
     if text.len() > 0 { let _ = l.add(p, Bx { node: n, which, style: sid, kind: .Text, text }) }
 }
-priv fn content_text(d: Doc, c: Cascade, n: u32, which: u8, s: str) -> str {
+priv fn content_text(d: Doc, c: Cascade, n: u32, which: u8, s: str, quotes: str) -> str {
     let out: str = ""
+    let open: i32 = -1
     for w in pieces(s) {
         if w.byte(0) == '"' || w.byte(0) == '\'' { out.push(css_escapes(unquote(w))) }
         else if w.starts_with("attr(") { out.push(d.attr(n, w[5..w.len() - 1].trim())) }
@@ -335,12 +344,19 @@ priv fn content_text(d: Doc, c: Cascade, n: u32, which: u8, s: str) -> str {
             else { out.push(count_in(c.sheet, v[v.len() - 1], how)) }
         }
         else if w == "/" { break }
-        else if w == "open-quote" { out.push("“") }
-        else if w == "close-quote" { out.push("”") }
+        else if w.ends_with("-quote") {
+            if open < 0 { open = quotes_open(d, c, n, which) }
+            let next = quote_step(w, open)
+            if quotes != "none" {
+                if w == "open-quote" { out.push(quote_mark(d, n, quotes, open, false)) }
+                else if w == "close-quote" && next < open { out.push(quote_mark(d, n, quotes, next, true)) }
+            }
+            open = next
+        }
     }
     out
 }
-priv fn css_escapes(s: str) -> str {
+pub fn css_escapes(s: str) -> str {
     if !s.contains("\\") { return s.clone() }
     let out: str = ""
     let i: u64 = 0
@@ -392,7 +408,8 @@ pub fn Layout.fix(mut l: Layout, mut c: Cascade, b: u32) {
         for x in kids {
             let text = l.boxes[x.to_u64()].kind == .Text || l.boxes[x.to_u64()].kind == .Break
             if text {
-                if anon == NONE && l.blank(c.pool, x) { continue }
+                // Blanks alone make no item, not even where the page keeps them.
+                if anon == NONE && l.boxes[x.to_u64()].kind == .Text && words(l.boxes[x.to_u64()].text).len() == 0 { continue }
                 if anon == NONE { anon = l.anon(mut c, b, sid) }
                 l.adopt(anon, x)
             } else {
@@ -401,8 +418,19 @@ pub fn Layout.fix(mut l: Layout, mut c: Cascade, b: u32) {
                 l.adopt(b, x)
             }
         }
+    } else if blocks && l.boxes[me].kind == .Inline {
+        l.boxes[me].first = NONE
+        l.boxes[me].last = NONE
+        let run: u32 = NONE
+        for x in kids {
+            if l.boxes[x.to_u64()].across { run = NONE; l.adopt(b, x); continue }
+            if l.in_line(c.pool, x) { if run == NONE || !l.blank(c.pool, x) { run = NONE; l.adopt(b, x) }; continue }
+            let stray = l.boxes[x.to_u64()].out || c.pool[l.boxes[x.to_u64()].style.to_u64()].float != 0
+            if run == NONE && stray { l.adopt(b, x); continue }
+            if run == NONE { run = l.anon(mut c, b, sid); l.boxes[run.to_u64()].across = true }
+            l.adopt(run, x)
+        }
     } else if blocks {
-        if l.boxes[me].kind == .Inline { l.boxes[me].kind = .Block }
         l.boxes[me].first = NONE
         l.boxes[me].last = NONE
         let anon: u32 = NONE
@@ -492,10 +520,10 @@ pub fn Layout.adopt(mut l: Layout, parent: u32, b: u32) {
 }
 
 /// Collapses white space, applies `text-transform`, shapes, and finds the break points of every inline context.
-pub fn Layout.prepare(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Layout.prepare(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     l.prepare_from(s, mut f, files, sheet, 0)
 }
-pub fn Layout.prepare_from(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet, from: u64) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Layout.prepare_from(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet, from: u64) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     for b in from..l.boxes.len() {
         let x = l.boxes[b]
         if x.kind != .Block || (!x.inline_ctx) { continue }
@@ -508,6 +536,7 @@ pub fn Layout.prepare_from(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Fi
         l.flatten(s, b.to_u32(), mut items)
         l.boxes[b].mixed = l.prepare_items(s, mut f, files, sheet, st.inh, st.plain_way, mut items)
         l.boxes[b].hyphen = NONE
+        l.boxes[b].crossed = items.any({ it => it.kind == 7 })
         for it in items { if it.kind == 0 && l.boxes[it.box.to_u64()].text.contains(SOFT) { l.boxes[b].hyphen = f.shape(files, list, st.inh, if f.has_glyph(list, 0x2010) { "\u{2010}" } else { "-" }); break } }
         l.boxes[b].items = items
     }
@@ -519,6 +548,7 @@ pub fn Layout.flatten(l: Layout, s: Vec<Style>, b: u32, mut items: Vec<Item>) {
         let x = l.boxes[k.to_u64()]
         if x.out { items.push(Item { kind: 5, box: k, brk: false }) }
         else if x.kind != .Text && s[x.style.to_u64()].float != 0 { items.push(Item { kind: 6, box: k, brk: false }) }
+        else if x.across { items.push(Item { kind: 7, box: k, brk: false }) }
         else {
             match x.kind {
                 .Text => items.push(Item { kind: 0, box: k, brk: false })
@@ -576,7 +606,7 @@ priv fn Layout.word_before(l: Layout, b: u32) -> bool {
     false
 }
 
-pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet, up: Inh, plain: bool, mut items: Vec<Item>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, sheet: Sheet, up: Inh, plain: bool, mut items: Vec<Item>) -> bool needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     let all: str = ""
     let starts: Vec<u64> = []
     let space = true
@@ -616,7 +646,7 @@ pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: F
             }
         }
         if it.kind == 3 { all.push(std.text.from_scalar(0xfffc)); space = false }
-        if it.kind == 4 { all.push("\n"); space = true }
+        if it.kind == 4 || it.kind == 7 { all.push("\n"); space = true }
     }
     // Elements with a direction of their own stand in the text as marks around theirs.
     let marked = false
@@ -666,7 +696,7 @@ pub fn Layout.prepare_items(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: F
 }
 
 /// Letters kern and join across inline elements that keep the same font and have no edge between them.
-priv fn Layout.join_shapes(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, items: Vec<Item>, starts: Vec<u64>, all: str) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Layout.join_shapes(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Files, items: Vec<Item>, starts: Vec<u64>, all: str) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     let i: u64 = 0
     while i < items.len() {
         if items[i].kind != 0 || l.boxes[items[i].box.to_u64()].text.len() == 0 { i += 1; continue }

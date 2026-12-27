@@ -19,7 +19,7 @@ pub enum Paint {
     Linear { x0: f32, y0: f32, x1: f32, y1: f32, stops: Vec<Stop>, spread: Spread, premul: bool, mat: kilat.geom.Mat }
     /// From the circle (fx, fy, fr) to the circle (cx, cy, r), as in SVG and canvas.
     Radial { fx: f32, fy: f32, fr: f32, cx: f32, cy: f32, r: f32, stops: Vec<Stop>, spread: Spread, premul: bool, mat: kilat.geom.Mat }
-    /// `from` in radians, 0 is up, clockwise. Stops run 0 to 1 over the full turn.
+    /// `from` in radians, 0 is to the right, clockwise. Stops run 0 to 1 over the full turn.
     Conic { cx: f32, cy: f32, from: f32, stops: Vec<Stop>, spread: Spread, premul: bool, mat: kilat.geom.Mat }
     /// Image pixels are the paint's own space. Outside the image is empty on an axis that does not repeat.
     /// `drawn` says that the image is a drawing kept as pixels, which Skia samples more finely.
@@ -128,6 +128,9 @@ pub struct Layer {
     pub within: RRect = RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     /// A layer of the page. It is filled and rounded on its own even if it holds a single shape.
     pub sheet: bool = false
+    /// `a`, `b`, `c` and `d` of the filter's map to the last digit, and whether something moved the space between the filter around this one and this one.
+    pub turn: [f32; 4] = [1.0, 0.0, 0.0, 1.0]
+    pub apart: bool = false
 }
 
 /// One glyph: an outline registered with `Raster.add_outline`, at a pen position in the space of the op's `mat`.

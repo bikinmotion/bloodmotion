@@ -1,4 +1,4 @@
 Workspace {
     members: ["geom", "js", "font", "gfx", "media", "h264", "gl", "dom", "sound", "app"]
-    toolchain: "0.0.22"
+    toolchain: "0.0.24"
 }

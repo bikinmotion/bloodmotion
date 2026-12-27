@@ -258,6 +258,27 @@ fn Bench.ink(mut b: Bench, plan: Plan, s: Store, c: Cmd, part: Area, clipped: bo
 fn Bench.widen(mut b: Bench, n: u64) { if b.src.len() < n * 4 + PAD { b.src.resize_u8(n * 4 + PAD, 0) } }
 
 fn Bench.tex_runs(mut b: Bench, s: Store, shape: Cover, t: Tex, how: Blend, part: Area, mut d: [u8], sheet: Sheet) {
+    if t.turned {
+        let .Kept { slot } = t.home else { return }
+        let from = s.keep.slots[slot.to_u64()]
+        let g = Grain.of(from.tail, s.curves)
+        for y in part.y0..part.y1 {
+            let (x0, x1) = shape.reach(y)
+            if x0 >= x1 { continue }
+            let left = x0 - eighth(x0)
+            let n = ((x1 - left + 7) / 8 * 8).to_u64()
+            b.widen(n * 2)
+            let row = b.src.view_of_mut()
+            from.turned_row(t.inv, g, s.curves, left, y, mut row[0..n * 8])
+            let (i, e) = shape.row(y)
+            for k in i..e {
+                let q = shape.runs[k]
+                let c = (q.x0 - left).to_u64() * 4
+                deep_over(b.src[0..n * 8], c, n * 4 + c, (q.x1 - q.x0).to_u64(), t.alpha.to_f32() / 255.0, q.v, shape.mask, if q.v == MASK { shape.byte(q.x0, y) } else { 0 }, mut d, sheet.byte(q.x0, y))
+            }
+        }
+        return
+    }
     let m = t.texels(s)
     if t.deep {
         for y in part.y0..part.y1 {

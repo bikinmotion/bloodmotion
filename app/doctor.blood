@@ -1,7 +1,7 @@
 /// `doctor`: is everything there that a render needs?
 namespace kilat.app
 
-pub const VERSION: str = "0.2.1"
+pub const VERSION: str = "0.3.0"
 
 struct Fact { name: str, ok: bool, detail: str, hint: str, optional: bool }
 
@@ -31,6 +31,8 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
     v.push(Fact { name: "Fonts", ok: there, detail: if there { "font pack in $pack" } else { "no font pack at $pack" }, hint: "Keep the folder fonts/ next to the program, or set KILAT_FONTS.", optional: false })
     let sys = std.text.parse_u64(kilat.media.output("find /usr/share/fonts /usr/local/share/fonts /System/Library/Fonts /Library/Fonts -type f 2>/dev/null | wc -l").trim()) ?? 0
     v.push(Fact { name: "System fonts", ok: sys > 0, detail: "$sys files", hint: "Pages that name a font of the system (Arial, serif, emoji) need one, on Ubuntu: apt-get install fonts-liberation fonts-noto-color-emoji", optional: true })
+    let curl = kilat.media.output("command -v curl > /dev/null && curl --version | head -1 | cut -d' ' -f1-2").trim().clone()
+    v.push(Fact { name: "Web", ok: curl != "", detail: if curl == "" { "no curl" } else { curl }, hint: "Only pages that name files on the web, or fonts outside the font pack, need it, on Ubuntu: apt-get install curl", optional: true })
     let gl = kilat.media.output("ldconfig -p 2>/dev/null | grep -c libEGL.so.1").trim() != "0"
     v.push(Fact { name: "WebGL", ok: gl, detail: if gl { "libEGL found" } else { "no libEGL" }, hint: if mac { "Pages with WebGL are not drawn on macOS yet. All other pages are." } else { "Only pages with WebGL need it, on Ubuntu: apt-get install libegl1 libgles2 libgl1-mesa-dri" }, optional: true })
     kilat.js.Vm.open()

@@ -29,7 +29,11 @@ fn make_all(jobs: [Job], s: Store) -> Vec<Made> needs { std.tasks.Tasks } {
 }
 fn make(j: Job, s: Store) -> Made from {} {
     match j.make {
-        .Glyph { outline, mat, tone } => glyph_mask(s.outlines[outline.to_u64()].path, mat, s.tones[tone.to_u64() * 256..tone.to_u64() * 256 + 256])
+        .Glyph { outline, mat, tone } => {
+            let o: view Outline = s.outlines[outline.to_u64()]
+            let t = tone.to_u64() * 256
+            if o.way == 0 { glyph_mask(o.path, mat, s.tones[t..t + 256]) } else { letter_mask(o.path, mat, s.true_tones[t..t + 256], o.way == 1) }
+        }
         .Shade { box, mat, sigma, at } => shade_mask(box, mat, sigma, at)
         .Veil { w, h, sigma } => veil_mask(w, h, sigma)
     }

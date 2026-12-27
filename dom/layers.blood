@@ -673,7 +673,9 @@ priv fn Sorter.moved(s: Sorter, q: kilat.gfx.Op, base: Base, room: u32, bend: (f
         .Shadow { rect, hole, sigma, inset, color, mat } => .Shadow { rect, hole, sigma, inset, color, mat: s.onto(base, room, mat, bend) }
         .Clip { path, even_odd, mat, crisp } => .Clip { path: path.clone(), even_odd, mat: s.onto(base, room, mat, bend), crisp }
         .ClipBox { rect, mat } => .ClipBox { rect, mat: s.onto(base, room, mat, bend) }
-        .Push { layer } => .Push(kilat.gfx.Layer { mat: s.onto(base, room, layer.mat, bend), ..layer.clone() })
+        .Push { layer } => {
+            .Push(kilat.gfx.Layer { mat: s.onto(base, room, layer.mat, bend), turn: if layer.filter.len() > 0 { s.turn_of(base, room, layer.mat) } else { layer.turn }, ..layer.clone() })
+        }
         .Pop => .Pop
     }
 }
@@ -687,7 +689,32 @@ priv fn Sorter.walk(s: Sorter, from: u32, to: u32, ops: Vec<kilat.gfx.Op>, base:
     n = to
     while n != top { path.push(n); n = s.nodes[n.to_u64()].up }
     let k = path.len()
-    while k > 0 { k -= 1; let q = s.nodes[path[k].to_u64()]; if !q.hollow { out.push(s.moved(ops[q.op], base, q.room, s.bend(q.room, room))) } }
+    while k > 0 {
+        k -= 1
+        let q = s.nodes[path[k].to_u64()]
+        if q.hollow { continue }
+        let v = s.moved(ops[q.op], base, q.room, s.bend(q.room, room))
+        let v = if v is .Push { layer } { if layer.filter.len() > 0 && s.apart(path[k]) { kilat.gfx.Op.Push(kilat.gfx.Layer { apart: true, ..layer.clone() }) } else { v.clone() } } else { v.clone() }
+        out.push(v)
+    }
+}
+/// The turn and scale of a filter's map as Chrome hands it to Skia: worked out in doubles and rounded once.
+priv fn Sorter.turn_of(s: Sorter, base: Base, room: u32, mat: kilat.geom.Mat) -> [f32; 4] {
+    let l = s.rooms[room.to_u64()].lin
+    if base.map.a == 1.0 && base.map.b == 0.0 && base.map.c == 0.0 && base.map.d == 1.0 { return [l[0].to_f32(), l[1].to_f32(), l[2].to_f32(), l[3].to_f32()] }
+    if !kilat.geom.Mat.affine(base.map) || !kilat.geom.Mat.affine(mat) { return [mat.a, mat.b, mat.c, mat.d] }
+    let r = kilat.geom.Mat.mul(base.map, mat)
+    [r.a, r.b, r.c, r.d]
+}
+/// Does the filter of node `n` stand in another space than the filter around it?
+priv fn Sorter.apart(s: Sorter, n: u32) -> bool {
+    let k = s.nodes[n.to_u64()].up
+    while k != NONE && k != 0 {
+        let q = s.nodes[k.to_u64()]
+        if q.effect && s.filters.get_view(k) is .Some(f) { if f.len() > 0 { return s.rooms[q.room.to_u64()].mat != s.rooms[s.nodes[n.to_u64()].room.to_u64()].mat } }
+        k = q.up
+    }
+    false
 }
 /// The same between layers. There Chrome cuts whole pixels: an upright box without round corners reaches to the next ones.
 priv fn Sorter.walk_out(s: Sorter, from: u32, to: u32, ops: Vec<kilat.gfx.Op>, base: Base, room: u32, mut out: Vec<kilat.gfx.Op>) {
@@ -959,8 +986,10 @@ priv fn rim_of(l: Lay, t: kilat.geom.Mat, kx: f32, ky: f32, frame: Hull, top: bo
     if t.a <= 0.0 || t.d <= 0.0 || l.box.empty() { return .None }
     let b = l.box.whole()
     let r = b.through_map(t)
-    r.x1 = r.x0 + std.f32.ceil((b.x1 - b.x0) * kx)
-    r.y1 = r.y0 + std.f32.ceil((b.y1 - b.y0) * ky)
+    // A card seen from the side is filled at its full size and shown narrower.
+    let (ux, uy) = (if nigh(kx, t.a) { 1.0 } else { t.a / kx }, if nigh(ky, t.d) { 1.0 } else { t.d / ky })
+    r.x1 = r.x0 + std.f32.ceil((b.x1 - b.x0) * kx) * ux
+    r.y1 = r.y0 + std.f32.ceil((b.y1 - b.y0) * ky) * uy
     if (on_grid(r.x0) || r.x0 <= frame.x0) && (on_grid(r.y0) || r.y0 <= frame.y0) && (on_grid(r.x1) || r.x1 >= frame.x1) && (on_grid(r.y1) || r.y1 >= frame.y1) { return .None }
     if torn { r = Hull { x0: std.f32.floor(r.x0 + 0.5), y0: std.f32.floor(r.y0 + 0.5), x1: std.f32.floor(r.x1 + 0.5), y1: std.f32.floor(r.y1 + 0.5) } }
     let fill: Option<kilat.gfx.RRect> = .None

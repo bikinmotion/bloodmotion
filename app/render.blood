@@ -58,13 +58,15 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     if home != "" && o.keeps() { std.sys.Fs.write_atomic("$work/shelf", bytes_of("$home\n$makers"))? }
     let crew: Vec<kilat.media.Stream> = []
     let all = cores()
+    let held = if o.jobs == 0 { one_per_core(all) } else { [] }
+    if held.len() > 0 { all = held.len() }
     let jobs = if o.jobs == 0 { hands(all) } else { o.jobs }
     let share = if o.jobs == 0 && jobs > 1 { 1u64 } else { std.num.max(1u64, all / jobs) }
     // One process for each core opens the page once and splits. With threads of their own they cannot, and each opens it for itself.
     let together = share == 1 && jobs > 1
     for i in 0..if together { 1u64 } else { jobs } {
         let first = if together { " --first --crew $jobs --most ${if o.jobs == 0 { all } else { jobs }}" } else if i == 0 { " --first" } else { "" }
-        if kilat.media.Stream.open("${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --seat $i$first || { : > ${kilat.media.quoted("$work/broken")}; exit 1; }", "r") is .Some(s) { crew.push(s) }
+        if kilat.media.Stream.open("${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share ${if held.len() > 0 { "taskset -c ${std.text.join(held, ",")} " } else { "" }}nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --seat $i$first || { : > ${kilat.media.quoted("$work/broken")}; exit 1; }", "r") is .Some(s) { crew.push(s) }
     }
     let wrong: Option<Wrong> = .None
     let sound = false
@@ -188,4 +190,35 @@ fn cut_out(w: kilat.sound.Wave, at: u64, n: u64) -> kilat.sound.Wave {
 }
 /// How many processors this machine lets us use.
 fn cores() -> u64 needs { kilat.media.Pipe } { std.num.max(1u64, std.text.parse_u64(kilat.media.output("nproc 2>/dev/null || sysctl -n hw.ncpu").trim()) ?? 1) }
+/// From how many cores on their second threads are left alone.
+priv const WIDE: u64 = 8
+/// The first thread of each core, when a render is better off with only those, or nothing. Drawing waits for memory, and with many copies all of them wait for the same one. On a Ryzen 9950X
+/// the second threads made a film 11 % faster with 4 cores and 14 % slower with 8, 28 % slower with 16. Holding the copies where they are brings 4 % more than only starting fewer.
+/// Where not every thread may be used, somebody has chosen already.
+fn one_per_core(all: u64) -> Vec<str> needs { kilat.media.Pipe } {
+    // `lscpu` tells the same, but takes 0.6 s on some machines.
+    first_threads(kilat.media.output("command -v taskset > /dev/null && cat /sys/devices/system/cpu/cpu[0-9]*/topology/thread_siblings_list 2>/dev/null"), all)
+}
+/// `said` has a line for each thread: all threads of its core, such as `0,16` or `0-1`.
+fn first_threads(said: str, all: u64) -> Vec<str> {
+    let (list, n): (Vec<str>, u64) = ([], 0)
+    for l in said.trim().split("\n") {
+        let first = l.split(",")[0].split("-")[0].clone()
+        if first == "" { continue }
+        n += 1
+        if !list.contains(first) { list.push(first) }
+    }
+    if n != all || list.len() == all || list.len() < WIDE { [] } else { list }
+}
+test "from eight cores on a render keeps to one thread of each" {
+    let (far, near): (str, str) = ("", "")
+    for i in 0..16u64 { far.push("${i % 8},${i % 8 + 8}\n"); near.push("${i / 2 * 2}-${i / 2 * 2 + 1}\n") }
+    assert std.text.join(first_threads(far, 16), ",") == "0,1,2,3,4,5,6,7"
+    assert std.text.join(first_threads(near, 16), ",") == "0,2,4,6,8,10,12,14"
+    // Somebody left only some of them, the cores have one thread each, there are few, or nothing is known.
+    assert first_threads(far, 12).len() == 0
+    assert first_threads("0\n1\n2\n3\n4\n5\n6\n7\n8", 9).len() == 0
+    assert first_threads("0,2\n1,3\n0,2\n1,3", 4).len() == 0
+    assert first_threads("", 8).len() == 0
+}
 fn since(a: u64, b: u64) -> u64 { (b - a) / 1000000 }

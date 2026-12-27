@@ -1,0 +1,23 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:640px;height:640px;overflow:hidden;background:#fff}*{padding:0}td{padding:3px;border:2px solid #000}#root{font:14px "Inter",sans-serif}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="640">
+<div id="p0" style="margin:10px;border:3px solid red"><b id="a0">static</b></div>
+<div id="p1" style="margin:10px;border:3px solid red;transform:translateY(4px)"><b id="a1">transform</b></div>
+<div id="p2" style="margin:10px;border:3px solid red;filter:blur(0px)"><b id="a2">filter</b></div>
+<div id="p3" style="margin:10px;border:3px solid red;will-change:transform"><b id="a3">will</b></div>
+<div id="p4" style="margin:10px;border:3px solid red;contain:paint"><b id="a4">contain</b></div>
+<div id="p5" style="margin:10px;border:3px solid red;perspective:300px"><b id="a5">perspective</b></div>
+<div id="p6" style="margin:10px;border:3px solid red;opacity:.5"><b id="a6">opacity</b></div>
+<table id="p7" style="margin:10px"><tr id="r7"><td id="d7"><b id="a7">cell</b></td></tr></table>
+<div id="p8" style="margin:10px;border:3px solid red;transform:scale(1.2)"><b id="a8" style="position:fixed;left:5px;top:2px">fixed</b></div>
+<div id="p9" style="display:none"><b id="a9">none</b></div>
+<table id="p10" style="position:relative;left:300px;top:-200px"><tr><td id="d10" style="width:90px"><b id="a10" style="position:absolute;left:4px">out</b>x</td></tr></table>
+<span id="p11" style="position:relative;left:9px;border:2px solid blue">in <i id="a11">line</i></span>
+<div id="p12" style="margin:10px;border:3px solid red;zoom:1.5"><b id="a12">zoomed</b></div>
+
+<canvas id="c" width="640" height="280" style="position:absolute;left:0;top:360px"></canvas>
+</div>
+<script>
+const ids=[];for(let k=0;k<13;k++)ids.push('a'+k,'p'+k);ids.push('r7','d7','d10','root');const g=document.getElementById('c').getContext('2d');
+ids.forEach((id,i)=>{const e=document.getElementById(id),p=e.offsetParent,x=4+i%3*212,y=4+(i/3|0)*26,h=[...(p?p.id||p.tagName:'none')].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,7);g.fillStyle='hsl('+h+' 80% 45%)';g.fillRect(x,y,14,20);[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight].forEach((v,k)=>{g.fillStyle=v<0?'#c22':'#246';g.fillRect(x+18,y+k*5,Math.abs(v)/4,4);});});
+</script><script>const tl=gsap.timeline({paused:true});tl.to({},{duration:2});window.__timelines={main:tl};</script></body></html>

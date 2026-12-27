@@ -83,8 +83,8 @@ const NOSHOW = /^::?(-webkit-scrollbar.*|-moz-.*|-ms-.*|selection|-webkit-(slide
 const strip = s => s.replace(/::?[\w-]+(\([^()]*(\([^()]*\)[^()]*)*\))?/g, m => /^:(is|where|not|has|nth-|first-|last-|only-|root|empty)/i.test(m) ? m : '').trim();
 const reaches = once(s => { const q = top(s, /,/).map(x => strip(x) || '*').join(','); try { return document.querySelector(q); } catch { return null; } });
 const vars = (v, el, deep = 0) => deep > 6 || !/\bvar\(/i.test(v) ? v : vars(calls(v).filter(([f]) => f === 'var').reduce((t, [, call]) => { const inner = call.slice(4, -1), i = inner.indexOf(','), n = (i < 0 ? inner : inner.slice(0, i)).trim(); let x = ''; try { x = getComputedStyle(el).getPropertyValue(n); } catch {} return t.replace(call, () => String(x || (i < 0 ? '' : inner.slice(i + 1))).trim()); }, v), el, deep + 1);
-const files = once(u => H(KNOW, 'file', u));
-const address = (u, where, what) => { u = u.trim().replace(/^['"]|['"]$/g, ''); if (!u || u.startsWith('#')) return; if (u.startsWith('data:')) { const f = files(u); if (f === 2 || (f === 3 && what === 'feImage')) note('file', 'cannot be read: ' + u, where); return; } if (/^(https?:)?\/\//i.test(u)) return note('file', 'not loaded from the net: ' + u.replace(/[?#].*$/, ''), where, what === 'link'); const f = files(u); if (f === 0) note('file', 'not found: ' + u, where); else if (f === 2) note('file', 'cannot be read: ' + u, where); };
+const files = once(u => H(KNOW, 'file', u)), WEB = /^(https?:)?\/\//i;
+const address = (u, where, what) => { u = u.trim().replace(/^['"]|['"]$/g, ''); if (!u || u.startsWith('#')) return; if (u.startsWith('data:')) { const f = files(u); if (f === 2 || (f === 3 && what === 'feImage')) note('file', 'cannot be read: ' + u, where); return; } const f = files(u); if (f === 0 && WEB.test(u)) return note('file', 'not loaded from the net: ' + u.replace(/[?#].*$/, ''), where, what === 'link'); if (f === 0) note('file', 'not found: ' + u, where); else if (f === 2) note('file', 'cannot be read: ' + u, where); };
 const block = (sel, body, inside) => {
   const own = [], nested = [];
   for (const [head, inner] of pieces(body)) inner === null ? own.push(head) : nested.push([head, inner]);
@@ -132,7 +132,7 @@ let seen = -1, sheets = '';
 const LETTERS = [[/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, 'right-to-left text'], [/[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/, 'letters that trade places (Indic, Khmer, Burmese)']];
 const look = () => {
   const styles = [...document.querySelectorAll('style')].map(s => s.textContent);
-  for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || ''; if (/^(https?:)?\/\//.test(h)) { if (!/fonts\.(googleapis|gstatic)|fonts\.bunny/.test(h)) note('file', 'not loaded from the net: ' + h.replace(/[?#].*$/, ''), 'link'); else note('file', 'web fonts not loaded from the net: ' + h.replace(/[?#].*$/, ''), 'link', true); continue; } const t = h && H(READ, h); if (t) styles.push(t); else if (h) note('file', 'not found: ' + h, 'link'); }
+  for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || '', t = h && H(READ, h); if (t) styles.push(t); else if (h && t === null) note('file', WEB.test(h) ? 'not loaded from the net: ' + h.replace(/[?#].*$/, '') : 'not found: ' + h, 'link'); }
   const all = styles.join('\n');
   if (all !== sheets) { sheets = all; for (const s of styles) sheet(clean(s)); }
   const every = document.querySelectorAll('*');
@@ -174,7 +174,7 @@ if (C2) for (const k of CHROME.canvas) {
 }
 if (CE) { const f = CE.getContext; CE.getContext = function (k, ...a) { const x = f.call(this, k, ...a); if (!x && !this._ctx) note('canvas', `getContext('${k}')`, place(this)); return x; }; }
 { const f = G.matchMedia; if (f) G.matchMedia = q => { const r = f(q), v = media(String(q)); if (v !== undefined && v !== !!r.matches) note('script', `matchMedia('${q}')`, 'answers ' + r.matches); return r; }; }
-{ const f = G.fetch; if (f) G.fetch = (u, ...a) => { const s = String(u?.url ?? u); if (/^(https?:)?\/\//i.test(s)) note('file', 'not loaded from the net: ' + s.replace(/[?#].*$/, ''), 'fetch'); return f(u, ...a); }; }
+{ const f = G.fetch; if (f) G.fetch = (u, ...a) => { const s = String(u?.url ?? u), r = f(u, ...a), none = () => note('file', 'not loaded from the net: ' + s.replace(/[?#].*$/, ''), 'fetch'); if (WEB.test(s)) r.then(x => { if (!x.ok) none(); }, none); return r; }; }
 // Hooks by which HyperFrames moves other libraries. The ones that prelude.js does not name stand still here.
 if (KNOWN.hooks.includes('hf-seek')) for (const o of [G, G.EventTarget?.prototype, Object.getPrototypeOf(document)]) { const f = o && Object.getOwnPropertyDescriptor(o, 'addEventListener')?.value; if (f) Object.defineProperty(o, 'addEventListener', { value: function (k, ...a) { if (k === 'hf-seek') note('script', "event 'hf-seek'", 'window'); return f.call(this, k, ...a); }, configurable: true, writable: true }); }
 const hooks = () => { for (const h of KNOWN.hooks) { const v = h.startsWith('__') ? Object.getOwnPropertyDescriptor(G, h)?.value : undefined; if (v !== undefined && v !== null && !(Array.isArray(v) && !v.length)) note('script', 'window.' + h, 'window'); } };

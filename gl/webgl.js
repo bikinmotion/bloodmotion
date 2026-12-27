@@ -77,16 +77,20 @@ const bytesOf = (v, from = 0, count = 0) => {
   return new Uint8Array(v.buffer, v.byteOffset + from * size, count ? count * size : v.byteLength - from * size);
 };
 const latin = b => { let s = ''; for (let i = 0; i < b.length && b[i]; i++) s += String.fromCharCode(b[i]); return s; };
-// What drivers do in their own way. Browsers on a computer calculate mediump, and read textures, in full precision. The software driver takes 16 bits for both.
+// What other drivers than Chrome's do in their own way. Browsers on a computer calculate mediump, and read textures, in full precision. The software driver takes 16 bits for both.
 // The usual noise, fract(sin(x) * 43758.5453), shows the last digits of the sine, so shaders bring the sine that Chrome's software renderer has.
 const WAVES = ['float', 'vec2', 'vec3', 'vec4'].map(t => `T kgl_wave(T z){z=.25-abs(z-floor(z+.5));T y=z*z;return((74.43886*y-41.169369)*y+6.2823086)*z;}T kgl_sin(T x){return kgl_wave(x*-.159154943+.25);}T kgl_cos(T x){return kgl_wave(x*.159154943);}T kgl_tan(T x){return kgl_sin(x)/kgl_cos(x);}`.replace(/\bT\b/g, 'highp ' + t)).join('') + '\n';
 // Chrome has one slope for two by two pixels, taken from the even row and column. Drivers here have one for each row and column.
 const SLOPES = ['float', 'vec2', 'vec3', 'vec4'].map(t => `T kgl_dFdx(T v){T d=dFdx(v);return d-dFdy(d)*mod(floor(gl_FragCoord.y),2.);}T kgl_dFdy(T v){T d=dFdy(v);return d-dFdx(d)*mod(floor(gl_FragCoord.x),2.);}T kgl_fwidth(T v){return abs(kgl_dFdx(v))+abs(kgl_dFdy(v));}`.replace(/\bT\b/g, 'highp ' + t)).join('') + '\n';
-const settled = source => {
+const settled = (source, same) => {
   // The number of a draw among many: a uniform here, set before each of them.
   const drawn = /\bgl_DrawID\b/.test(source); if (drawn) source = source.replace(/^\s*#\s*extension\s+GL_ANGLE_multi_draw\b.*$/gm, '').replace(/\bgl_DrawID\b/g, 'kgl_DrawID').replace(/\bGL_ANGLE_multi_draw\b/g, 'kgl_multi_draw');
-  const full = source.replace(/\b(mediump|lowp)\b/g, 'highp'), waved = full.replace(/\b(sin|cos|tan)(?=\s*\()/g, 'kgl_$1'), own = waved.replace(/\b(dFdx|dFdy|fwidth)(?=\s*\()/g, 'kgl_$1');
-  const extra = 'precision highp sampler2D;precision highp samplerCube;' + (waved === full ? '\n' : WAVES) + (own === waved ? '' : SLOPES) + (drawn ? '\n#define kgl_multi_draw 1\nuniform int kgl_DrawID;\n' : '');
+  let own = source, extra = drawn ? '\n#define kgl_multi_draw 1\nuniform int kgl_DrawID;\n' : '';
+  if (!same) {
+    const full = source.replace(/\b(mediump|lowp)\b/g, 'highp'), waved = full.replace(/\b(sin|cos|tan)(?=\s*\()/g, 'kgl_$1'); own = waved.replace(/\b(dFdx|dFdy|fwidth)(?=\s*\()/g, 'kgl_$1');
+    extra = 'precision highp int;precision highp sampler2D;precision highp samplerCube;' + (waved === full ? '\n' : WAVES) + (own === waved ? '' : SLOPES) + extra;
+  }
+  if (!extra) return source;
   // They go in after the last line that must come first.
   const lines = own.split('\n'); let depth = 0, at = 0, due = false;
   lines.forEach((l, i) => { if (/^\s*#\s*if/.test(l)) depth++; else if (/^\s*#\s*endif/.test(l)) depth--; else if (/^\s*#\s*(version|extension)/.test(l)) due = true; if (due && !depth) { at = i + 1; due = false; } });
@@ -101,8 +105,10 @@ class Calls {
     const hide = (k, value) => Object.defineProperty(this, k, { value, writable: true });
     this.canvas = canvas; this.drawingBufferColorSpace = 'srgb'; this.unpackColorSpace = 'srgb';
     hide('_attrs', attrs); hide('_version', version); hide('_objects', [null]); hide('_free', []); hide('_lost', false); hide('_given', new Map()); hide('_all', null);
-    hide('_at', 0); hide('_size', ''); hide('_program', null); hide('_loose', []); hide('_state', { frame: false, cut: false, off: false, color: true, depth: true, front: true, behind: true, busy: 0, parts: true, wiped: -1 }); hide('_i', null); hide('_f', null); hide('_b', null); this._room(1 << 14);
+    hide('_at', 0); hide('_size', ''); hide('_program', null); hide('_loose', []); hide('_state', { frame: false, cut: false, off: false, near: false, mark: false, color: true, depth: true, front: true, behind: true, busy: 0, parts: true, wiped: -1 }); hide('_i', null); hide('_f', null); hide('_b', null); this._room(1 << 14);
   }
+  // Whether the driver is the one that Chrome draws with. It needs no help to come to the same pixels.
+  get _chromes() { const value = latin(new Uint8Array(this._ask(OP.extensions))).includes('GL_CHROMIUM_'); Object.defineProperty(this, '_chromes', { value }); return value; }
   _start() { const a = this._attrs; this._size = this._now(); return !!ask(this.canvas._id, MAKE, this.drawingBufferWidth, this.drawingBufferHeight, a.alpha | a.depth << 1 | a.stencil << 2 | a.antialias << 3 | a.premultipliedAlpha << 4 | a.preserveDrawingBuffer << 5 | (this._version === 2) << 6); }
   get drawingBufferWidth() { return Math.max(1, this.canvas.width); } get drawingBufferHeight() { return Math.max(1, this.canvas.height); } get drawingBufferFormat() { return this._attrs.alpha ? K.RGBA8 : K.RGB8; }
 
@@ -136,7 +142,7 @@ class Calls {
   _flush() { this._send(); this._show(0); }
   // Runs what waits now, for a picture that comes along. When nothing was drawn since everything was cleared, the clear goes behind it, where it may still turn out to be pointless.
   _later(run) {
-    const s = this._state, again = !s.frame && s.wiped >= 0 && this._loose.length === 1 && this._loose[0] === s.wiped ? this._i[s.wiped + 2] : 0;
+    const s = this._state, again = !s.frame && s.wiped >= 0 && this._loose.length === 1 && this._loose[0][0] === s.wiped ? this._i[s.wiped + 2] : 0;
     if (again) this._i[s.wiped] = SKIP;
     run();
     if (again) this.clear(again);
@@ -144,7 +150,7 @@ class Calls {
   // A canvas that does not show keeps its calls. Pages draw every scene at every moment, and most of those pictures are cleared before anyone looks.
   _present(seen) { if (!seen && this._at < PATIENCE) return; this._send(); if (seen) this._show(1); }
   _show(end) { if (this._lost) return; const c = this.canvas, u = c._users; if (u) { c._users = null; for (const x of u) x._flush(); } ask(c._id, SHOW, end); }
-  _reset() { for (const at of this._loose) this._i[at] = SKIP; this._send(); if (!this._lost) this._start(); }
+  _reset() { for (const [at] of this._loose) this._i[at] = SKIP; this._send(); if (!this._lost) this._start(); }
   // Chrome keeps the picture when a page sets the size a canvas already has.
   _now() { return this.drawingBufferWidth + 'x' + this.drawingBufferHeight; } _same() { return this._size === this._now(); }
   _lose() { this._send(); if (!this._lost) ask(this.canvas._id, DROP); this._lost = true; } _restore() {}
@@ -168,7 +174,7 @@ class Calls {
 
   // Shaders and programs
   shaderSource(s, t) { s._source = String(t); } getShaderSource(s) { return s._source; }
-  compileShader(s) { this._text(OP.compileShader, [idOf(s)], settled(s._source)); }
+  compileShader(s) { this._text(OP.compileShader, [idOf(s)], settled(s._source, this._chromes)); }
   getShaderParameter(s, k) { return k === K.SHADER_TYPE ? s._type : k === K.DELETE_STATUS ? !s._id : k === 0x91B1 ? true : !!this._int(OP.shaderInt, idOf(s), k); }
   getShaderInfoLog(s) { return latin(new Uint8Array(this._ask(OP.shaderLog, idOf(s)))); } getProgramInfoLog(p) { return latin(new Uint8Array(this._ask(OP.programLog, idOf(p)))); }
   getTranslatedShaderSource(s) { return s._source; }
@@ -303,20 +309,22 @@ for (const { name, takes, two, op } of plain) {
 }
 // Draws into the canvas itself that wait and that nobody has read. A clear of everything makes them pointless, so they become calls that do nothing.
 const also = (C, name, more) => { const was = C.prototype[name]; if (was) hidden(C, name, function (...a) { more.call(this, this._state, ...a); return was.apply(this, a); }); };
-const wait = function (s) { if (!s.frame && !s.busy) this._loose.push(this._at); };
+// A draw leaves its mark in the depth and the stencil only while their tests are on. One that touches nothing but colors never changes what a later draw does to the other two, so any clear of the colors is enough for it.
+const wait = function (s) { if (!s.frame && !s.busy) this._loose.push([this._at, K.COLOR_BUFFER_BIT | (this._attrs.depth && s.near && s.depth ? K.DEPTH_BUFFER_BIT : 0) | (this._attrs.stencil && s.mark ? K.STENCIL_BUFFER_BIT : 0)]); };
 for (const C of [Calls, Calls2]) for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', '_drawArraysInstanced', '_drawElementsInstanced']) if (Object.hasOwn(C.prototype, n)) also(C, n, wait);
 also(Calls, 'clear', function (s, planes) {
-  const a = this._attrs, all = K.COLOR_BUFFER_BIT | (a.depth ? K.DEPTH_BUFFER_BIT : 0) | (a.stencil ? K.STENCIL_BUFFER_BIT : 0);
   if (s.frame || s.busy) return;
-  const whole = (planes & all) === all && !s.cut && !s.off && s.color && s.parts && (s.depth || !a.depth) && ((s.front && s.behind) || !a.stencil);
-  if (whole) { for (const at of this._loose) this._i[at] = SKIP; this._loose = []; }
-  s.wiped = whole ? this._at : -1; this._loose.push(this._at);
+  const a = this._attrs, has = planes & (K.COLOR_BUFFER_BIT | (a.depth ? K.DEPTH_BUFFER_BIT : 0) | (a.stencil ? K.STENCIL_BUFFER_BIT : 0));
+  const wipes = s.cut || s.off ? 0 : has & ((s.color && s.parts ? K.COLOR_BUFFER_BIT : 0) | (s.depth ? K.DEPTH_BUFFER_BIT : 0) | (s.front && s.behind ? K.STENCIL_BUFFER_BIT : 0));
+  let touched = 0; for (const [, t] of this._loose) touched |= t;
+  const every = !(touched & ~wipes); this._loose = this._loose.filter(([at, t]) => { if (!every && t & ~(wipes & K.COLOR_BUFFER_BIT)) return true; this._i[at] = SKIP; return false; });
+  s.wiped = wipes === has && has & K.COLOR_BUFFER_BIT ? this._at : -1; this._loose.push([this._at, has]);
 });
 // Whatever a clear depends on.
 for (const n of ['clearColor', 'clearDepth', 'clearStencil', 'colorMask', 'depthMask', 'stencilMask', 'stencilMaskSeparate', 'enable', 'disable', '_drawBuffers', '_colorMaskiOES']) also(Calls, n, s => { s.wiped = -1; });
 also(Calls, 'bindFramebuffer', (s, target, f) => { if (target !== K.READ_FRAMEBUFFER) s.frame = !!f; });
 also(Calls, 'deleteFramebuffer', (s, f) => { if (f) s.frame = false; });
-const turned = on => (s, what) => { if (what === K.SCISSOR_TEST) s.cut = on; else if (what === K.RASTERIZER_DISCARD) s.off = on; };
+const turned = on => (s, what) => { if (what === K.SCISSOR_TEST) s.cut = on; else if (what === K.RASTERIZER_DISCARD) s.off = on; else if (what === K.DEPTH_TEST) s.near = on; else if (what === K.STENCIL_TEST) s.mark = on; };
 also(Calls, 'enable', turned(true)); also(Calls, 'disable', turned(false));
 also(Calls, 'colorMask', (s, r, g, b, a) => { s.color = !!(r && g && b && a); }); also(Calls, 'depthMask', (s, on) => { s.depth = !!on; });
 const whole = v => (v & 255) === 255;

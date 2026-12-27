@@ -55,23 +55,23 @@ priv fn axis(from: f32, size: f32, hide: (f32, f32), home: (f32, f32), tile0: f3
     a
 }
 
-/// `hide` and `home` run top, right, bottom, left.
-pub fn ground(box: kilat.gfx.RRect, hide: [f32; 4], home: [f32; 4], size: Size, rep: (u8, u8), at: (Len, Len), nat_w: f32, nat_h: f32) -> Ground {
+/// `hide` and `home` run top, right, bottom, left. `keeps`: the sides of the picture have a ratio.
+pub fn ground(box: kilat.gfx.RRect, hide: [f32; 4], home: [f32; 4], size: Size, rep: (u8, u8), at: (Len, Len), nat_w: f32, nat_h: f32, keeps: bool) -> Ground {
     let (hw, hh) = (most(0.0, box.w - home[1] - home[3]), most(0.0, box.h - home[0] - home[2]))
     let (ratio_w, ratio_h) = (floor64(nat_w), floor64(nat_h))
     let (tw, th) = (ratio_w, ratio_h)
     if size.fit > 0 {
         let (_, _, sw, sh) = snap(box.x + home[3], box.y + home[0], hw, hh)
         let wide = sw / ratio_w > sh / ratio_h
-        if wide != (size.fit == 1) { tw = lu(sh * ratio_w / ratio_h); th = sh } else { tw = sw; th = lu(sw * ratio_h / ratio_w) }
+        if !keeps { tw = sw; th = sh } else if wide != (size.fit == 1) { tw = lu(sh * ratio_w / ratio_h); th = sh } else { tw = sw; th = lu(sw * ratio_h / ratio_w) }
         if size.fit == 2 { if tw != sw { tw = most(1.0, round(tw)) }; if th != sh { th = most(1.0, round(th)) } }
         else { tw = most(1.0, tw); th = most(1.0, th) }
     } else {
         let (aw, ah) = (size.w.is_auto(), size.h.is_auto())
         if !aw { tw = lu(size.w.of(hw)) }
         if !ah { th = lu(size.h.of(hh)) }
-        if aw && !ah { tw = lu(th * ratio_w / ratio_h); if tw < 1.0 { tw = 1.0 } }
-        if ah && !aw { th = lu(tw * ratio_h / ratio_w); if th < 1.0 { th = 1.0 } }
+        if aw && !ah && keeps { tw = lu(th * ratio_w / ratio_h); if tw < 1.0 { tw = 1.0 } }
+        if ah && !aw && keeps { th = lu(tw * ratio_h / ratio_w); if th < 1.0 { th = 1.0 } }
     }
     let x = axis(box.x, box.w, (hide[3], hide[1]), (home[3], home[1]), most(0.0, tw), rep.0, at.0)
     let y = axis(box.y, box.h, (hide[0], hide[2]), (home[0], home[2]), most(0.0, th), rep.1, at.1)
@@ -148,6 +148,6 @@ pub fn Painter.tiles_of(mut o: Painter, f: Fonts, g: Ground, id0: u32, nat_w: f3
 priv fn near_one(v: f32) -> f32 { if v < 0.5 { 1.0 } else { round(v) / v } }
 
 test "a tile larger than its box shows from its start" {
-    let g = ground(kilat.gfx.RRect { x: 356.5, y: 1214.4, w: 226.953125, h: 124.390625 }, [0.0; 4], [0.0; 4], Size { fit: 0, w: auto(), h: auto() }, (0u8, 0u8), (Len {}, Len {}), 240.0, 240.0)
+    let g = ground(kilat.gfx.RRect { x: 356.5, y: 1214.4, w: 226.953125, h: 124.390625 }, [0.0; 4], [0.0; 4], Size { fit: 0, w: auto(), h: auto() }, (0u8, 0u8), (Len {}, Len {}), 240.0, 240.0, true)
     assert g.at.w == 226.0 && g.at.h == 125.0 && g.px == 0.0 && g.tw == 240.0
 }

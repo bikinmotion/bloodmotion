@@ -35,6 +35,7 @@ fn Font.vary(f: Font, coords: [i32], glyph: u64, mut p: Points, base: u64, ends:
         }
         at += size
     }
+    if w.whole { for k in 0..total { w.sum_x[k] = std.f32.floor(w.sum_x[k] + 0.5); w.sum_y[k] = std.f32.floor(w.sum_y[k] + 0.5) } }
 }
 
 priv fn clear_to<T: std.Copy>(mut v: Vec<T>, n: u64, move x: T) {

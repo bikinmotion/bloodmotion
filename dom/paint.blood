@@ -92,6 +92,7 @@ pub struct Painter {
     pub inks: Vec<u32>
     /// The box of each outline in font units.
     pub ink_boxes: Vec<Hull>
+    fits: Fits
     pub pics: Vec<u32>
     /// Boxes in the way of an endless loop of masks and patterns.
     pub depth: u32
@@ -135,9 +136,14 @@ pub struct Painter {
     pub turn: u64
     /// What cuts the content box of the box being drawn round.
     priv core: kilat.gfx.RRect
+    /// The part of a box that is drawn now, 0 for all of it.
+    priv part: u8
+    /// Whether the blocks gone through so far hold floats, and outlines.
+    priv floating: bool
+    priv rimmed: bool
 }
 pub fn Painter.new() -> Painter {
-    Painter { zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    Painter { part: 0, floating: false, rimmed: false, zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], fits: Fits.new(), pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 }
 
 /// A box to draw later in its stacking context. `flow` is for one that comes before those that are placed.
@@ -145,7 +151,7 @@ pub fn Painter.new() -> Painter {
 priv struct Later { z: i32, box: u32, x: f32, y: f32, flow: bool = false }
 
 /// The elements that hold a blending one and keep what it blends with to themselves.
-priv fn Cascade.stirred(c: Cascade, d: Doc) -> Vec<u32> {
+pub fn Cascade.stirred(c: Cascade, d: Doc) -> Vec<u32> {
     let out: Vec<u32> = []
     for n in c.mixers {
         let at = c.of[n.to_u64()]
@@ -158,7 +164,7 @@ priv fn Cascade.stirred(c: Cascade, d: Doc) -> Vec<u32> {
             let st = c.pool[at.to_u64()]
             let inside = x.svg && x.tag != "svg"
             if inside && is_hidden_tag(x.tag) { break }
-            let holds = if inside { st.opacity < 1.0 || st.filter.len() > 0 || st.blend != .Over || st.isolate || st.clip != .None || st.mask.images.len() > 0 } else { is_context(st) }
+            let holds = if inside { st.opacity < 1.0 || st.filter.len() > 0 || st.blend != .Over || st.isolate || st.clip != .None || has_mask(st) } else { is_context(st) }
             if holds { if !out.contains(k) { out.push(k) }; break }
             k = x.parent
         }
@@ -166,9 +172,10 @@ priv fn Cascade.stirred(c: Cascade, d: Doc) -> Vec<u32> {
     out
 }
 
+pub fn has_mask(st: Style) -> bool { st.mask.images.len() > 1 || (st.mask.images.len() == 1 && st.mask.images[0] != .None) }
 pub fn is_context(st: Style) -> bool {
     if !(st.reflect is .None) { return true }
-    st.opacity < 1.0 || st.tight != 0 || has_transform(st) || st.filter.len() > 0 || st.backdrop.len() > 0 || st.blend != .Over || st.isolate || st.will || st.clip != .None || st.mask.images.len() > 0 || st.depth > 0.0 || st.keep_3d || st.place == .Fixed || st.place == .Sticky || (st.z is .Some(_) && st.place != .Static)
+    st.opacity < 1.0 || st.tight != 0 || has_transform(st) || st.filter.len() > 0 || st.backdrop.len() > 0 || st.blend != .Over || st.isolate || st.will || st.clip != .None || has_mask(st) || st.depth > 0.0 || st.keep_3d || st.place == .Fixed || st.place == .Sticky || (st.z is .Some(_) && st.place != .Static)
 }
 pub fn round(v: f32) -> f32 { std.f32.floor(v + 0.5) }
 
@@ -259,7 +266,7 @@ priv fn without_empty(move ops: Vec<kilat.gfx.Op>) -> Vec<kilat.gfx.Op> {
 }
 
 pub fn Painter.sync(mut o: Painter, f: Fonts) {
-    while o.inks.len() < f.paths.len() { let p = f.paths[o.inks.len()].clone(); o.shapes.push(p.clone()); o.ink_boxes.push(points_of(p)); let id = o.raster.add_outline(p); o.inks.push(id) }
+    while o.inks.len() < f.paths.len() { let p = f.paths[o.inks.len()].clone(); o.shapes.push(p.clone()); o.ink_boxes.push(points_of(p)); let id = o.raster.add_letter(p, 1); o.inks.push(id) }
     while o.units.len() < f.faces.len() { let v = f.faces[o.units.len()].units; o.units.push(v) }
     while o.pics.len() < f.emoji.len() { let id = o.raster.add_image(f.emoji[o.pics.len()].image.clone()); o.pics.push(id) }
 }
@@ -318,7 +325,7 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
     // A plane mixes with the planes behind it, so its blend belongs to its outermost group.
     if leaf { o.ops.push(.Push(kilat.gfx.Layer { mat, blend: st.blend })); o.note_last(.Real { direct: true }); o.note_last(.Leaf); ups += 1 }
     if st.clip != .None { if o.clip_shape(d, c, st.clip, x, y, bx.w, bx.h, mat) { o.note_last(.Real { direct: false }); ups += 1 } }
-    let masked = st.mask.images.len() > 0 && !(st.mask.images.len() == 1 && st.mask.images[0] == .None)
+    let masked = has_mask(st)
     let list: Vec<Later> = []
     if full || leaf { l.gather(c, b, x, y, mut list) }
     // A filter from the page is sized by all that is drawn in it, so its steps come last.
@@ -350,14 +357,16 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
         // The mask cuts what comes out of the filter.
         if st.filter.len() > 0 { o.pop(); ups -= 1 }
         o.ops.push(.Push(kilat.gfx.Layer { blend: .DstIn, luma: st.mask.luma || from_page(st.mask), mat }))
-        o.note_last(.Real { direct: false })
+        // What a backdrop filter draws is cut as well, so its mask has a layer of its own.
+        o.note_last(.Real { direct: st.backdrop.len() > 0 })
         o.paint_mask(d, c, l, f, st, sp, bx, x, y)
         o.pop()
     }
     if measured && layer > 0 {
         let h = o.extent(layer, mat)
         let (l0, t0, r0, b0) = (least(x, h.x0), least(y, h.y0), most(x + bx.w, h.x1), most(y + bx.h, h.y1))
-        let steps = o.effects(d, c, l, f, st.filter, st.inh.color, l0, t0, r0 - l0, b0 - t0)
+        // The space starts on a whole pixel, and Chrome measures the box without the part of a pixel that is left over.
+        let steps = o.effects(d, c, l, f, st.filter, st.inh.color, l0 - x, t0 - y, r0 - l0, b0 - t0)
         if o.ops[layer - 1] is .Push { layer: was } { o.ops[layer - 1] = .Push(kilat.gfx.Layer { filter: steps, ..was.clone() }) }
     }
     for k in 0..ups { o.pop() }
@@ -366,7 +375,7 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
 /// A box and all that stacks in it.
 pub fn Painter.inside(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, st: Style, bx: Bx, x: f32, y: f32, sp: Space, list: Vec<Later>, hidden: bool) {
     let mat = sp.flat()
-    if !hidden { o.own_box(d, c, l, f, b, x, y, sp) }
+    if !hidden { o.own_box(d, c, l, f, b, x, y, sp, BEHIND) }
     let inner = sp
     if st.depth > 0.0 {
         let (px0, py0) = (x + st.depth_x.of(bx.w), y + st.depth_y.of(bx.h))
@@ -375,10 +384,11 @@ pub fn Painter.inside(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b
     }
     for q in list { if q.z < 0 { o.later(d, c, l, f, b, q, x, y, inner) } }
     if !hidden {
+        if bx.kind == .Picture { o.own_box(d, c, l, f, b, x, y, sp, FRONT) }
         let clips = o.clip_children(st, bx, x, y, mat)
-        o.blocks(d, c, l, f, b, x, y, sp)
-        o.text(d, c, l, f, b, x, y, sp)
+        o.flow(d, c, l, f, b, x, y, sp)
         if clips { o.pop() }
+        o.own_box(d, c, l, f, b, x, y, sp, RIM)
     }
     for q in list { if q.z >= 0 { o.later(d, c, l, f, b, q, x, y, inner) } }
 }
@@ -408,7 +418,7 @@ fn only_moves(m: [f64; 16]) -> bool { m[0] == 1.0 && m[1] == 0.0 && m[4] == 0.0 
 priv fn only_scales(m: [f64; 16]) -> bool { (m[0] != 1.0 || m[5] != 1.0) && m[1] == 0.0 && m[4] == 0.0 && m[3] == 0.0 && m[7] == 0.0 && m[12] == 0.0 && m[13] == 0.0 && m[14] == 0.0 && m[15] == 1.0 && m[2] == 0.0 && m[6] == 0.0 && m[10] == 1.0 }
 priv fn faces_away(m: [f64; 16]) -> bool { Wide.flat(m).det() < 0.0 }
 /// Does the element share its 3D space with its children? What makes it one picture makes it flat.
-pub fn keeps_3d(st: Style) -> bool { st.keep_3d && !(st.opacity < 1.0 || st.will_fade || st.filter.len() > 0 || st.backdrop.len() > 0 || st.clip_x || st.clip_y || st.clip != .None || st.blend != .Over || st.isolate || st.mask.images.len() > 0) }
+pub fn keeps_3d(st: Style) -> bool { st.keep_3d && !(st.opacity < 1.0 || st.will_fade || st.filter.len() > 0 || st.backdrop.len() > 0 || st.clip_x || st.clip_y || st.clip != .None || st.blend != .Over || st.isolate || has_mask(st)) }
 /// Is there an element turned in space among those that stack in `b`, or in a 3D scene there?
 priv fn Layout.holds_solid(l: Layout, c: Cascade, b: u32) -> bool {
     let list: Vec<Later> = []
@@ -555,50 +565,101 @@ pub fn Painter.clip_children(mut o: Painter, st: Style, bx: Bx, x: f32, y: f32, 
     true
 }
 
-/// Backgrounds of the plain blocks inside `b`, top down.
-pub fn Painter.blocks(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space) {
+// What lies in a box apart from what stacks by itself is drawn in the order of a browser: the backgrounds of all blocks, then what floats, then lines, pictures and
+// the items of flex boxes and grids, and the outlines last. So a block that is pulled over another covers its background and not its text. Floats and items are drawn whole in their turn.
+
+/// Parts of a box: what lies behind its content, a picture, its outline.
+const BEHIND: u8 = 1
+const FRONT: u8 = 2
+const RIM: u8 = 3
+
+pub fn Painter.flow(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space) {
+    let was = (o.floating, o.rimmed)
+    o.floating = false
+    o.rimmed = false
+    o.blocks(d, c, l, f, b, x, y, sp, 0)
+    let (floating, rimmed) = (o.floating, o.rimmed)
+    if floating { o.blocks(d, c, l, f, b, x, y, sp, 1) }
+    o.text(d, c, l, f, b, x, y, sp)
+    if rimmed { o.blocks(d, c, l, f, b, x, y, sp, 2) }
+    o.floating = was.0
+    o.rimmed = was.1
+}
+/// A float or an item, with all that is in it.
+priv fn Painter.whole(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space) {
+    let bx = l.boxes[b.to_u64()]
+    let st = c.pool[bx.style.to_u64()]
+    o.own_box(d, c, l, f, b, x, y, sp, BEHIND)
+    if bx.kind == .Picture { o.own_box(d, c, l, f, b, x, y, sp, FRONT) }
+    else {
+        let clips = o.clip_children(st, bx, x, y, sp.flat())
+        o.flow(d, c, l, f, b, x, y, sp)
+        if clips { o.pop() }
+    }
+    o.own_box(d, c, l, f, b, x, y, sp, RIM)
+}
+priv fn Layout.has_items(l: Layout, c: Cascade, b: u32) -> bool { let st = c.pool[l.boxes[b.to_u64()].style.to_u64()]; st.inner == .Flex || st.inner == .Grid }
+/// Goes through the plain blocks inside `b`, top down. Turn 0 draws what lies behind them, 1 the floats among them, 2 their outlines.
+priv fn Painter.blocks(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space, turn: u8) {
+    if l.has_items(c, b) { return }
+    if l.boxes[b.to_u64()].inline_ctx {
+        // Blocks between the lines take their turns with the others, unless the inline box around them is drawn by itself.
+        if l.boxes[b.to_u64()].crossed { for fr in l.boxes[b.to_u64()].frags { if fr.kind == 1 && l.boxes[fr.box.to_u64()].across && l.owner(c, fr.box) == NONE { o.blocks(d, c, l, f, fr.box, x + fr.x, y + fr.y, sp, turn) } } }
+        return
+    }
     let k = l.boxes[b.to_u64()].first
-    let items = c.pool[l.boxes[b.to_u64()].style.to_u64()].inner == .Flex || c.pool[l.boxes[b.to_u64()].style.to_u64()].inner == .Grid
     while k != NONE {
         let bx = l.boxes[k.to_u64()]
         let id = k
         k = bx.next
-        let st = c.pool[bx.style.to_u64()]
         if bx.kind != .Block && bx.kind != .Picture { continue }
-        if l.boxes[b.to_u64()].inline_ctx || is_context(st) || st.place != .Static || (sp.scene != 0 && bx.node != NONE) { continue }
+        let st = c.pool[bx.style.to_u64()]
+        if is_context(st) || st.place != .Static || (sp.scene != 0 && bx.node != NONE) { continue }
         let (kx, ky) = (x + bx.x, y + bx.y)
-        o.own_box(d, c, l, f, id, kx, ky, sp)
-        if bx.kind == .Picture { continue }
-        // A clipping block paints whole, so that its clip opens once.
+        if st.float != 0 { o.floating = true; if turn == 1 { o.whole(d, c, l, f, id, kx, ky, sp) }; continue }
+        if turn == 0 { o.own_box(d, c, l, f, id, kx, ky, sp, BEHIND); if st.outline_line > 0 { o.rimmed = true } }
+        if bx.kind == .Block && (!bx.inline_ctx || bx.crossed) && bx.first != NONE {
+            let clips = o.clip_children(st, bx, kx, ky, sp.flat())
+            o.blocks(d, c, l, f, id, kx, ky, sp, turn)
+            if clips { o.pop() }
+        }
+        if turn == 2 { o.own_box(d, c, l, f, id, kx, ky, sp, RIM) }
+    }
+}
+/// Lines of `b` and of the plain blocks inside it, their pictures and their items.
+priv fn Painter.text(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space) {
+    if l.boxes[b.to_u64()].inline_ctx { o.lines(d, c, l, f, b, x, y, sp); return }
+    let items = l.has_items(c, b)
+    let k = l.boxes[b.to_u64()].first
+    while k != NONE {
+        let bx = l.boxes[k.to_u64()]
+        let id = k
+        k = bx.next
+        if bx.kind != .Block && bx.kind != .Picture { continue }
+        let st = c.pool[bx.style.to_u64()]
+        if is_context(st) || st.place != .Static || (sp.scene != 0 && bx.node != NONE) { continue }
+        let (kx, ky) = (x + bx.x, y + bx.y)
+        if items { o.whole(d, c, l, f, id, kx, ky, sp); continue }
+        if st.float != 0 { continue }
+        if bx.kind == .Picture { o.own_box(d, c, l, f, id, kx, ky, sp, FRONT); continue }
+        if bx.first == NONE { continue }
         let clips = o.clip_children(st, bx, kx, ky, sp.flat())
-        o.blocks(d, c, l, f, id, kx, ky, sp)
-        // An item of a flex box or a grid paints whole too, so that one over another hides its letters.
-        if clips || st.inner != .Flow || items { o.text(d, c, l, f, id, kx, ky, sp) }
+        o.text(d, c, l, f, id, kx, ky, sp)
         if clips { o.pop() }
     }
 }
 
-/// Lines of `b` and of the plain blocks inside it that `blocks` did not already finish.
-pub fn Painter.text(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space) {
-    let bx = l.boxes[b.to_u64()]
-    if bx.inline_ctx { o.lines(d, c, l, f, b, x, y, sp); return }
-    if c.pool[bx.style.to_u64()].inner == .Flex || c.pool[bx.style.to_u64()].inner == .Grid { return }
-    let k = bx.first
-    while k != NONE {
-        let kx = l.boxes[k.to_u64()]
-        let id = k
-        k = kx.next
-        let st = c.pool[kx.style.to_u64()]
-        if kx.kind != .Block || is_context(st) || st.place != .Static || st.clip_x || st.clip_y || st.inner != .Flow || (sp.scene != 0 && kx.node != NONE) { continue }
-        o.text(d, c, l, f, id, x + kx.x, y + kx.y, sp)
-    }
+/// One part of a box: shadow, background and border, or its picture, or its outline.
+priv fn Painter.own_box(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space, part: u8) {
+    let st = c.pool[l.boxes[b.to_u64()].style.to_u64()]
+    if l.boxes[b.to_u64()].kind == .Text || (part == RIM && (st.outline_line == 0 || st.outline_w <= 0.0)) { return }
+    o.part = part
+    o.part_of(d, c, l, f, b, x, y, sp, part)
+    o.part = 0
 }
-
-/// Shadow, background, border and picture of one box.
-pub fn Painter.own_box(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space) {
+priv fn Painter.part_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space, part: u8) {
     let bx = l.boxes[b.to_u64()]
     let st = c.pool[bx.style.to_u64()]
-    if bx.kind == .Text { return }
     if bx.real != NONE {
         // The way here led through a turned box. Take the turn back for this one.
         let q = standing(c, bx)
@@ -608,19 +669,20 @@ pub fn Painter.own_box(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
         if only_moves(now.m) { qx = now.m[12].to_f32(); qy = now.m[13].to_f32(); now.m = m4_id() }
         if st.inh.seen() {
             o.decorate(c, l, f, b, c.pool[q.style.to_u64()], q, qx, qy, q.w, q.h, now, true, true)
-            if bx.kind == .Picture { o.picture(d, c, l, f, q, c.pool[q.style.to_u64()], qx, qy, now) }
+            if part == FRONT { o.picture(d, c, l, f, q, c.pool[q.style.to_u64()], qx, qy, now) }
         }
         return
     }
     if !st.inh.seen() {
         // Something inside a hidden drawing may show, and Chrome runs the filters of hidden shapes all the same.
-        if bx.kind == .Picture && !st.inh.off { if d.nodes[bx.node.to_u64()].tag == "svg" { o.picture(d, c, l, f, bx, st, x, y, sp) } }
+        if part == FRONT && !st.inh.off { if d.nodes[bx.node.to_u64()].tag == "svg" { o.picture(d, c, l, f, bx, st, x, y, sp) } }
         return
     }
     if bx.bare {
         let (plain, flat) = (st.clone(), bx.clone())
         plain.line = [0; 4]
         flat.border = [0.0; 4]
+        if part == RIM { o.decorate(c, l, f, b, plain, flat, x, y, bx.w, bx.h, sp, true, true); return }
         // A row drawn by itself leaves out what the lines around it cover.
         let (over, under) = (0.0f32, 0.0f32)
         if st.inh.joined && st.inner != .Table && bx.rims.len() == 0 && is_context(st) { for k in l.kids(b) { if l.boxes[k.to_u64()].held is .Some(q) { over = most(over, q[0]); under = most(under, q[2]) } } }
@@ -642,12 +704,13 @@ pub fn Painter.own_box(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
         flat.border[0] -= bx.over
         o.decorate(c, l, f, b, st, flat, x, y + bx.sunk, bx.w, bx.h - bx.sunk, sp, true, true)
     } else if b != l.root { o.decorate(c, l, f, b, st, bx, x, y, bx.w, bx.h, sp, true, true) }
+    if part == FRONT { o.picture(d, c, l, f, bx, st, x, y, sp) }
+    if part != BEHIND { return }
     if !bx.bare || bx.rims.len() == 0 || !in_layer(c, l, b) { for q in bx.rims { o.rimline(q, x, y, sp.flat()) } }
     if st.inner == .Table && st.inh.joined { o.shared_rims(c, l, b, x, y, sp) }
     let (hx, hy, hw, hh) = snap(x, y, bx.w, bx.h)
     if b != l.root && (hx != x || hy != y || hw != bx.w || hh != bx.h) && is_decorated(st) { o.note(.Hit { rect: kilat.gfx.RRect { x, y, w: bx.w, h: bx.h }, mat: sp.flat() }) }
     o.note(.Hit { rect: kilat.gfx.RRect { x: hx, y: hy, w: hw, h: hh }, mat: sp.flat() })
-    if bx.kind == .Picture { o.picture(d, c, l, f, bx, st, x, y, sp) }
 }
 
 /// Whether a cell, its row or its group is drawn by itself. The lines cells share belong to the table and stay behind.
@@ -688,18 +751,7 @@ pub fn Painter.decorate(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32,
     if !starts { outer.tlx = 0.0; outer.tly = 0.0; outer.blx = 0.0; outer.bly = 0.0 }
     if !ends { outer.trx = 0.0; outer.try_ = 0.0; outer.brx = 0.0; outer.bry = 0.0 }
     let from = o.ops.len()
-    // Under a solid background the shadow goes on for a pixel, so that no gap shows between them.
-    let hole = if solid(st.bg, st.inh.color).a >= 1.0 { shrink(outer, 1.0, 1.0, 1.0, 1.0) } else { outer }
-    let k = st.shadows.len()
-    while k > 0 {
-        k -= 1
-        let v = st.shadows[k]
-        if v.inset { continue }
-        let r = swell(outer, v.spread)
-        r.x += v.x
-        r.y += v.y
-        o.ops.push(.Shadow { rect: r, hole, sigma: v.blur / 2.0, inset: false, color: solid(v.color, st.inh.color), mat })
-    }
+    if o.part == RIM { o.outline(st, outer, mat); o.reshape(from, outer, st.curve); return }
     let bl = if starts { bx.border[3] } else { 0.0 }
     let br = if ends { bx.border[1] } else { 0.0 }
     let pad = shrink(outer, bx.border[0], br, bx.border[2], bl)
@@ -714,6 +766,19 @@ pub fn Painter.decorate(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32,
     let (rt, rr, rb, rl) = (round(bx.border[0] + bx.padding[0]), inset_px(br + (if ends { bx.padding[1] } else { 0.0 })), inset_px(bx.border[2] + bx.padding[2]), round(bl + (if starts { bx.padding[3] } else { 0.0 })))
     let (cx, cy, cw, ch) = snap(x + rl, y + rt, w - rl - rr, h - rt - rb)
     o.core = kilat.gfx.RRect { x: cx, y: cy, w: most(0.0, cw), h: most(0.0, ch), ..shrink(outer, rt, rr, rb, rl) }
+    if o.part == FRONT { return }
+    // Under a solid background the shadow goes on for a pixel, so that no gap shows between them.
+    let hole = if solid(st.bg, st.inh.color).a >= 1.0 { shrink(outer, 1.0, 1.0, 1.0, 1.0) } else { outer }
+    let k = st.shadows.len()
+    while k > 0 {
+        k -= 1
+        let v = st.shadows[k]
+        if v.inset { continue }
+        let r = swell(outer, v.spread)
+        r.x += v.x
+        r.y += v.y
+        o.ops.push(.Shadow { rect: r, hole, sigma: v.blur / 2.0, inset: false, color: solid(v.color, st.inh.color), mat })
+    }
     let inks: [kilat.gfx.Color; 4] = [solid(st.edge[0], st.inh.color), solid(st.edge[1], st.inh.color), solid(st.edge[2], st.inh.color), solid(st.edge[3], st.inh.color)]
     let bleed = o.bleed(st, outer, [bx.border[0], br, bx.border[2], bl], inks)
     // What lies on top of each other in a rounded box is drawn square and cut once, so that nothing shines through at the edge.
@@ -744,14 +809,17 @@ pub fn Painter.decorate(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32,
     }
     if bleed == .Cut { o.pop(); o.pop() }
     if st.arrow || st.grip { o.handles(st, outer, pad, mat) }
-    if st.outline_line > 0 && st.outline_w > 0.0 {
-        let (g, v) = (st.outline_gap, st.outline_w)
-        let a = shrink(outer, -g, -g, -g, -g)
-        let e = shrink(a, -v, -v, -v, -v)
-        let c = solid(st.outline_c, st.inh.color)
-        o.borders([st.outline_line; 4], [c; 4], [v; 4], e, a, mat)
-    }
+    // The outline of a block comes after all that is in it. That of a part of a line comes here.
+    if o.part != BEHIND { o.outline(st, outer, mat) }
     o.reshape(from, outer, st.curve)
+}
+priv fn Painter.outline(mut o: Painter, st: Style, outer: kilat.gfx.RRect, mat: kilat.geom.Mat) {
+    if st.outline_line == 0 || st.outline_w <= 0.0 { return }
+    let (g, v) = (st.outline_gap, st.outline_w)
+    let a = shrink(outer, -g, -g, -g, -g)
+    let e = shrink(a, -v, -v, -v, -v)
+    let c = solid(st.outline_c, st.inh.color)
+    o.borders([st.outline_line; 4], [c; 4], [v; 4], e, a, mat)
 }
 
 /// How the background is kept from showing around the edge of a rounded box.
@@ -1230,12 +1298,13 @@ pub fn Painter.back_layer(mut o: Painter, f: Fonts, b: Backs, k: u64, st: Style,
     let size = if b.sizes.len() > 0 { b.sizes[k % b.sizes.len()] } else { Size { fit: 0, w: auto(), h: auto() } }
     let nat = Pic { id: NONE, w: 0.0, h: 0.0 }
     if img is .Url(u) { if o.images.by_url.lookup(u) is .Some(p) { nat = p } }
-    let (nat_w, nat_h, id) = (nat.w, nat.h, nat.id)
+    let id = nat.id
+    let (nat_w, nat_h, keeps) = o.images.sized(nat, area.w, area.h)
     if img is .Url(_) && id == NONE { if under is .Some(ink) { o.ops.push(.Box { rect: shape, mat, paint: .Solid(ink) }) }; return }
     if nat_w > 0.0 && nat_h > 0.0 {
         let rep = if b.repeats.len() > 0 { b.repeats[k % b.repeats.len()] } else { (0u8, 0u8) }
         let at = if b.at.len() > 0 { b.at[k % b.at.len()] } else { (Len {}, Len {}) }
-        let g = ground(raw, if clip == 0 && !b.over { hidden_by(st, outer, pad) } else { gaps(outer, pick_box(if clip == 3 { 0 } else { clip }, outer, pad, inside)) }, gaps(outer, area), size, rep, at, nat_w, nat_h)
+        let g = ground(raw, if clip == 0 && !b.over { hidden_by(st, outer, pad) } else { gaps(outer, pick_box(if clip == 3 { 0 } else { clip }, outer, pad, inside)) }, gaps(outer, area), size, rep, at, nat_w, nat_h, keeps)
         // The last picture of a rounded box is drawn as a rounded box if a single tile fills it. All others are cut by the box.
         let fast = is_round(shape) && k + 1 == b.images.len() && clip == 0 && g.lone(shape.x - g.at.x + g.px, shape.y - g.at.y + g.py, shape.w, shape.h) && g.gx == 0.0 && g.gy == 0.0
         let cut = is_round(shape) && !fast
@@ -1358,8 +1427,8 @@ pub fn Painter.grad_tiles(mut o: Painter, g: Grad, st: Style, mat: kilat.geom.Ma
         // A tile that nearly fills its axis is stretched to fill it.
         let (px0, py0) = (tw + gx, th + gy)
         let (kx, ky) = (if std.f32.abs(tw - show.w) <= 0.5 { show.w / tw } else { 1.0 }, if std.f32.abs(th - show.h) <= 0.5 { show.h / th } else { 1.0 })
-        let k = tile_scale(o.filled_at(mat))
-        let (iw, ih) = (most(1.0, std.f32.ceil(px0 * kx * k)), most(1.0, std.f32.ceil(py0 * ky * k)))
+        let (sx, sy) = tile_scale(o.filled_at(mat))
+        let (iw, ih) = (most(1.0, std.f32.ceil(px0 * kx * sx)), most(1.0, std.f32.ceil(py0 * ky * sy)))
         let scene = kilat.gfx.Scene.new()
         scene.ops.push(.Box { rect: kilat.gfx.RRect { x: 0.0, y: 0.0, w: tw, h: th }, mat: kilat.geom.Mat.scale(iw / px0, ih / py0), paint: grad_paint(g, 0.0, 0.0, tw, th, st.inh.color) })
         let id = o.tile(grad_key(g, tw, th, iw, ih, st.inh.color), move scene, iw.to_u32(), ih.to_u32())
@@ -1375,8 +1444,11 @@ pub fn Painter.filled_at(o: Painter, mat: kilat.geom.Mat) -> kilat.geom.Mat {
     let .Some(back) = r.wide.invert() else { return kilat.geom.Mat.scale(kx, ky) }
     kilat.geom.Mat.mul(kilat.geom.Mat.scale(kx, ky), back.mul(Wide.of(mat)).level().slim())
 }
-/// Pixels per unit, for pictures drawn ahead of time.
-pub fn tile_scale(m: kilat.geom.Mat) -> f32 { let s = std.f32.sqrt(std.f32.abs(m.a * m.d - m.b * m.c)); if s > 0.01 && s < 64.0 { s } else { 1.0 } }
+/// Pixels per unit across and down, for pictures drawn ahead of time.
+pub fn tile_scale(m: kilat.geom.Mat) -> (f32, f32) {
+    let (x, y) = (std.f32.hypot(m.a, m.b), std.f32.hypot(m.c, m.d))
+    (if x > 0.01 && x < 64.0 { x } else { 1.0 }, if y > 0.01 && y < 64.0 { y } else { 1.0 })
+}
 priv fn grad_key(g: Grad, w: f32, h: f32, iw: f32, ih: f32, now: kilat.gfx.Color) -> str {
     let k: str = "${g.mixing.space} ${g.mixing.hue} $w $h $iw $ih ${g.curve is .Linear} ${g.curve is .Radial} ${g.repeat} ${g.angle} ${g.to_x} ${g.to_y} ${g.circle} ${g.extent} ${g.rx.px} ${g.rx.pct} ${g.ry.px} ${g.ry.pct} ${g.x.px} ${g.x.pct} ${g.y.px} ${g.y.pct}"
     for s in g.stops { let c = solid(s.color, now); k.push(" ${c.r},${c.g},${c.b},${c.a}@${s.at.kind},${s.at.px},${s.at.pct}") }
@@ -1411,7 +1483,7 @@ pub fn grad_paint(g: Grad, x: f32, y: f32, w: f32, h: f32, now: kilat.gfx.Color)
             let k = if rx > 0.0 { ry / rx } else { 1.0 }
             .Radial { fx: 0.0, fy: 0.0, fr: rx * a, cx: 0.0, cy: 0.0, r: most(rx * z, 0.0001), stops, spread, premul: true, mat: kilat.geom.Mat.mul(mat, kilat.geom.Mat { a: 1.0, d: k, e: cx, f: cy }) }
         }
-        .Conic => .Conic { cx: g.x.of(w), cy: g.y.of(h), from: g.angle * 0.017453292, stops: conic_stops(g, now), spread, premul: true, mat }
+        .Conic => .Conic { cx: g.x.of(w), cy: g.y.of(h), from: (g.angle - 90.0) * 0.017453292, stops: conic_stops(g, now), spread, premul: true, mat }
     }
 }
 priv fn conic_stops(g: Grad, now: kilat.gfx.Color) -> Vec<kilat.gfx.Stop> {
@@ -1530,7 +1602,8 @@ pub fn Painter.lines_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
                 let q = standing(c, k)
                 o.decorate(c, l, f, fr.box, c.pool[q.style.to_u64()], q, 0.0, 0.0, fr.h, fr.w, Space { m: m4_mul(sp.m, lying_map(st.inh.mode, x + fr.x, y + fr.y, fr.w, fr.h)), ..sp }, true, true)
             } else if st.inh.seen() { o.decorate(c, l, f, fr.box, st, k, x + fr.x, y + fr.y, fr.w, fr.h, sp, fr.starts || st.break_clone, fr.ends || st.break_clone) }
-            1 => if !is_context(st) && st.place == .Static { o.context(d, c, l, f, fr.box, x + fr.x, y + fr.y, sp, false) }
+            1 => if k.across { if own == NONE { o.text(d, c, l, f, fr.box, x + fr.x, y + fr.y, sp) } else { o.flow(d, c, l, f, fr.box, x + fr.x, y + fr.y, sp) } }
+            else if !is_context(st) && st.place == .Static { o.context(d, c, l, f, fr.box, x + fr.x, y + fr.y, sp, false) }
             0 => if st.inh.seen() && st.bullet > 1 { o.bullet(st, f, bx.list, x + fr.x, round(y + fr.base), sp.flat()) } else if st.inh.seen() { if st.inh.mode != 0 { o.words_down(c, l, f, b, fr, st, x, y, sp) } else { o.words(c, l, f, b, fr, st, x, stood(y, fr) - fr.base, sp) } }
             _ => if st.inh.seen() && (if fr.from == 1 { bx.hyphen } else { bx.dots }) != NONE { o.shaped(f, f.shaped[(if fr.from == 1 { bx.hyphen } else { bx.dots }).to_u64()].list, 0, 1, st.inh, x + fr.x, stood(y, fr), 0.0, "", sp.flat(), .Solid(solid(st.inh.fill_c, st.inh.color))) }
         }
@@ -1639,7 +1712,7 @@ priv fn Painter.word_box(o: Painter, l: Layout, f: Fonts, b: u32, fr: Frag, t: I
             let q = o.ink_boxes[g.ink.to_u64()]
             if !q.empty() { ink = ink.join(Hull { x0: q.x0 * k, y0: q.y0 * k, x1: q.x1 * k, y1: q.y1 * k }.whole().slide(pen + g.dx, base + g.dy)) }
         }
-        pen += g.adv + (if fr.extra > 0.0 && bx.text.byte(g.at.to_u64()) == ' ' { fr.extra } else { 0.0 })
+        pen += g.adv + (if fr.extra > 0.0 && opens(bx.text, g.at.to_u64()) { fr.extra } else { 0.0 })
     }
     if ink.empty() { return own }
     if t.stroke_w > 0.0 { ink = ink.grow(t.stroke_w / 2.0, t.stroke_w / 2.0) }
@@ -1676,7 +1749,7 @@ priv fn Painter.signs(mut o: Painter, l: Layout, f: Fonts, t: Inh, fr: Frag, x: 
         let c = next_char(bx.text, mut i)
         if takes_sign(c) { o.shaped(f, m.list, 0, m.list.len(), half, pen + (wide_ - t.letter) / 2.0 - m.mid, at, 0.0, t.sign, mat, .Solid(color)) }
         pen += wide_
-        if c == 32 { pen += fr.extra }
+        if fr.extra > 0.0 && opens(bx.text, byte.to_u64()) { pen += fr.extra }
     }
 }
 /// Spaces and punctuation go without.
@@ -1732,10 +1805,13 @@ pub fn Painter.shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, to: u64
         } else if g.pic != NONE {
             let e = f.emoji[g.pic.to_u64()]
             let s = t.size / e.ppem
-            o.ops.push(.Picture { image: o.pics[g.pic.to_u64()], sx: 0.0, sy: 0.0, sw: e.image.w.to_f32(), sh: e.image.h.to_f32(), to: kilat.gfx.RRect { x: pen + e.left * s, y: y - e.top * s, w: e.image.w.to_f32() * s, h: e.image.h.to_f32() * s }, smooth: true, alpha: paint_alpha(paint), mat, blend: .Over })
+            // Slanted text slants them too, each around its own point on the baseline.
+            let slant = f.faces[g.face.to_u64()].fake_slant
+            let (px, py, m) = if slant { (0f32, 0f32, kilat.geom.Mat.mul(kilat.geom.Mat.mul(mat, kilat.geom.Mat.shift(pen, y)), kilat.geom.Mat { c: -0.25 })) } else { (pen, y, mat) }
+            o.ops.push(.Picture { image: o.pics[g.pic.to_u64()], sx: 0.0, sy: 0.0, sw: e.image.w.to_f32(), sh: e.image.h.to_f32(), to: kilat.gfx.RRect { x: px + e.left * s, y: py - e.top * s, w: e.image.w.to_f32() * s, h: e.image.h.to_f32() * s }, smooth: true, alpha: paint_alpha(paint), mat: m, blend: .Over })
         } else if g.ink != NONE { glyphs.push(kilat.gfx.Glyph { outline: o.inks[g.ink.to_u64()], x: pen + g.dx, y: y + g.dy }) }
         pen += g.adv
-        if extra > 0.0 && text.byte(g.at.to_u64()) == ' ' { pen += extra }
+        if extra > 0.0 && opens(text, g.at.to_u64()) { pen += extra }
     }
     o.flush_part(f, face, t, part, mat, paint, mut glyphs)
 }
@@ -1744,12 +1820,19 @@ priv fn Painter.flush_part(mut o: Painter, f: Fonts, face: u32, t: Inh, part: f3
 }
 priv fn paint_alpha(p: kilat.gfx.Paint) -> f32 { if p is .Solid(c) { c.a } else { 1.0 } }
 
-pub fn Painter.flush(mut o: Painter, f: Fonts, face: u32, t: Inh, mat: kilat.geom.Mat, paint: kilat.gfx.Paint, mut glyphs: Vec<kilat.gfx.Glyph>) {
+pub fn Painter.flush(mut o: Painter, f: Fonts, face: u32, t: Inh, m: kilat.geom.Mat, paint: kilat.gfx.Paint, mut glyphs: Vec<kilat.gfx.Glyph>) {
     if glyphs.len() == 0 { return }
+    let mat = if t.rough { squared(m) } else { m }
     let list = std.mem.replace(mut glyphs, [])
     let fc = f.faces[face.to_u64()]
     let scale = set_size(t.size) / fc.units
+    if t.rough {
+        let px = 0i32
+        if fit_of(fc, true, t.size, mat) is .Some(v) { px = v.0; scale = v.1 } else if plain_of(fc, t.size, mat) is .Some(v) { px = v.0; scale = v.1 }
+        for k in 0..list.len() { list[k].outline = o.fitted(f, list[k].outline, px) }
+    }
     o.note(.Letters { size: t.size })
+    if t.rough && fc.fake_bold { if o.edges(f, list, scale, t.size, kilat.gfx.Stroke { width: bolder(t.size), miter: 4.0 }, true, fc.fake_slant, mat, paint) { return } }
     if fc.fake_slant { for g in list { let m = kilat.geom.Mat.mul(kilat.geom.Mat.mul(mat, kilat.geom.Mat.shift(g.x, g.y)), kilat.geom.Mat { c: -0.25 }); o.ops.push(.Text { glyphs: [kilat.gfx.Glyph { outline: g.outline, x: 0.0, y: 0.0 }], scale, mat: m, paint: paint.clone() }) } }
     else { o.ops.push(.Text { glyphs: list.clone(), scale, mat, paint: paint.clone() }) }
     if fc.fake_bold {
@@ -1759,8 +1842,8 @@ pub fn Painter.flush(mut o: Painter, f: Fonts, face: u32, t: Inh, mat: kilat.geo
 /// Skia thickens the outline by a share of the size that falls from 1/24 to 1/32.
 priv fn bolder(size: f32) -> f32 { size * (if size <= 9.0 { 1.0 / 24.0 } else if size >= 36.0 { 1.0 / 32.0 } else { 1.0 / 24.0 + (size - 9.0) / 27.0 * (1.0 / 32.0 - 1.0 / 24.0) }) }
 pub fn Painter.stroke_glyph(mut o: Painter, f: Fonts, g: kilat.gfx.Glyph, scale: f32, width: f32, join: kilat.gfx.Join, slant: bool, mat: kilat.geom.Mat, paint: kilat.gfx.Paint) {
-    let ink = o.inks.find_index({ v => v == g.outline }) ?? 0
-    let p = f.paths[ink].clone()
+    let p = kilat.geom.Path.new()
+    if o.fits.paths.get_view(g.outline) is .Some(v) { p = v.to_owned() } else { p = f.paths[o.inks.find_index({ v => v == g.outline }) ?? 0].clone() }
     for k in 0..p.pts.len() { if k % 2 == 0 { p.pts[k] = g.x + (p.pts[k] - (if slant { p.pts[k + 1] * 0.25 } else { 0.0 })) * scale } else { p.pts[k] = g.y + p.pts[k] * scale } }
     o.ops.push(.Line { path: p, stroke: kilat.gfx.Stroke { width, join }, mat, paint: paint.clone(), blend: .Over })
 }
@@ -1768,17 +1851,26 @@ pub fn Painter.stroke_glyph(mut o: Painter, f: Fonts, g: kilat.gfx.Glyph, scale:
 pub fn Painter.outline_run(mut o: Painter, l: Layout, f: Fonts, t: Inh, fr: Frag, x: f32, y: f32, mat: kilat.geom.Mat, color: kilat.gfx.Color) {
     let bx = l.boxes[fr.box.to_u64()]
     let list = f.shaped[bx.shaped.to_u64()].list
-    if fr.level % 2 == 1 { let flipped = backward(list, fr); o.stroke_shaped(f, flipped, 0, flipped.len(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, .Solid(color)); return }
-    o.stroke_shaped(f, list, fr.from.to_u64(), fr.to.to_u64(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, .Solid(color))
+    if fr.level % 2 == 1 { let flipped = backward(list, fr); o.stroke_shaped(f, flipped, 0, flipped.len(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, 4.0, .Solid(color)); return }
+    o.stroke_shaped(f, list, fr.from.to_u64(), fr.to.to_u64(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, 4.0, .Solid(color))
 }
-pub fn Painter.stroke_shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, to: u64, t: Inh, x: f32, y: f32, extra: f32, text: str, mat: kilat.geom.Mat, width: f32, join: kilat.gfx.Join, paint: kilat.gfx.Paint) {
+pub fn Painter.stroke_shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, to: u64, t: Inh, x: f32, y: f32, extra: f32, text: str, m: kilat.geom.Mat, width: f32, join: kilat.gfx.Join, miter: f32, paint: kilat.gfx.Paint) {
+    let mat = if t.rough { squared(m) } else { m }
     let pen = x
     o.note(.Letters { size: t.size })
     for k in from..to {
         let g = list[k]
-        if g.ink != NONE { let fc = f.faces[g.face.to_u64()]; o.stroke_glyph(f, kilat.gfx.Glyph { outline: o.inks[g.ink.to_u64()], x: pen + g.dx, y: y + g.dy }, lu(t.size * g.part) / fc.units, if fc.fake_bold { width + bolder(t.size) } else { width }, join, fc.fake_slant, mat, paint) }
+        if g.ink != NONE {
+            let fc = f.faces[g.face.to_u64()]
+            let (outline, scale) = (o.inks[g.ink.to_u64()], lu(t.size * g.part) / fc.units)
+            if fit_of(fc, t.rough, t.size * g.part, mat) is .Some(v) { outline = o.fitted(f, outline, v.0); scale = v.1 }
+            else if t.rough { if plain_of(fc, t.size * g.part, mat) is .Some(v) { outline = o.fitted(f, outline, v.0); scale = v.1 } }
+            let one = kilat.gfx.Glyph { outline, x: pen + g.dx, y: y + g.dy }
+            let wide = if fc.fake_bold { width + bolder(t.size) } else { width }
+            if !t.rough || !o.edges(f, [one], scale, t.size * g.part, kilat.gfx.Stroke { width: wide, join, miter }, false, fc.fake_slant, mat, paint) { o.stroke_glyph(f, one, scale, wide, join, fc.fake_slant, mat, paint) }
+        }
         pen += g.adv
-        if extra > 0.0 && text.byte(g.at.to_u64()) == ' ' { pen += extra }
+        if extra > 0.0 && opens(text, g.at.to_u64()) { pen += extra }
     }
 }
 
@@ -1831,7 +1923,7 @@ priv fn Painter.deco_beside(mut o: Painter, l: Layout, f: Fonts, st: Style, fr: 
             let k = lu(st.inh.size * g.part) / face.units
             if ink_between(f.paths[g.ink.to_u64()], (band.0 - g.dy) / k, (band.1 - g.dy) / k, if face.fake_slant { 0.25 } else { 0.0 }) is .Some(q) { holes.push((pen + g.dx + q.0 * k - far, pen + g.dx + q.1 * k + far)) }
         }
-        pen += g.adv + (if fr.extra > 0.0 && bx.text.byte(g.at.to_u64()) == ' ' { fr.extra } else { 0.0 })
+        pen += g.adv + (if fr.extra > 0.0 && opens(bx.text, g.at.to_u64()) { fr.extra } else { 0.0 })
     }
     if holes.len() == 0 { o.deco_line(st.deco_line, x0, top, fr.w, thick, far_off, color, mat); return }
     holes.sort_by { a, b => (a.0 * 64.0).to_i32().cmp((b.0 * 64.0).to_i32()) }

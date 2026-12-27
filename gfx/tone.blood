@@ -21,6 +21,11 @@ fn look8(lut: [u8], from: u64, v: simd<f32, 8>) -> simd<f32, 8> {
     for i in 0..8 { o[i] = lut[from + k[i].to_u64()].to_f32() / 255.0 }
     std.simd.f32x8.from_array(o)
 }
+/// Do the steps make something of an empty pixel?
+fn lights(tail: [Tone]) -> bool {
+    for t in tail { let on = match t { .Matrix { m } => m[19] > 0.0, .Table { lut } => lut[768] > 0, _ => false }; if on { return true } }
+    false
+}
 /// Eight premultiplied pixels after all steps.
 fn toned(tail: [Tone], curves: [f32], v: Px8) -> Px8 {
     let p = v
@@ -87,14 +92,17 @@ fn Surf.settle(mut d: Surf, s: Store) needs { std.tasks.Tasks } {
     if d.at.empty() { return }
     let stride = d.at.w() * 4
     let to = d.px.view_of_mut()
-    let g = Grain.of(tail, s.curves)
+    let (g, all) = (Grain.of(tail, s.curves), lights(tail))
+    // Beyond the last column stays empty what fills up the eights.
+    let pad = d.pad.to_u64()
     std.tasks.par_for_chunks_mut(mut to, stride * STRIP, |_: u64, mut o: [u8]| -> () {
         let i: u64 = 0
         while i < o.len() {
             let v = std.simd.u32x8.load(o, i)
-            if std.simd.u32x8.reduce_max(v) != 0 { std.simd.u32x8.store(g.toned(tail, s.curves, Px8.of(v)).bytes(), mut o, i) }
+            if all || std.simd.u32x8.reduce_max(v) != 0 { std.simd.u32x8.store(g.toned(tail, s.curves, Px8.of(v)).bytes(), mut o, i) }
             i += 32
         }
+        if all && pad > 0 { let end = stride; while end <= o.len() { std.slice.fill(mut o[end - pad * 4..end], 0); end += stride } }
     })
 }
 /// The pixels after all steps in 16 bits a channel. Each strip of rows has the red and green of its pixels first, then their blue and alpha.
@@ -102,16 +110,18 @@ fn Surf.deep(d: Surf, s: Store) -> Vec<u8> needs { std.tasks.Tasks } {
     let out: Vec<u8> = Vec.zeroed_u8(d.px.len() * 2)
     if d.px.len() == 0 { return out }
     let to = out.view_of_mut()
-    let g = Grain.of(d.tail, s.curves)
+    let (g, all) = (Grain.of(d.tail, s.curves), lights(d.tail))
+    let pad = d.pad.to_u64()
     std.tasks.par_for_chunks_mut(mut to, d.at.w() * 8 * STRIP, |j: u64, mut o: [u8]| -> () {
         let from = j * STRIP * d.at.w() * 4
         let half = o.len() / 2
         let i: u64 = 0
         while i < half {
             let v = std.simd.u32x8.load(d.px, from + i)
-            if std.simd.u32x8.reduce_max(v) != 0 { g.toned(d.tail, s.curves, Px8.of(v)).deep(mut o, i, half + i) }
+            if all || std.simd.u32x8.reduce_max(v) != 0 { g.toned(d.tail, s.curves, Px8.of(v)).deep(mut o, i, half + i) }
             i += 32
         }
+        if all && pad > 0 { let end = d.at.w() * 4; while end <= half { std.slice.fill(mut o[end - pad * 4..end], 0); std.slice.fill(mut o[half + end - pad * 4..half + end], 0); end += d.at.w() * 4 } }
     })
     out
 }
@@ -126,56 +136,77 @@ fn deep_row(v: u64, wide: u64, all: u64) -> (u64, u64) {
     let lo = (first + v) * wide * 4
     (lo, lo + std.num.min(STRIP, all / (wide * 8) - first) * wide * 4)
 }
-/// The pixels of a turned surface on the frame, in 16 bits as `deep` gives them. Skia blends the neighbours first and changes colors after. `m` takes frame pixels to the surface, `to` is eights wide.
-fn Surf.turn(d: Surf, m: kilat.geom.Mat, to: Area, s: Store) -> Vec<u8> needs { std.tasks.Tasks } {
+/// Pixels of row `y` of the frame from a turned surface, `o.len() / 8` from `x0` on, in 16 bits: red and green in the first half of `o`, blue and alpha in the second. Skia blends the neighbours first
+/// and changes colors after. `m` takes frame pixels to the surface. `x0` and the number are whole eights, so that a pixel has the same company in every region.
+@overflow(wrap) fn Kept.turned_row(d: Kept, m: kilat.geom.Mat, g: Grain, curves: [f32], x0: i32, y: i32, mut o: [u8]) {
+    let (lit, plain) = (lights(d.tail), d.tail.len() == 0)
+    let own = Area { x0: d.x, y0: d.y, x1: d.x + d.w.to_i32(), y1: d.y + d.h.to_i32() }
+    let ramp = std.simd.f32x8.from_array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+    let (cy, dy) = (f8(m.c * (y.to_f32() + 0.5)), f8(m.d * (y.to_f32() + 0.5)))
+    let x = x0.to_f32() + 0.5
+    let half = o.len() / 2
+    let at: u64 = 0
+    while at < half {
+        let px = f8(x) + ramp
+        let u = f8(m.a) * px + cy + f8(m.e) - f8(0.5)
+        let v = f8(m.b) * px + dy + f8(m.f) - f8(0.5)
+        let (fu, iu) = cut8(u)
+        let (fv, iv) = cut8(v)
+        let us = std.simd.i32x8.to_array(iu)
+        let vs = std.simd.i32x8.to_array(iv)
+        // Along a line the ends are the extremes.
+        let (u0, u1) = (std.num.min(us[0], us[7]), std.num.max(us[0], us[7]))
+        let (v0, v1) = (std.num.min(vs[0], vs[7]), std.num.max(vs[0], vs[7]))
+        let to = at
+        x += 8.0
+        at += 32
+        let ((pa, pb), (pc, pe)) = if u0 >= own.x0 && u1 + 3 < own.x1 && v0 >= own.y0 && v1 + 1 < own.y1 {
+            let i = std.simd.i32x8.to_array((iv - i8x(own.y0)) * i8x(d.w.to_i32()) + iu - i8x(own.x0))
+            (beside8(d.px, 0, i), beside8(d.px, d.w.to_u64() * 4, i))
+        } else if u1 + 1 >= own.x0 && u0 < own.x1 && v1 + 1 >= own.y0 && v0 < own.y1 {
+            (d.beside(own, us, vs, 0), d.beside(own, us, vs, 1))
+        } else { ((w32(0), w32(0)), (w32(0), w32(0))) }
+        if !lit && std.simd.u32x8.reduce_max(pa | pb | pc | pe) == 0 {
+            std.simd.u32x8.store(w32(0), mut o, to)
+            std.simd.u32x8.store(w32(0), mut o, half + to)
+            continue
+        }
+        let (h, t) = (u - fu, v - fv)
+        let top = Px8.between(Px8.of(pa), Px8.of(pb), h)
+        let low = Px8.between(Px8.of(pc), Px8.of(pe), h)
+        let mixed = Px8.between(top, low, t)
+        (if plain { mixed } else { g.toned(d.tail, curves, mixed) }).deep(mut o, to, half + to)
+    }
+}
+/// `turned_row` for all of `to`, in the order of rows that `deep` has.
+fn Kept.turn(d: Kept, m: kilat.geom.Mat, to: Area, curves: [f32]) -> Vec<u8> needs { std.tasks.Tasks } {
     let out: Vec<u8> = Vec.zeroed_u8(to.w() * to.h() * 8)
     let all = out.view_of_mut()
-    let g = Grain.of(d.tail, s.curves)
-    let wide = d.sheet().stride
-    let ramp = std.simd.f32x8.from_array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
-    std.tasks.par_for_chunks_mut(mut all, to.w() * 8 * STRIP, |j: u64, mut o: [u8]| -> () {
-        let at: u64 = 0
-        let (a, b, c, e): ([u32; 8], [u32; 8], [u32; 8], [u32; 8]) = ([0; 8], [0; 8], [0; 8], [0; 8])
+    let g = Grain.of(d.tail, curves)
+    let line = to.w() * 4
+    std.tasks.par_for_chunks_mut(mut all, line * 2 * STRIP, |j: u64, mut o: [u8]| -> () {
+        let row: Vec<u8> = Vec.zeroed_u8(line * 2)
         let half = o.len() / 2
-        while at < half {
-            let row = at / (to.w() * 4)
-            let y = to.y0.to_f32() + (j * STRIP + row).to_f32() + 0.5
-            let (cy, dy) = (f8(m.c * y), f8(m.d * y))
-            let end = at + to.w() * 4
-            let x = to.x0.to_f32() + 0.5
-            while at < end {
-                let px = f8(x) + ramp
-                let u = f8(m.a) * px + cy + f8(m.e) - f8(0.5)
-                let v = f8(m.b) * px + dy + f8(m.f) - f8(0.5)
-                let (fu, iu) = cut8(u)
-                let (fv, iv) = cut8(v)
-                let us = std.simd.i32x8.to_array(iu)
-                let vs = std.simd.i32x8.to_array(iv)
-                // Along a line the ends are the extremes.
-                let (u0, u1) = (std.num.min(us[0], us[7]), std.num.max(us[0], us[7]))
-                let (v0, v1) = (std.num.min(vs[0], vs[7]), std.num.max(vs[0], vs[7]))
-                x += 8.0
-                at += 32
-                if u1 + 1 < d.at.x0 || u0 >= d.at.x1 || v1 + 1 < d.at.y0 || v0 >= d.at.y1 { continue }
-                if u0 >= d.at.x0 && u1 + 1 < d.at.x1 && v0 >= d.at.y0 && v1 + 1 < d.at.y1 {
-                    for k in 0..8u64 {
-                        let i = (vs[k] - d.at.y0).to_u64() * wide + (us[k] - d.at.x0).to_u64() * 4
-                        let (p, q) = (std.bytes.load_u64_le(d.px, i), std.bytes.load_u64_le(d.px, i + wide))
-                        a[k] = (p & 0xffffffff).to_u32(); b[k] = (p >> 32).to_u32(); c[k] = (q & 0xffffffff).to_u32(); e[k] = (q >> 32).to_u32()
-                    }
-                } else {
-                    for k in 0..8u64 { a[k] = d.pixel(us[k], vs[k]); b[k] = d.pixel(us[k] + 1, vs[k]); c[k] = d.pixel(us[k], vs[k] + 1); e[k] = d.pixel(us[k] + 1, vs[k] + 1) }
-                }
-                let (pa, pb, pc, pe) = (std.simd.u32x8.from_array(a), std.simd.u32x8.from_array(b), std.simd.u32x8.from_array(c), std.simd.u32x8.from_array(e))
-                if std.simd.u32x8.reduce_max(pa | pb | pc | pe) == 0 { continue }
-                let (h, t) = (u - fu, v - fv)
-                let top = Px8.between(Px8.of(pa), Px8.of(pb), h)
-                let low = Px8.between(Px8.of(pc), Px8.of(pe), h)
-                g.toned(d.tail, s.curves, Px8.between(top, low, t)).deep(mut o, at - 32, half + at - 32)
-            }
+        for k in 0..half / line {
+            let r = row.view_of_mut()
+            d.turned_row(m, g, curves, to.x0, to.y0 + (j * STRIP + k).to_i32(), mut r)
+            let _ = std.slice.copy_bytes(mut o[k * line..(k + 1) * line], row[0..line])
+            let _ = std.slice.copy_bytes(mut o[half + k * line..half + (k + 1) * line], row[line..line * 2])
         }
     })
     out
+}
+/// How far `x` lies behind a whole eight.
+fn eighth(x: i32) -> i32 { (x % 8 + 8) % 8 }
+/// `beside8` where some of the places may lie outside, `down` rows further on.
+fn Kept.beside(d: Kept, own: Area, us: [i32; 8], vs: [i32; 8], down: i32) -> (simd<u32, 8>, simd<u32, 8>) {
+    let (a, b): ([u32; 8], [u32; 8]) = ([0; 8], [0; 8])
+    for k in 0..8u64 { a[k] = d.pixel(own, us[k], vs[k] + down); b[k] = d.pixel(own, us[k] + 1, vs[k] + down) }
+    (std.simd.u32x8.from_array(a), std.simd.u32x8.from_array(b))
+}
+fn Kept.pixel(d: Kept, own: Area, x: i32, y: i32) -> u32 {
+    if x < own.x0 || x >= own.x1 || y < own.y0 || y >= own.y1 { return 0 }
+    std.bytes.load_u32_le(d.px, ((y - own.y0).to_u64() * d.w.to_u64() + (x - own.x0).to_u64()) * 4)
 }
 @inline(always) fn Px8.between(p: Px8, q: Px8, t: simd<f32, 8>) -> Px8 { Px8 { r: std.simd.f32x8.fma(q.r - p.r, t, p.r), g: std.simd.f32x8.fma(q.g - p.g, t, p.g), b: std.simd.f32x8.fma(q.b - p.b, t, p.b), a: std.simd.f32x8.fma(q.a - p.a, t, p.a) } }
 
@@ -262,6 +293,33 @@ test "deep pixels keep their place in every strip of rows" {
                 let to = d.view_of_mut()
                 deep_over(deep, lo + 12, hi + 12, n - 3, 1.0, 255, [], 0, mut to, 0)
                 assert d[0..(n - 3) * 4] == px[(y * w + 3) * 4..(y * w + n) * 4]
+            }
+        }
+    }
+}
+test "a turned layer has the same pixels in every region, row by row or all at once" {
+    provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+        let seed: u32 = 11
+        let px = dice_row(40 * 30, mut seed)
+        let _ = px.truncate(40 * 30 * 4)
+        let light: Vec<f32> = [0.0, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.5, 0.4]
+        let m = kilat.geom.Mat { a: 0.96, b: 0.28, c: -0.28, d: 0.96, e: 3.4, f: -5.2 }
+        let tails: Vec<Vec<Tone>> = [[], [Tone.Matrix { m: move light }]]
+        let curves = curve_steps()
+        for tail in tails {
+            let k = Kept { key: 0, used: 0, x: -3, y: 2, w: 40, h: 30, px: px.clone(), tail: tail.clone() }
+            let g = Grain.of(tail, curves)
+            let to = Area { x0: -16, y0: -6, x1: 56, y1: 45 }
+            let all = k.turn(m, to, curves)
+            for y in to.y0..to.y1 {
+                let (lo, hi) = deep_row((y - to.y0).to_u64(), 72, all.len())
+                for (x, n) in [(-16i32, 72u64), (-8, 16), (24, 32)] {
+                    let row: Vec<u8> = Vec.zeroed_u8(n * 8)
+                    let r = row.view_of_mut()
+                    k.turned_row(m, g, curves, x, y, mut r)
+                    let at = (x + 16).to_u64() * 4
+                    assert row[0..n * 4] == all[lo + at..lo + at + n * 4] && row[n * 4..n * 8] == all[hi + at..hi + at + n * 4]
+                }
             }
         }
     }

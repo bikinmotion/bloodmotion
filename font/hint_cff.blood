@@ -1,0 +1,507 @@
+namespace kilat.font
+
+// The hints that CFF fonts bring themselves: `outline/cff/hint.rs` of `skrifa` 0.48, which follows the engine that Adobe gave to FreeType.
+// A glyph names its stems that lie flat, the font names the zones its letters end in. An edge in a zone goes where the zone goes, other stems get one side on a whole pixel, and all between two edges is stretched evenly. Nothing moves sideways.
+// All numbers are in 1/65536, of a unit or of a pixel.
+
+/// What a private DICT says about hints. Zones are pairs of bottom and top.
+struct CffLines {
+    /// The zone of the baseline and all above it, and zones below. Then the same for the whole family.
+    tops: Vec<(i32, i32)>
+    lows: Vec<(i32, i32)>
+    family_tops: Vec<(i32, i32)>
+    family_lows: Vec<(i32, i32)>
+    /// Below this scale round letters do not reach further than flat ones.
+    scale: i32
+    /// Letters that reach this far beyond a line do so by a whole pixel.
+    shift: i32
+    /// How near an edge has to be to a zone.
+    fuzz: i32
+    /// 1 for Chinese and its like.
+    group: i32
+}
+fn CffLines.read(d: [u8], s: Span) -> CffLines {
+    CffLines {
+        tops: pairs(d, s, 6)
+        lows: pairs(d, s, 7)
+        family_tops: pairs(d, s, 8)
+        family_lows: pairs(d, s, 9)
+        scale: last_of(dict_row(d, s, 1209, true), 2597)
+        shift: last_of(dict_row(d, s, 1210, false), 7 << 16)
+        fuzz: last_of(dict_row(d, s, 1211, false), 1 << 16)
+        group: last_of(dict_row(d, s, 1217, false), 0) >> 16
+    }
+}
+priv fn last_of(row: Vec<i32>, usual: i32) -> i32 { if row.len() == 0 { usual } else { row[row.len() - 1] } }
+/// Numbers that each say how far they are from the one before, two by two. There are at most seven pairs.
+@overflow(wrap)
+priv fn pairs(d: [u8], s: Span, op: u64) -> Vec<(i32, i32)> {
+    let out: Vec<(i32, i32)> = []
+    let (sum, first) = (0i32, 0i32)
+    let k: u64 = 0
+    for v in dict_row(d, s, op, false) {
+        sum += v
+        if k % 2 == 0 { first = sum } else if k < 14 { out.push((first, sum)) }
+        k += 1
+    }
+    out
+}
+/// All operands of an operator in a DICT. `fine`: fractions are read a thousand times as large at first, because they are small.
+@overflow(wrap)
+priv fn dict_row(d: [u8], s: Span, op: u64, fine: bool) -> Vec<i32> {
+    let c = Cursor { at: s.at, end: s.at + s.len }
+    let args: Vec<i32> = []
+    while c.at < c.end {
+        let b = c.byte(d)
+        if b <= 21 {
+            let code = if b == 12 { 1200 + c.byte(d) } else { b }
+            if code == op { return args }
+            args.clear()
+        } else if b == 30 {
+            args.push(decimal(d, mut c, fine))
+        } else {
+            args.push(dict_number(d, mut c, b) << 16)
+        }
+    }
+    []
+}
+/// A number written digit by digit, half a byte each.
+@overflow(wrap)
+priv fn decimal(d: [u8], mut c: Cursor, fine: bool) -> i32 {
+    let (number, places, after) = (0i32, 0i32, 0i32)
+    let (power, minus, down) = (0i32, false, false)
+    let part: u8 = 0
+    let half: u64 = 0
+    let b: u64 = 0
+    loop {
+        if half % 2 == 0 {
+            if c.at >= c.end { break }
+            b = c.byte(d)
+        }
+        let n = if half % 2 == 0 { b >> 4 } else { b & 15 }
+        half += 1
+        if n <= 9 {
+            let digit = n.to_i32()
+            if part == 2 { if power <= 1000 { power = power * 10 + digit } }
+            else if part == 0 {
+                if number >= 0xCCCCCCC { places += 1 } else if digit != 0 || number != 0 { number = number * 10 + digit }
+            }
+            else if digit == 0 && number == 0 { places -= 1 }
+            else if number < 0xCCCCCCC && after < 9 { number = number * 10 + digit; after += 1 }
+        }
+        else if n == 14 && part == 0 { minus = true }
+        else if n == 10 && part == 0 { part = 1 }
+        else if (n == 11 || n == 12) && part < 2 { part = 2; down = n == 12 }
+        else { break }
+    }
+    if number == 0 { return 0 }
+    // All that is asked for is a sum of a few digits, so 64 bits hold it.
+    let shift = (if down { 0 - power } else { power }) + places - after + if fine { 3 } else { 0 }
+    let (top, bottom) = (number.to_i64(), 1i64)
+    for _ in 0..std.num.min(std.i32.abs(shift), 12) { if shift > 0 { top *= 10 } else { bottom *= 10 } }
+    if top / bottom > 0x7FFF { return if minus { 0 - 0x7FFFFFFF } else { 0x7FFFFFFF } }
+    let v = ((top * 0x10000 + bottom / 2) / bottom).to_i32()
+    if fine { v = div16(v, 1000 << 16) }
+    if minus { 0 - v } else { v }
+}
+
+/// A zone at one size.
+@derive(Copy)
+struct CffZone {
+    /// Letters stand on it. Else they reach up to it.
+    low: bool
+    bottom: i32
+    top: i32
+    /// The line that flat letters end on, and the whole pixel it gets.
+    flat: i32
+    to: i32 = 0
+}
+/// The zones at one size.
+struct CffSize {
+    scale: i32
+    shift: i32
+    fuzz: i32
+    /// Round letters end where flat ones do.
+    flush: bool
+    /// There are no zones, but the box of a Chinese character holds.
+    boxed: bool
+    zones: Vec<CffZone>
+}
+@overflow(wrap)
+priv fn whole16(v: i32) -> i32 { (v + 0x8000) & -0x10000 }
+
+@overflow(wrap)
+fn CffLines.at(l: CffLines, scale: i32) -> CffSize {
+    let z = CffSize { scale, shift: l.shift, fuzz: l.fuzz, flush: false, boxed: false, zones: [] }
+    if l.group == 1 {
+        let far = l.tops.len() == 2 && l.tops[0].0 < BOX_LOW && l.tops[0].1 < BOX_LOW && l.tops[1].0 > BOX_HIGH && l.tops[1].1 > BOX_HIGH
+        if far || l.tops.len() == 0 { z.boxed = true; return z }
+    }
+    let tallest: i32 = 0
+    for (bottom, top) in l.tops {
+        if top - bottom < 0 { continue }
+        tallest = std.num.max(tallest, top - bottom)
+        // The first is that of the baseline.
+        let low = z.zones.len() == 0
+        z.zones.push(CffZone { low, bottom, top, flat: if low { top } else { bottom } })
+    }
+    for k in 0..std.num.min(l.lows.len(), 5) {
+        let (bottom, top) = l.lows[k]
+        if top - bottom < 0 { continue }
+        tallest = std.num.max(tallest, top - bottom)
+        z.zones.push(CffZone { low: true, bottom, top, flat: top })
+    }
+    // A line of the family that is less than a pixel away takes the place of the font's own.
+    let pixel = div16(0x10000, scale)
+    for v in mut z.zones {
+        let flat = v.flat
+        let best: i32 = 0x7FFFFFFF
+        if v.low {
+            for (_, top) in l.family_lows {
+                let by = std.i32.abs(flat - top)
+                if by < best && by < pixel { v.flat = top; best = by }
+            }
+            if l.family_tops.len() > 0 {
+                let by = std.i32.abs(flat - l.family_tops[0].1)
+                if by < best && by < pixel { v.flat = l.family_tops[0].1 }
+            }
+            continue
+        }
+        for k in 1..l.family_tops.len() {
+            let by = std.i32.abs(flat - l.family_tops[k].0)
+            if by < best && by < pixel { v.flat = l.family_tops[k].0; best = by }
+        }
+    }
+    let edge = l.scale
+    if tallest > 0 { edge = std.num.min(edge, div16(0x10000, tallest)) }
+    let lift: i32 = 0
+    if scale < edge {
+        // Small letters grow a little, so that they are not too low.
+        z.flush = true
+        lift = std.num.min(39322 - mul_div(39322, scale, edge), 0x7FFF)
+    }
+    for v in mut z.zones { v.to = whole16(mul16(v.flat, scale) + if v.low { 0 - lift } else { lift }) }
+    z
+}
+priv const BOX_HIGH: i32 = 880 << 16
+priv const BOX_LOW: i32 = -120 << 16
+
+/// A stem that lies flat, and where its sides went when it was used first.
+@derive(Copy)
+struct CffStem {
+    low: i32
+    high: i32
+    used: bool = false
+    low_to: i32 = 0
+    high_to: i32 = 0
+}
+
+/// Kinds of edges. A ghost is a side without a stem. An edge with none of them is no edge.
+priv const GHOST_LOW: u8 = 1
+priv const GHOST_HIGH: u8 = 2
+priv const PAIR_LOW: u8 = 4
+priv const PAIR_HIGH: u8 = 8
+/// It has its place already.
+priv const HELD: u8 = 16
+/// It comes from no stem.
+priv const MADE: u8 = 32
+
+/// One side of a stem: its height, where that goes, and how much heights from here to the next edge are stretched.
+@derive(Copy)
+struct CffEdge {
+    flags: u8 = 0
+    stem: u64 = 0
+    at: i32 = 0
+    to: i32 = 0
+    scale: i32 = 0
+}
+fn CffEdge.is_high(e: CffEdge) -> bool { e.flags & (GHOST_HIGH | PAIR_HIGH) != 0 }
+fn CffEdge.is_pair(e: CffEdge) -> bool { e.flags & (PAIR_LOW | PAIR_HIGH) != 0 }
+
+/// Widths of -21 and -20 stand for a lower and an upper side without a stem.
+@overflow(wrap)
+fn CffStem.side(s: CffStem, stem: u64, scale: i32, low: bool) -> CffEdge {
+    let wide = s.high - s.low
+    let e = CffEdge { stem, scale }
+    if wide == -21 << 16 { if low { e.at = s.high; e.flags = GHOST_LOW } }
+    else if wide == -20 << 16 { if !low { e.at = s.low; e.flags = GHOST_HIGH } }
+    else { e.at = if (wide < 0) == low { s.high } else { s.low }; e.flags = if low { PAIR_LOW } else { PAIR_HIGH } }
+    if e.flags != 0 && s.used { e.to = if e.is_high() { s.high_to } else { s.low_to }; e.flags |= HELD } else { e.to = mul16(e.at, scale) }
+    e
+}
+/// Puts a stem into the zone one of its sides lies in.
+@overflow(wrap)
+fn CffSize.catch_stem(z: CffSize, mut low: CffEdge, mut high: CffEdge) -> bool {
+    let by: Option<i32> = .None
+    for v in z.zones {
+        let e = if v.low { low } else { high }
+        if e.flags == 0 || e.at < v.bottom - z.fuzz || e.at > v.top + z.fuzz { continue }
+        let to = if z.flush { v.to } else {
+            let near = whole16(e.to)
+            if v.low { if v.top - e.at >= z.shift { std.num.min(near, v.to - 0x10000) } else { near } }
+            else if e.at - v.bottom >= z.shift { std.num.max(near, v.to + 0x10000) } else { near }
+        }
+        by = .Some(to - e.to)
+        break
+    }
+    if by is .Some(d) {
+        if low.flags != 0 { low.to += d; low.flags |= HELD }
+        if high.flags != 0 { high.to += d; high.flags |= HELD }
+        return true
+    }
+    false
+}
+
+/// Which heights go where.
+struct CffMap {
+    edges: Vec<CffEdge>
+    ready: bool
+    scale: i32
+}
+fn CffMap.new(scale: i32) -> CffMap { CffMap { edges: [], ready: false, scale } }
+@overflow(wrap)
+fn CffMap.place(m: CffMap, y: i32) -> i32 {
+    if m.edges.len() == 0 { return mul16(y, m.scale) }
+    let k: u64 = 0
+    while k + 1 < m.edges.len() && y >= m.edges[k + 1].at { k += 1 }
+    while k > 0 && y < m.edges[k].at { k -= 1 }
+    let e = m.edges[k]
+    mul16(y - e.at, if y < e.at { m.scale } else { e.scale }) + e.to
+}
+/// Adds a stem or a single side, unless it is in the way of another. `first` tells where a stem without a place would go, once it is ready.
+@overflow(wrap)
+fn CffMap.add(mut m: CffMap, low: CffEdge, high: CffEdge, first: CffMap) {
+    let pair = low.flags != 0 && high.flags != 0
+    let (a, b) = (if low.flags == 0 { high } else { low }, high)
+    let more: u64 = if pair { 2 } else { 1 }
+    if pair && high.at < low.at || m.edges.len() + more > 96 { return }
+    let k: u64 = 0
+    while k < m.edges.len() && m.edges[k].at < a.at { k += 1 }
+    if k < m.edges.len() {
+        let next = m.edges[k]
+        if next.at == a.at || pair && next.at <= b.at || next.flags & PAIR_HIGH != 0 { return }
+    }
+    if a.flags & HELD == 0 && first.ready {
+        if pair {
+            let mid = first.place(a.at + (b.at - a.at) / 2)
+            let half = mul16((b.at - a.at) / 2, m.scale)
+            a.to = mid - half
+            b.to = mid + half
+        } else { a.to = first.place(a.at) }
+    }
+    if k > 0 && a.to < m.edges[k - 1].to { return }
+    if k < m.edges.len() && (pair && b.to > m.edges[k].to || a.to > m.edges[k].to) { return }
+    for _ in 0..more { m.edges.push(a) }
+    let z = m.edges.len() - 1
+    while z >= k + more { m.edges[z] = m.edges[z - more]; z -= 1 }
+    m.edges[k] = a
+    if pair { m.edges[k + 1] = b }
+}
+/// Edges keep at least half a pixel between them.
+priv const GAP: i32 = 0x8000
+/// Moves every stem that has no place yet up or down, whichever is less, until one side is on a whole pixel.
+@overflow(wrap)
+fn CffMap.settle(mut m: CffMap) {
+    let later: Vec<(u64, i32)> = []
+    let i: u64 = 0
+    let n = m.edges.len()
+    while i < n {
+        let pair = m.edges[i].is_pair()
+        let j = if pair { i + 1 } else { i }
+        if m.edges[i].flags & HELD == 0 {
+            let (low, high) = (m.edges[i].to & 0xFFFF, m.edges[j].to & 0xFFFF)
+            let up = std.num.min(if low == 0 { 0 } else { 0x10000 - low }, if high == 0 { 0 } else { 0x10000 - high })
+            let down = 0 - std.num.min(low, high)
+            let roomy = j + 1 >= n || m.edges[j + 1].to >= m.edges[j].to + up + GAP
+            let deep = i == 0 || m.edges[i - 1].to <= m.edges[i].to + down - GAP
+            let by = if roomy { if deep && 0 - down < up { down } else { up } } else if deep { down } else { 0 }
+            // The next one may still make room above.
+            if !roomy && (!deep || up < 0 - down) && j + 1 < n && m.edges[j + 1].flags & HELD == 0 { later.push((j, up - by)) }
+            m.edges[i].to += by
+            if pair { m.edges[j].to += by }
+        }
+        if i > 0 { m.stretch(i) }
+        if pair { m.stretch(j) }
+        i = j + 1
+    }
+    let k = later.len()
+    while k > 0 {
+        k -= 1
+        let (j, by) = later[k]
+        if m.edges[j + 1].to < m.edges[j].to + by + GAP { continue }
+        m.edges[j].to += by
+        if m.edges[j].is_pair() { m.edges[j - 1].to += by }
+    }
+}
+@overflow(wrap)
+priv fn CffMap.stretch(mut m: CffMap, k: u64) {
+    let (a, b) = (m.edges[k - 1], m.edges[k])
+    if a.at != b.at { m.edges[k - 1].scale = div16(b.to - a.to, b.at - a.at) }
+}
+
+/// Which stems hold: a bit for each, the first one highest.
+@derive(Copy)
+struct CffMask {
+    low: u64 = 0xFFFFFFFFFFFFFFFF
+    high: u64 = 0xFFFFFFFFFFFFFFFF
+}
+priv fn CffMask.read(d: [u8], at: u64, len: u64) -> CffMask {
+    if len > 12 { return CffMask {} }
+    let m = CffMask { low: 0, high: 0 }
+    for k in 0..len { let b = be8(d, at + k); if k < 8 { m.low |= b << (56 - k * 8) } else { m.high |= b << (120 - k * 8) } }
+    m
+}
+fn CffMask.has(m: CffMask, k: u64) -> bool { if k < 64 { (m.low >> (63 - k)) & 1 != 0 } else { (m.high >> (127 - k)) & 1 != 0 } }
+
+/// The hints of a glyph while its outline is walked.
+struct CffHints {
+    size: CffSize
+    stems: Vec<CffStem>
+    mask: CffMask
+    /// The map of all stems, which says where the others are about.
+    first: CffMap
+    map: CffMap
+}
+/// The map of the stems in `mask`.
+fn CffHints.build(mut h: CffHints, mask: CffMask) -> CffMap {
+    if !h.first.ready { h.first = h.size.map(mut h.stems, CffMask {}, CffMap.new(h.size.scale)) }
+    h.size.map(mut h.stems, mask, h.first)
+}
+/// Without a `first` that is ready, this is the first one.
+@overflow(wrap)
+fn CffSize.map(z: CffSize, mut stems: Vec<CffStem>, mask: CffMask, first: CffMap) -> CffMap {
+    let m = CffMap.new(z.scale)
+    let none = CffEdge {}
+    if z.boxed {
+        let (low, high) = (BOX_LOW - 1, BOX_HIGH + 1)
+        m.add(CffEdge { flags: GHOST_LOW | HELD | MADE, at: low, to: whole16(mul16(low, z.scale)) - GAP, scale: z.scale, ..none }, none, first)
+        m.add(none, CffEdge { flags: GHOST_HIGH | HELD | MADE, at: high, to: whole16(mul16(high, z.scale)) + GAP, scale: z.scale, ..none }, first)
+    }
+    // Those in a zone come first, because they do not give way.
+    let rest: Vec<u64> = []
+    for k in 0..stems.len() {
+        if !mask.has(k) { continue }
+        let (low, high) = (stems[k].side(k, z.scale, true), stems[k].side(k, z.scale, false))
+        if low.flags & HELD != 0 || high.flags & HELD != 0 || z.catch_stem(mut low, mut high) { m.add(low, high, first) } else { rest.push(k) }
+    }
+    if !first.ready {
+        // The baseline stays, even if no stem says so.
+        let n = m.edges.len()
+        if n == 0 || m.edges[0].at > 0 || m.edges[n - 1].at < 0 { m.add(CffEdge { flags: GHOST_LOW | HELD | MADE, scale: z.scale, ..none }, none, first) }
+    } else {
+        for k in rest { m.add(stems[k].side(k, z.scale, true), stems[k].side(k, z.scale, false), first) }
+    }
+    m.settle()
+    if first.ready {
+        for e in m.edges {
+            if e.flags & MADE != 0 { continue }
+            if e.is_high() { stems[e.stem].high_to = e.to } else { stems[e.stem].low_to = e.to }
+            stems[e.stem].used = true
+        }
+    }
+    m.ready = true
+    m
+}
+/// Where a height goes, cut to 1/64 of a pixel.
+fn CffHints.place(mut h: CffHints, y: i32) -> i32 {
+    if !h.map.ready { h.map = h.build(h.mask) }
+    h.map.place(y) & -0x400
+}
+
+/// Something a glyph says about its stems, and how many steps of its outline come before that.
+@derive(Copy)
+struct CffNote {
+    steps: u64
+    kind: CffSaid
+    /// The sides of a stem.
+    low: i32 = 0
+    high: i32 = 0
+    /// Where a mask lies in the file.
+    at: u64 = 0
+    len: u64 = 0
+}
+@derive(Copy)
+enum CffSaid { Stem, Mask, Counter }
+
+/// Adds a CFF glyph's hinted outline to `out`, in pixels with y down. `size` is in 1/64 of a pixel.
+@overflow(wrap)
+fn Font.cff_hinted(f: Font, glyph: u64, size: i32, mut out: kilat.geom.Path) {
+    let d: [u8] = f.data
+    let raw = kilat.geom.Path.new()
+    let (notes, private) = f.cff_plot(glyph, true, mut raw)
+    let scale = (div16(size, f.units.to_i32()) + 32) / 64
+    let h = CffHints { size: CffLines.read(d, private).at(scale), stems: [], mask: CffMask {}, first: CffMap.new(scale), map: CffMap.new(scale) }
+    let (n, at) = (0u64, 0u64)
+    let (sx, sy, tx, ty) = (0i32, 0i32, 0i32, 0i32)
+    let (px, py) = (0i32, 0i32)
+    let open = false
+    for v in 0..raw.verbs.len() {
+        while n < notes.len() && notes[n].steps <= v { h.hear(d, notes[n]); n += 1 }
+        let verb = raw.verbs[v]
+        if verb == 4 { if open { out.close() }; continue }
+        let count: u64 = if verb == 3 { 3 } else { 1 }
+        let to: [i32; 6] = [0; 6]
+        for k in 0..count {
+            to[k * 2] = mul16(units16(raw.pts[at + k * 2]), scale) & -0x400
+            to[k * 2 + 1] = h.place(0 - units16(raw.pts[at + k * 2 + 1]))
+        }
+        let (x, y) = (units16(raw.pts[at]), units16(raw.pts[at + 1]))
+        at += count * 2
+        if verb == 0 {
+            sx = x
+            sy = y
+            tx = to[0]
+            ty = to[1]
+            px = tx
+            py = ty
+            open = false
+            continue
+        }
+        if verb == 1 {
+            // Lines that lead nowhere, and the one back to the start, are left out.
+            if to[0] == px && to[1] == py { continue }
+            if v + 1 < raw.verbs.len() && raw.verbs[v + 1] == 4 && (x == sx && y == sy || to[0] == tx && to[1] == ty) { continue }
+        }
+        if !open { out.move_to(pixels16(tx), pixels16(0 - ty)); open = true }
+        if verb == 1 { out.line_to(pixels16(to[0]), pixels16(0 - to[1])) }
+        else { out.cubic_to(pixels16(to[0]), pixels16(0 - to[1]), pixels16(to[2]), pixels16(0 - to[3]), pixels16(to[4]), pixels16(0 - to[5])) }
+        px = to[count * 2 - 2]
+        py = to[count * 2 - 1]
+    }
+}
+priv fn units16(v: f32) -> i32 { (v * 65536.0).to_i32() }
+priv fn pixels16(v: i32) -> f32 { v.to_f32() / 65536.0 }
+
+fn CffHints.hear(mut h: CffHints, d: [u8], n: CffNote) {
+    match n.kind {
+        // Once a point has its place, no stem can join.
+        .Stem => if h.stems.len() < 96 && !h.map.ready { h.stems.push(CffStem { low: n.low, high: n.high }) }
+        .Mask => {
+            let m = CffMask.read(d, n.at, n.len)
+            if m.low != h.mask.low || m.high != h.mask.high { h.mask = m; h.map.ready = false }
+        }
+        // Places these stems and forgets the map.
+        .Counter => { let _ = h.build(CffMask.read(d, n.at, n.len)) }
+    }
+}
+
+test "decimal numbers of a DICT" {
+    let read = [0xA0u8, 0x39, 0x62, 0x5F, 0xE2, 0xA2, 0x5F, 0x0A, 0x14, 0x05, 0x41, 0xC3, 0xFF]
+    let c = Cursor { at: 0, end: 13 }
+    assert decimal(read, mut c, true) == 2597 && c.at == 4
+    assert decimal(read, mut c, false) == -147456 && c.at == 7
+    assert decimal(read, mut c, false) == 9 && c.at == 13
+}
+// The numbers are those of FreeType 2.13.2 for a font made with these zones and stems.
+test "stems of a CFF letter go to whole pixels and heights between them are stretched" {
+    let u: i32 = 0x10000
+    let l = CffLines { tops: [(-15 * u, 0), (520 * u, 535 * u), (715 * u, 730 * u)], lows: [(-220 * u, -205 * u)], family_tops: [], family_lows: [], scale: 2597, shift: 7 * u, fuzz: u, group: 0 }
+    for (size, want) in [(736i32, [0i32, 55, 127, 192, 243, 296, 328, 384]), (1472, [0, 110, 234, 344, 448, 579, 657, 768]), (4096, [-64, 243, 606, 929, 1216, 1624, 1868, 2176])] {
+        let scale = (div16(size, 1000) + 32) / 64
+        let h = CffHints { size: l.at(scale), stems: [], mask: CffMask {}, first: CffMap.new(scale), map: CffMap.new(scale) }
+        for (low, high) in [(-15i32, 60i32), (230, 300), (460, 535)] { h.stems.push(CffStem { low: low * u, high: high * u }) }
+        let got: Vec<i32> = []
+        for y in [-15i32, 60, 150, 230, 300, 400, 460, 535] { got.push(h.place(y * u) >> 10) }
+        assert got == want
+    }
+}

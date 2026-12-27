@@ -1,0 +1,206 @@
+/// Files from the web. They are fetched with curl when a page first asks for them, and kept for the next time (`web.sh`).
+namespace kilat.dom
+
+/// Is this an address on the web?
+pub fn is_web(url: str) -> bool { url.starts_with("http://") || url.starts_with("https://") || url.starts_with("//") }
+
+/// An address the way it is asked for: whole, and without what only the page needs.
+priv fn asked_as(url: str) -> str {
+    let end = std.text.find(url, "#") ?? url.len()
+    let u = url[0..end].clone().replace(" ", "%20")
+    if u.starts_with("//") { "https:$u" } else { u }
+}
+
+/// A short name for an address.
+@overflow(wrap) priv fn mark_of(u: str) -> str {
+    let (a, b): (u64, u64) = (0xcbf29ce484222325, 0x9e3779b97f4a7c15)
+    for i in 0..u.len() { a = (a ^ u.byte(i).to_u64()) * 1099511628211; b = ((b ^ a) * 0xbf58476d1ce4e5b9).rotate_left(27) }
+    "$a-$b"
+}
+
+/// Where a file from the web is kept. Its ending stays, because other programs look at it.
+priv fn Files.kept_as(f: Files, u: str) -> str {
+    let end = std.text.find(u, "?") ?? u.len()
+    let dot = end
+    let k = end
+    while k > 0 && u.byte(k - 1) != '/' { k -= 1; if u.byte(k) == '.' { dot = k; break } }
+    let tail: str = ""
+    if dot + 6 >= end && dot + 1 < end { tail = u[dot..end].clone(); for i in 1..tail.len() { if !is_alpha(tail.byte(i)) && !is_digit(tail.byte(i)) { tail = ""; break } } }
+    "${f.web}/${mark_of(u)}$tail"
+}
+priv fn Files.fresh(f: Files, mark: str) -> bool needs { std.sys.Fs } { if (try std.sys.Fs.stat(mark)).ok() is .Some(s) { s.modified.ns > f.now } else { false } }
+
+/// Fetches all of these at the same time.
+priv fn Files.fetch(f: Files, list: Vec<str>) needs { std.sys.Fs, kilat.media.Pipe } {
+    if list.len() == 0 { return }
+    let _ = (try std.sys.Fs.make_dir_all(f.web)).ok()
+    let c: str = "now=${f.now / 1000000000}\n$FETCH\n"
+    for i in 0..list.len() {
+        c.push("get ${kilat.media.quoted(list[i])} ${kilat.media.quoted(f.kept_as(list[i]))} $i &\n")
+        // No server has to answer a hundred questions at once.
+        if i % 16 == 15 { c.push("wait\n") }
+    }
+    c.push("wait\n")
+    let _ = kilat.media.output(c)
+}
+
+/// The place on disk of a file from the web, or nothing when it cannot be had.
+fn Files.fetched(f: Files, url: str) -> Option<str> needs { std.sys.Fs, kilat.media.Pipe } {
+    if f.web == "" { return .None }
+    let u = asked_as(url)
+    let at = f.kept_as(u)
+    if f.fresh("$at.til") { return .Some(at) }
+    if !f.fresh("$at.no") { f.fetch([u]) }
+    if f.fresh("$at.til") { .Some(at) } else { .None }
+}
+
+/// Fetches the addresses in a list at once, one in a line, before they are read one after the other.
+fn Files.ahead(f: Files, lines: str) needs { std.sys.Fs, kilat.media.Pipe } {
+    if f.web == "" { return }
+    let list: Vec<str> = []
+    for l in lines.split("\n") { if is_web(l) { let u = asked_as(l.clone()); let at = f.kept_as(u); if !list.contains(u) && !f.fresh("$at.til") && !f.fresh("$at.no") { list.push(u) } } }
+    f.fetch(list)
+}
+
+/// Fetches at once what a text names in plain sight: scripts, stylesheets, pictures, clips and sounds. What scripts ask for later is fetched when they do.
+pub fn Files.gather(f: Files, s: str) needs { std.sys.Fs, kilat.media.Pipe } {
+    if f.web == "" { return }
+    let list: Vec<str> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let a = std.text.find_from(s, "//", i) ?? s.len()
+        if a == s.len() { break }
+        i = a + 2
+        let from = if says(s, a, "https:") { a - 6 } else if says(s, a, "http:") { a - 5 } else { a }
+        let q = if from > 0 && (s.byte(from - 1) == '"' || s.byte(from - 1) == '\'') { from - 1 } else { from }
+        if !(says(s, q, "src=") || says(s, q, "poster=") || says(s, q, "url(") || (says(s, q, "href=") && links_sheet(s, q))) { continue }
+        let to = a
+        while to < s.len() { let b = s.byte(to); if b <= 32 || b == '"' || b == '\'' || b == ')' || b == '<' || b == '>' { break }; to += 1 }
+        i = to
+        let u = asked_as(s[from..to].clone().replace("&amp;", "&"))
+        // Sheets of fonts name a file for every script of the world. The few that a page needs are fetched when it does.
+        if u.contains("://fonts.gstatic.com/") || list.contains(u) { continue }
+        let at = f.kept_as(u)
+        if !f.fresh("$at.til") && !f.fresh("$at.no") { list.push(u) }
+    }
+    f.fetch(list)
+}
+/// Does this word stand right before a place, in small letters or in capital ones?
+priv fn says(s: str, at: u64, word: str) -> bool {
+    if at < word.len() || at > s.len() { return false }
+    for i in 0..word.len() { if s.byte(at - word.len() + i) | 32 != word.byte(i) | 32 { return false } }
+    true
+}
+/// Does this place in a text belong to a <link> for a stylesheet?
+priv fn links_sheet(s: str, at: u64) -> bool {
+    let a = at
+    while a > 0 && s.byte(a) != '<' { a -= 1 }
+    let b = std.text.find_from(s, ">", at) ?? s.len()
+    let tag = lower(s[a..b].clone())
+    tag.starts_with("<link") && tag.contains("stylesheet")
+}
+
+/// What an address in a stylesheet means for the page. `base` is where the sheet comes from.
+fn seen_from(base: str, url: str) -> str {
+    let colon = std.text.find(url, ":") ?? url.len()
+    let slash = std.text.find(url, "/") ?? url.len()
+    if base == "" || url == "" || url.starts_with("#") || url.starts_with("//") || colon < slash { return url.clone() }
+    let web = is_web(base)
+    if url.starts_with("/") {
+        if !web { return url.clone() }
+        let from = (std.text.find(base, "//") ?? 0) + 2
+        let host = std.text.find_from(base, "/", from) ?? base.len()
+        return "${base[0..host]}$url"
+    }
+    let to: u64 = 0
+    let end = std.text.find(base, "?") ?? base.len()
+    for i in 0..end { if base.byte(i) == '/' { to = i + 1 } }
+    "${base[0..to]}$url"
+}
+/// A stylesheet whose addresses hold from the page instead of from its own place.
+fn rebased(css: str, base: str) -> str {
+    if seen_from(base, "x") == "x" { return css.clone() }
+    let out: str = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < css.len() {
+        let a = std.text.find_from(css, "url(", i) ?? css.len()
+        if a == css.len() { break }
+        let k = a + 4
+        while k < css.len() && is_space(css.byte(k)) { k += 1 }
+        let quote: u8 = if k < css.len() && (css.byte(k) == '"' || css.byte(k) == '\'') { css.byte(k) } else { 0 }
+        if quote != 0 { k += 1 }
+        let e = k
+        while e < css.len() && (if quote != 0 { css.byte(e) != quote } else { css.byte(e) != ')' && !is_space(css.byte(e)) }) { e += 1 }
+        out.push(css[from..k])
+        out.push(seen_from(base, css[k..e].clone()))
+        from = e
+        i = e
+    }
+    out.push(css[from..])
+    out
+}
+
+/// A stylesheet with the sheets it imports in the places where it imports them.
+fn Page.with_imports(mut p: Page, css: str, base: str, deep: u32) -> str needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    if !css.contains("@import") { return rebased(css, base) }
+    let s = strip_comments(css)
+    let out: str = ""
+    let i: u64 = 0
+    // They stand at the top. Only `@charset` and the names of layers may come before them.
+    while i < s.len() {
+        while i < s.len() && is_space(s.byte(i)) { i += 1 }
+        let end = scan(s, i, ';', '{', '{')
+        let head = s[i..end].trim()
+        if end >= s.len() && !head.starts_with("@import") || end < s.len() && s.byte(end) == '{' { break }
+        if head.starts_with("@import") {
+            let rest = head[7..].trim()
+            let to = if says(rest, 4, "url(") { std.num.min(rest.len(), scan(rest, 4, ')', ')', ')') + 1) } else if rest.len() > 0 { std.num.min(rest.len(), (std.text.find_from(rest, if rest.byte(0) == '"' { "\"" } else { "'" }, 1) ?? rest.len()) + 1) } else { 0u64 }
+            let url = unquote(if rest.starts_with("\"") || rest.starts_with("'") { rest[0..to].clone() } else if to > 5 { rest[4..to - 1].clone() } else { "" })
+            let inner = if deep < 8 && url != "" { p.sheet_from(seen_from(base, url), deep + 1) } else { "" }
+            // What follows the address says when the sheet counts, and in which layer.
+            let (more, tail): (str, str) = (rest[to..].trim(), "")
+            if lower(more).starts_with("layer") {
+                let e = if more.len() > 5 && more.byte(5) == '(' { scan(more, 6, ')', ')', ')') } else { 5u64 }
+                out.push("@layer ${if e > 6 { more[6..e].clone() } else { "" }}{")
+                tail.push("}")
+                more = if e + 1 < more.len() { more[if e > 5 { e + 1 } else { e }..].trim() } else { "" }
+            }
+            if lower(more).starts_with("supports(") {
+                let e = scan(more, 9, ')', ')', ')')
+                let asks = more[9..e].trim()
+                out.push("@supports ${if asks.starts_with("(") || lower(asks).starts_with("not") { asks } else { "($asks)" }}{")
+                tail.push("}")
+                more = if e + 1 < more.len() { more[e + 1..].trim() } else { "" }
+            }
+            if more != "" { out.push("@media $more{"); tail.push("}") }
+            out.push(inner)
+            out.push(tail)
+        } else if head.starts_with("@layer") { out.push("$head;") } else if !head.starts_with("@charset") && head != "" { break }
+        i = std.num.min(s.len(), end + 1)
+    }
+    out.push(rebased(s[std.num.min(i, s.len())..].clone(), base))
+    out
+}
+/// The text of a stylesheet in a file, ready to be read as if it stood on the page.
+fn Page.sheet_from(mut p: Page, href: str, deep: u32) -> str needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    if p.links.lookup(href) is .Some(t) { return t }
+    let text: str = ""
+    if p.files.read(href) is .Some(b) { text = p.with_imports(p.files.take_blobs(std.text.from_utf8(b) ?? ""), href, deep) } else { std.sys.Stdio.eprintln("stylesheet not found: $href") }
+    p.links.insert(href.clone(), text.clone())
+    text
+}
+
+test "addresses keep their ending" {
+    let f = Files { base: ".", blobs: [], made: Map.new(), web: "/w" }
+    assert f.kept_as("https://a.example/b/clip.mp4?x=1").ends_with(".mp4")
+    assert !f.kept_as("https://a.example/b/v1.2/clip").contains(".")
+    assert f.kept_as("https://a.example/x.png") != f.kept_as("https://a.example/y.png")
+    assert asked_as("//a.example/x y#z") == "https://a.example/x%20y"
+    assert says("<img SRC=", 9, "src=") && !says("— x=", 6, "src=") && !says("c=", 2, "src=")
+    assert links_sheet("<p><link href=\"//a\" rel=\"stylesheet\">", 14) && !links_sheet("<link rel=stylesheet href=x><a href=\"//a\">", 38)
+    assert seen_from("https://a.example/css/x.css?v=1", "../f/y.woff2") == "https://a.example/css/../f/y.woff2"
+    assert seen_from("https://a.example/css/x.css", "/y.png") == "https://a.example/y.png" && seen_from("css/x.css", "y.png") == "css/y.png"
+    assert seen_from("css/x.css", "data:image/png,a/b") == "data:image/png,a/b" && seen_from("css/x.css", "#a") == "#a"
+    assert rebased("a{b:url( 'c.png' ) url(d.png)}", "x/y.css") == "a{b:url( 'x/c.png' ) url(x/d.png)}"
+}

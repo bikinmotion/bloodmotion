@@ -1,0 +1,1036 @@
+namespace kilat.font
+
+// The light auto-hinter: `autohint` of `skrifa` 0.48, with which Chrome 158 hints on Linux, and which follows FreeType's.
+// An outline moves up and down only, so that the lines letters stand on and reach up to, and the stems that lie flat, come to whole pixels.
+// All numbers are whole: places in the font's units or in 1/64 of a pixel, scales in 1/65536. Rounding follows the original to the last bit, and so do its quirks.
+
+/// a / b, where a half goes away from zero. The greatest number there is when b is 0.
+@overflow(wrap)
+priv fn ratio(a: i64, b: i64) -> i32 {
+    if b == 0 { return if a < 0 { 0 - 0x7FFFFFFF } else { 0x7FFFFFFF } }
+    let (p, q) = (std.i64.abs(a), std.i64.abs(b))
+    let n = ((p + (q >> 1)) / q).to_i32()
+    if (a < 0) != (b < 0) { 0 - n } else { n }
+}
+/// a * b, where one of them is a scale.
+@inline @overflow(wrap)
+priv fn mul16(a: i32, b: i32) -> i32 {
+    let ab = a.to_i64() * b.to_i64()
+    ((ab + 0x8000 - if ab < 0 { 1 } else { 0 }) >> 16).to_i32()
+}
+/// a / b as a scale.
+@overflow(wrap)
+priv fn div16(a: i32, b: i32) -> i32 { ratio(a.to_i64() << 16, b.to_i64()) }
+@overflow(wrap)
+priv fn mul_div(a: i32, b: i32, c: i32) -> i32 { ratio(a.to_i64() * b.to_i64(), c.to_i64()) }
+/// The nearest whole pixel.
+@inline @overflow(wrap)
+priv fn whole(a: i32) -> i32 { (a + 32) & -64 }
+
+/// Ways a line can go: 1 right, -1 left, 2 up, -2 down. `ASKEW` is none of them. Two that go against each other add up to 0.
+priv const ASKEW: i32 = 4
+/// No point, no segment, no edge.
+priv const NOBODY: u64 = 0xFFFFFFFFFFFFFFFF
+
+@overflow(wrap)
+priv fn way_of(dx: i32, dy: i32) -> i32 {
+    let (way, long, short) = if dy >= dx {
+        if dy >= 0 - dx { (2i32, dy, dx) } else { (-1i32, 0 - dx, dy) }
+    } else if dy >= 0 - dx { (1i32, dx, dy) } else { (-2i32, 0 - dy, dx) }
+    if long <= 14 * std.i32.abs(short) { ASKEW } else { way }
+}
+/// Whether two ways lie on one line. `major` is one that is not askew.
+@inline
+priv fn along(way: i32, major: i32) -> bool { way == major || way == 0 - major }
+
+/// A point of an outline at work.
+@derive(Copy)
+struct HintPoint {
+    /// Where the font has it, y up.
+    fx: i32
+    fy: i32
+    /// The same in 1/64 of a pixel, and where hinting puts it.
+    ox: i32 = 0
+    oy: i32 = 0
+    x: i32 = 0
+    y: i32 = 0
+    /// Across the lines looked for and along them.
+    u: i32 = 0
+    v: i32 = 0
+    /// The way the outline comes here and the way it goes on.
+    came: i32 = ASKEW
+    goes: i32 = ASKEW
+    on: bool
+    /// Follows its neighbours, because it has no corner of its own.
+    weak: bool = false
+    /// Has its place already.
+    set: bool = false
+    next: u64 = 0
+    prev: u64 = 0
+    /// The neighbours that are not too near.
+    fore: u64 = 0
+    back: u64 = 0
+}
+/// A closed line, from its first point to its last.
+@derive(Copy)
+struct Ring {
+    first: u64
+    last: u64
+}
+/// A glyph at work.
+struct HintShape {
+    units: i32
+    /// 1 when it runs clockwise, -1 when it does not, 0 when nobody knows.
+    spin: i32
+    points: Vec<HintPoint>
+    rings: Vec<Ring>
+}
+
+/// A glyph's outline in whole units, with the pen at 0.
+fn HintShape.of(f: Font, coords: [i32], glyph: u64) -> HintShape {
+    let p = Points.new()
+    let w = Work.new()
+    w.whole = true
+    let pen = f.load(coords, glyph, mut p, mut w, 0)
+    HintShape.from(p, pen.left, f.units.to_i32())
+}
+fn HintShape.from(p: Points, left: f32, units: i32) -> HintShape {
+    let s = HintShape { units, spin: 0, points: Vec.with_capacity(p.xs.len()), rings: [] }
+    let from: u64 = 0
+    for end in p.ends {
+        if end <= from { continue }
+        s.rings.push(Ring { first: from, last: end - 1 })
+        for k in from..end {
+            s.points.push(HintPoint { fx: short(p.xs[k] - left), fy: short(p.ys[k]), on: p.on[k], next: if k + 1 == end { from } else { k + 1 }, prev: if k == from { end - 1 } else { k - 1 } })
+        }
+        from = end
+    }
+    s
+}
+
+/// A place that fits into 16 bits, as fonts have them.
+priv fn short(v: f32) -> i32 { std.num.clamp(v.to_i32(), -32768, 32767) }
+
+/// Finds out which way the outline goes at every point, and which points matter.
+@overflow(wrap)
+fn HintShape.study(mut s: HintShape) {
+    s.find_ways(20 * s.units / 2048)
+    s.find_weak()
+    let area: i64 = 0
+    for r in s.rings {
+        let q = s.points[r.last]
+        for k in r.first..=r.last {
+            let p = s.points[k]
+            area += (p.fy - q.fy).to_i64() * (p.fx.to_i64() + q.fx.to_i64())
+            q = p
+        }
+    }
+    s.spin = if area > 0 { 1 } else if area < 0 { -1 } else { 0 }
+}
+
+/// Steps shorter than `near` do not count as a way of their own.
+@overflow(wrap)
+priv fn HintShape.find_ways(mut s: HintShape, near: i32) {
+    for q in 0..s.rings.len() {
+        let r = s.rings[q]
+        // Begin where a long step ends.
+        let first = r.first
+        let prev = s.points[first].prev
+        while prev != r.first {
+            let (a, b) = (s.points[prev], s.points[first])
+            if std.i32.abs(b.fx - a.fx) + std.i32.abs(b.fy - a.fy) >= 2 * near - 1 { break }
+            first = prev
+            prev = a.prev
+        }
+        s.points[first].fore = first
+        s.points[first].back = first
+        let (at, next) = (first, first)
+        let (dx, dy) = (0i32, 0i32)
+        loop {
+            let here = s.points[next]
+            next = here.next
+            dx += s.points[next].fx - here.fx
+            dy += s.points[next].fy - here.fy
+            if std.i32.abs(dx) + std.i32.abs(dy) < near {
+                s.points[next].weak = true
+                if next == first { break }
+                continue
+            }
+            let way = way_of(dx, dy)
+            s.points[next].came = way
+            s.points[next].back = at
+            s.points[at].fore = next
+            s.points[at].goes = way
+            let k = s.points[at].next
+            while k != next {
+                s.points[k].came = way
+                s.points[k].goes = way
+                k = s.points[k].next
+            }
+            at = next
+            s.points[at].fore = first
+            s.points[first].back = at
+            dx = 0
+            dy = 0
+            if next == first { break }
+        }
+    }
+}
+
+/// Marks the points that only lie on the way between others.
+@overflow(wrap)
+priv fn HintShape.find_weak(mut s: HintShape) {
+    for k in 0..s.points.len() {
+        let p = s.points[k]
+        if p.weak || p.came != ASKEW || p.goes != ASKEW { continue }
+        let (a, b) = (s.points[p.back], s.points[p.fore])
+        // Coming and going in the same quarter.
+        if ((p.fx - a.fx) ^ (b.fx - p.fx)) >= 0 && ((p.fy - a.fy) ^ (b.fy - p.fy)) >= 0 { s.skip(k) }
+    }
+    for k in 0..s.points.len() {
+        let p = s.points[k]
+        if p.weak { continue }
+        if !p.on || p.came + p.goes == 0 || p.came == p.goes && p.goes != ASKEW { s.points[k].weak = true; continue }
+        if p.came != p.goes { continue }
+        let (a, b) = (s.points[p.back], s.points[p.fore])
+        let straight = span(b.fx - a.fx, b.fy - a.fy)
+        if span(p.fx - a.fx, p.fy - a.fy) + span(b.fx - p.fx, b.fy - p.fy) - straight < straight >> 4 { s.skip(k) }
+    }
+}
+priv fn HintShape.skip(mut s: HintShape, k: u64) {
+    let (a, b) = (s.points[k].back, s.points[k].fore)
+    s.points[k].weak = true
+    s.points[a].fore = b
+    s.points[b].back = a
+}
+/// About how long a step is.
+@overflow(wrap)
+priv fn span(dx: i32, dy: i32) -> i32 {
+    let (x, y) = (std.i32.abs(dx), std.i32.abs(dy))
+    if x > y { x + ((3 * y) >> 3) } else { y + ((3 * x) >> 3) }
+}
+
+/// Brings the outline to its size, without any hinting.
+fn HintShape.scale(mut s: HintShape, x: i32, y: i32) {
+    for k in 0..s.points.len() {
+        let p = s.points[k]
+        let (ox, oy) = (mul16(p.fx, x), mul16(p.fy, y))
+        s.points[k] = HintPoint { ox, oy, x: ox, y: oy, ..p }
+    }
+}
+
+/// Adds the outline to `out` in pixels, y down. Points between two control points are halves in 1/64, cut toward zero.
+@overflow(wrap)
+fn HintShape.trace(s: HintShape, mut out: kilat.geom.Path) {
+    for r in s.rings {
+        let (a, z) = (s.points[r.first], s.points[r.last])
+        let (first, stop) = (r.first, r.last + 1)
+        let (sx, sy) = (a.x, a.y)
+        if a.on { first += 1 } else if z.on { sx = z.x; sy = z.y; stop -= 1 } else { sx = (a.x + z.x) / 2; sy = (a.y + z.y) / 2 }
+        out.move_to(pixels(sx), pixels(0 - sy))
+        let bent = false
+        let (cx, cy) = (0i32, 0i32)
+        for k in first..stop {
+            let p = s.points[k]
+            if p.on {
+                if bent { out.quad_to(pixels(cx), pixels(0 - cy), pixels(p.x), pixels(0 - p.y)) } else { out.line_to(pixels(p.x), pixels(0 - p.y)) }
+                bent = false
+                continue
+            }
+            if bent { out.quad_to(pixels(cx), pixels(0 - cy), pixels((cx + p.x) / 2), pixels(0 - (cy + p.y) / 2)) }
+            cx = p.x
+            cy = p.y
+            bent = true
+        }
+        if bent { out.quad_to(pixels(cx), pixels(0 - cy), pixels(sx), pixels(0 - sy)) }
+        out.close()
+    }
+}
+@inline
+priv fn pixels(v: i32) -> f32 { v.to_f32() / 64.0 }
+
+/// What is true of a segment or an edge: it is bent, it has its place, its line is neither top nor bottom.
+priv const BENT: u8 = 1
+priv const DONE: u8 = 2
+priv const NEITHER: u8 = 4
+
+/// Points in a row that lie on one level.
+@derive(Copy)
+struct Segment {
+    flags: u8 = 0
+    way: i32
+    /// Its level and how far its points are from it.
+    at: i32 = 0
+    off: i32 = 0
+    /// How far it reaches along the level, and a length that counts a part of what comes before and after.
+    low: i32 = 0
+    high: i32 = 0
+    long: i32 = 0
+    /// The segment on the other side of the stem, or the one that this is the serif of, and how well they fit. Less is better.
+    link: u64 = NOBODY
+    serif: u64 = NOBODY
+    score: i32 = 32000
+    share: i32 = 0
+    first: u64
+    last: u64
+    /// Its edge and the next segment of that.
+    edge: u64 = NOBODY
+    next: u64 = NOBODY
+}
+/// Segments on one level.
+@derive(Copy)
+struct Edge {
+    flags: u8 = 0
+    way: i32
+    /// Its level in units, in 1/64 of a pixel, and where it goes.
+    at: i32
+    was: i32
+    to: i32
+    /// The whole pixel its zone has, when it lies in one.
+    zoned: bool = false
+    zone: i32 = 0
+    link: u64 = NOBODY
+    serif: u64 = NOBODY
+    /// The scale from here to the next edge, once somebody asked.
+    scale: i32 = 0
+    first: u64
+    last: u64
+}
+
+/// The levels of an outline in one direction.
+struct Levels {
+    /// Whether levels are heights. Else they lie side by side.
+    up: bool
+    /// The way of segments that have the inside after them.
+    major: i32
+    segments: Vec<Segment>
+    edges: Vec<Edge>
+}
+fn Levels.of(s: HintShape, up: bool) -> Levels {
+    let major: i32 = if up { if s.spin == 1 { 1 } else { -1 } } else if s.spin == 1 { -2 } else { 2 }
+    Levels { up, major, segments: [], edges: [] }
+}
+
+/// How far the points of a segment reach.
+@derive(Copy)
+struct Reach {
+    from: i32 = 32000
+    to: i32 = -32000
+    low: i32 = 32000
+    high: i32 = -32000
+    low_on: bool = true
+    high_on: bool = true
+    /// The same for points on the outline alone.
+    first: i32 = 32000
+    last: i32 = -32000
+}
+fn Reach.of(p: HintPoint) -> Reach { Reach { from: p.u, to: p.u, low: p.v, high: p.v, low_on: p.on, high_on: p.on, first: if p.on { p.v } else { 32000 }, last: if p.on { p.v } else { -32000 } } }
+fn Reach.add(mut r: Reach, p: HintPoint) {
+    r.from = std.num.min(r.from, p.u)
+    r.to = std.num.max(r.to, p.u)
+    if p.v < r.low { r.low = p.v; r.low_on = p.on }
+    if p.v > r.high { r.high = p.v; r.high_on = p.on }
+    if p.on {
+        r.first = std.num.min(r.first, p.v)
+        r.last = std.num.max(r.last, p.v)
+    }
+}
+@overflow(wrap)
+fn Reach.write(r: Reach, mut g: Segment, bend: i32) {
+    g.at = (r.from + r.to) >> 1
+    g.off = (r.to - r.from) >> 1
+    if (!r.low_on || !r.high_on) && r.last - r.first < bend { g.flags |= BENT }
+    g.low = r.low
+    g.high = r.high
+    g.long = r.high - r.low
+}
+
+/// Finds the segments of an outline.
+@overflow(wrap)
+fn Levels.find_segments(mut a: Levels, mut s: HintShape) {
+    let bend = s.units / 14
+    for k in 0..s.points.len() {
+        let p = s.points[k]
+        s.points[k].u = if a.up { p.fy } else { p.fx }
+        s.points[k].v = if a.up { p.fx } else { p.fy }
+    }
+    let way: i32 = 0
+    for q in 0..s.rings.len() {
+        let r = s.rings[q]
+        let lone = r.first == r.last
+        let (at, end) = (r.first, r.last)
+        if along(s.points[at].goes, a.major) && along(s.points[end].goes, a.major) {
+            // In the middle of a segment: go back to where it begins.
+            end = at
+            loop {
+                at = s.points[at].prev
+                if !along(s.points[at].goes, a.major) { at = s.points[at].next; break }
+                if at == end { break }
+            }
+        }
+        end = at
+        let (now, old) = (Reach {}, Reach {})
+        let (mine, prior) = (0u64, NOBODY)
+        let (inside, passed) = (false, false)
+        loop {
+            let p = s.points[at]
+            if inside {
+                now.add(p)
+                if p.goes != way || at == end {
+                    if prior != NOBODY && a.segments[mine].first != a.segments[prior].last { prior = NOBODY }
+                    let g = a.segments[mine]
+                    if prior == NOBODY {
+                        g.last = at
+                        now.write(mut g, bend)
+                        a.segments[mine] = g
+                        prior = mine
+                        old = now
+                    } else {
+                        // It begins where the one before ends, so the two are one.
+                        let h = a.segments[prior]
+                        if s.points[h.last].came == p.came {
+                            now.from = std.num.min(now.from, old.from)
+                            now.to = std.num.max(now.to, old.to)
+                            if old.low < now.low { now.low = old.low; now.low_on = old.low_on }
+                            if old.high > now.high { now.high = old.high; now.high_on = old.high_on }
+                            now.first = std.num.min(now.first, old.first)
+                            now.last = std.num.max(now.last, old.last)
+                            h.last = at
+                            now.write(mut h, bend)
+                        } else if std.i32.abs(old.high - old.low) > std.i32.abs(now.high - now.low) {
+                            old.from = std.num.min(now.from, old.from)
+                            old.to = std.num.max(now.to, old.to)
+                            h.last = at
+                            h.at = (old.from + old.to) >> 1
+                            h.off = (old.to - old.from) >> 1
+                        } else {
+                            now.from = std.num.min(now.from, old.from)
+                            now.to = std.num.max(now.to, old.to)
+                            g.last = at
+                            now.write(mut g, bend)
+                            h = g
+                            old = now
+                        }
+                        a.segments[prior] = h
+                        a.segments.truncate(a.segments.len() - 1)
+                    }
+                    inside = false
+                }
+            }
+            if at == end {
+                if passed { break }
+                passed = true
+            }
+            if !inside && (along(p.goes, a.major) || lone) {
+                if a.segments.len() > 1000 { a.segments.clear(); return }
+                mine = a.segments.len()
+                way = p.goes
+                let g = Segment { way, first: at, last: at }
+                now = Reach.of(p)
+                inside = !lone
+                if lone {
+                    g.at = p.u
+                    g.low = p.v
+                    g.high = p.v
+                    if !p.on { g.flags = BENT }
+                }
+                a.segments.push(g)
+            }
+            at = p.next
+        }
+    }
+    a.stretch(s)
+}
+/// Segments grow by half of what the outline goes on in their direction, which tells stems from serifs.
+@overflow(wrap)
+priv fn Levels.stretch(mut a: Levels, s: HintShape) {
+    for k in 0..a.segments.len() {
+        let g = a.segments[k]
+        let (p, q) = (s.points[g.first], s.points[g.last])
+        let (before, after) = (s.points[p.prev].v, s.points[q.next].v)
+        if p.v < q.v {
+            if before < p.v { g.long += (p.v - before) >> 1 }
+            if after > q.v { g.long += (after - q.v) >> 1 }
+        } else {
+            if before > p.v { g.long += (before - p.v) >> 1 }
+            if after < q.v { g.long += (q.v - after) >> 1 }
+        }
+        a.segments[k].long = g.long
+    }
+}
+
+/// Finds the two sides of each stem. `widest` is the thickest stem the script has, 0 when nobody knows.
+@overflow(wrap)
+fn Levels.link(mut a: Levels, units: i32, widest: i32) {
+    let least = std.num.max(1, units * 8 / 2048)
+    let far = units * 6000 / 2048
+    for i in 0..a.segments.len() {
+        if a.segments[i].way != a.major { continue }
+        for k in 0..a.segments.len() {
+            let dist = a.segments[k].at - a.segments[i].at
+            if a.segments[k].way + a.major != 0 || dist <= 0 { continue }
+            let len = std.num.min(a.segments[i].high, a.segments[k].high) - std.num.max(a.segments[i].low, a.segments[k].low)
+            if len < least { continue }
+            let score = far / len + if widest == 0 { dist } else {
+                let over = (dist << 10) / widest - 1024
+                if over > 10000 { 32000 } else if over > 0 { over * over / 3000 } else { 0 }
+            }
+            if score < a.segments[i].score { a.segments[i].score = score; a.segments[i].link = k }
+            if score < a.segments[k].score { a.segments[k].score = score; a.segments[k].link = i }
+        }
+    }
+    // Who has chosen somebody that chose another is a serif of that other.
+    for i in 0..a.segments.len() {
+        let k = a.segments[i].link
+        if k == NOBODY { continue }
+        let back = a.segments[k].link
+        if back != i { a.segments[i].link = NOBODY; a.segments[i].serif = back }
+    }
+}
+/// The same for Chinese, Japanese and Korean glyphs, which have many stems side by side.
+@overflow(wrap)
+fn Levels.link_cjk(mut a: Levels, units: i32, scale: i32) {
+    let least = units * 8 / 2048
+    let near = div16(192, scale)
+    let n = a.segments.len()
+    for i in 0..n {
+        if a.segments[i].way != a.major { continue }
+        for k in 0..n {
+            let dist = a.segments[k].at - a.segments[i].at
+            if a.segments[k].way + a.major != 0 || dist < 0 { continue }
+            let len = std.num.min(a.segments[i].high, a.segments[k].high) - std.num.max(a.segments[i].low, a.segments[k].low)
+            if len < least { continue }
+            // Both are asked before either is changed.
+            let (one, two) = (a.segments[i].takes(dist, len), a.segments[k].takes(dist, len))
+            if one { a.segments[i].score = dist; a.segments[i].share = len; a.segments[i].link = k }
+            if two { a.segments[k].score = dist; a.segments[k].share = len; a.segments[k].link = i }
+        }
+    }
+    for i in 0..n {
+        let g = a.segments[i]
+        if g.score >= near || g.link == NOBODY { continue }
+        let l = a.segments[g.link]
+        if l.link != i || l.at <= g.at { continue }
+        for k in 0..n {
+            let g2 = a.segments[k]
+            if g2.at > g.at || i == k || g2.link == NOBODY { continue }
+            let l2 = a.segments[g2.link]
+            if l2.link != k || l2.at < l.at || g.at == g2.at && l.at == l2.at || g2.score <= g.score || g.score * 4 <= g2.score { continue }
+            if g.share < g2.share * 3 {
+                a.segments[i].link = NOBODY
+                a.segments[g.link].link = NOBODY
+                break
+            }
+            // A stem inside another: what was linked to the outer one is a serif of the inner one.
+            for j in 0..n {
+                let to = a.segments[j].link
+                if to == k { a.segments[j].link = NOBODY; a.segments[j].serif = g.link }
+                    else if to == g2.link { a.segments[j].link = NOBODY; a.segments[j].serif = i }
+            }
+        }
+    }
+    for i in 0..n {
+        let g = a.segments[i]
+        if g.link == NOBODY || a.segments[g.link].link == i { continue }
+        let other = a.segments[g.link]
+        a.segments[i].link = NOBODY
+        if other.score < near || g.score < other.score * 4 { a.segments[i].serif = other.link }
+    }
+}
+@overflow(wrap)
+priv fn Segment.takes(g: Segment, dist: i32, len: i32) -> bool { dist * 8 < g.score * 9 && (dist * 8 < g.score * 7 || g.share < len) }
+
+/// Gathers segments into edges, sorted by their level. Two levels closer than `close` units are one.
+@overflow(wrap)
+fn Levels.find_edges(mut a: Levels, latin: bool, down: bool, close: i32, scale: i32) {
+    a.edges.clear()
+    let reach = mul16(close, scale)
+    let near = if latin { div16(std.num.min(reach, 16), scale) } else if reach > 16 { div16(16, scale) } else { close }
+    let half = div16(32, scale)
+    for k in 0..a.segments.len() {
+        let g = a.segments[k]
+        // Latin edges need segments that are flat to half a pixel.
+        if latin && (g.off > half || g.way == ASKEW) { continue }
+        let e = a.edge_for(g, near, latin)
+        if e != NOBODY { a.join(k, e); continue }
+        let was = mul16(g.at, scale)
+        a.add_edge(Edge { way: g.way, at: g.at, was, to: was, first: k, last: k }, latin && down)
+        a.segments[k].next = k
+    }
+    if latin {
+        // Lone points go to the edge they lie on.
+        for k in 0..a.segments.len() {
+            let g = a.segments[k]
+            if g.way != ASKEW { continue }
+            if a.edges.find_index({ e => std.i32.abs(g.at - e.at) < near }) is .Some(e) { a.join(k, e) }
+        }
+    }
+    // Adding an edge moved others, so only now their places are known.
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        let k = e.first
+        loop {
+            a.segments[k].edge = i
+            if k == e.last { break }
+            k = a.segments[k].next
+            if k == NOBODY { k = e.last }
+        }
+    }
+    for i in 0..a.edges.len() { a.settle_edge(i) }
+}
+/// The edge a segment belongs to.
+@overflow(wrap)
+priv fn Levels.edge_for(a: Levels, g: Segment, near: i32, latin: bool) -> u64 {
+    let found = NOBODY
+    let best = std.i32.MAX
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        let dist = std.i32.abs(g.at - e.at)
+        if dist >= near || e.way != g.way || dist >= best { continue }
+        if latin { return i }
+        // The other sides of the stems have to make one edge too.
+        if g.link != NOBODY && !a.fits(a.segments[g.link].at, e, near) { continue }
+        best = dist
+        found = i
+    }
+    found
+}
+@overflow(wrap)
+priv fn Levels.fits(a: Levels, at: i32, e: Edge, near: i32) -> bool {
+    let k = e.first
+    loop {
+        let g = a.segments[k]
+        if g.link != NOBODY && std.i32.abs(at - a.segments[g.link].at) >= near { return false }
+        if g.next == e.first || g.next == NOBODY { return true }
+        k = g.next
+    }
+}
+/// The segments of an edge follow each other in a ring.
+priv fn Levels.join(mut a: Levels, k: u64, e: u64) {
+    let (first, last) = (a.edges[e].first, a.edges[e].last)
+    a.edges[e].last = k
+    a.segments[k].next = first
+    a.segments[last].next = k
+}
+priv fn Levels.add_edge(mut a: Levels, e: Edge, down: bool) {
+    a.edges.push(e)
+    let i = a.edges.len() - 1
+    while i > 0 {
+        let p = a.edges[i - 1]
+        if (if down { p.at > e.at } else { p.at < e.at }) { break }
+        // On one level the edges of the minor way come first.
+        if p.at == e.at && e.way == a.major { break }
+        a.edges[i] = p
+        i -= 1
+    }
+    a.edges[i] = e
+}
+/// Whether an edge is bent, and which edges it has to do with.
+@overflow(wrap)
+priv fn Levels.settle_edge(mut a: Levels, i: u64) {
+    let (bent, straight) = (0u64, 0u64)
+    let k = a.edges[i].first
+    let end = a.edges[i].last
+    loop {
+        let e = a.edges[i]
+        let g = a.segments[k]
+        if g.flags & BENT != 0 { bent += 1 } else { straight += 1 }
+        let serif = g.serif != NOBODY && a.segments[g.serif].edge != NOBODY && a.segments[g.serif].edge != i
+        if serif || g.link != NOBODY && a.segments[g.link].edge != NOBODY {
+            let (have, other) = if serif { (e.serif, a.segments[g.serif]) } else { (e.link, a.segments[g.link]) }
+            // Of two the nearer one.
+            let pick = if have != NOBODY && std.i32.abs(g.at - other.at) >= std.i32.abs(e.at - a.edges[have].at) { have } else { other.edge }
+            if serif { a.edges[i].serif = pick } else { a.edges[i].link = pick }
+        }
+        if k == end { break }
+        k = if g.next == NOBODY { end } else { g.next }
+    }
+    a.edges[i].flags = if bent > 0 && bent >= straight { BENT } else { 0 }
+    if a.edges[i].link != NOBODY { a.edges[i].serif = NOBODY }
+}
+
+/// A line that letters stand on or reach up to, in units: the level of flat letters, and that of round ones, which go a little further.
+@derive(Copy)
+struct Zone {
+    flat: i32
+    round: i32
+    /// The highest and the lowest point of the letters that showed it.
+    high: i32 = 0
+    low: i32 = 0
+    kind: u8
+}
+priv const Z_TOP: u8 = 2
+priv const Z_SUB: u8 = 4
+priv const Z_NEITHER: u8 = 8
+/// The one that sets the scale: the top of small letters.
+priv const Z_SCALE: u8 = 16
+priv const Z_LONG: u8 = 64
+/// Where a zone goes at one size.
+@derive(Copy)
+struct Fitted {
+    flat: i32 = 0
+    round: i32 = 0
+    live: bool = false
+}
+
+/// Gives the edges that lie in a zone the place of the zone.
+@overflow(wrap)
+fn Levels.find_zones(mut a: Levels, latin: bool, zones: [Zone], fitted: [Fitted], units: i32, scale: i32) {
+    let least = std.num.min(mul16(units / 40, scale), 32)
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        let best = least
+        for k in 0..zones.len() {
+            if !fitted[k].live { continue }
+            let (z, to) = (zones[k], fitted[k])
+            let top = z.kind & (Z_TOP | Z_SUB) != 0
+            let neither = z.kind & Z_NEITHER != 0
+            if (top == (e.way == a.major)) && !neither { continue }
+            let (flat, round) = (std.i32.abs(e.at - z.flat), std.i32.abs(e.at - z.round))
+            let other = !latin && flat > round
+            let dist = mul16(if other { round } else { flat }, scale)
+            if dist < best { best = dist; e.zoned = true; e.zone = if other { to.round } else { to.flat }; e.flags = (e.flags & ~NEITHER) | if neither { NEITHER } else { 0 } }
+            // A round edge past the flat level may lie in the round one.
+            if !latin || e.flags & BENT == 0 || dist == 0 || neither || top == (e.at < z.flat) { continue }
+            let past = mul16(round, scale)
+            if past < best { best = past; e.zoned = true; e.zone = to.round; e.flags &= ~NEITHER }
+        }
+        a.edges[i] = e
+    }
+}
+
+/// Puts every edge in its place: first those in zones, then stems, then the rest.
+fn Levels.place(mut a: Levels, latin: bool, down: bool) {
+    let anchor = a.place_zoned()
+    let (left, holds) = if latin { a.place_stems(anchor, down) } else { a.place_stems_cjk(anchor) }
+    let n = a.edges.len()
+    if !a.up && (n == 6 || n == 12) { a.even_out() }
+    if left == 0 && holds != NOBODY { return }
+    if latin { a.place_rest(holds, down) } else { a.place_rest_cjk(left) }
+}
+/// Moves an edge as far as `base` was moved.
+@overflow(wrap)
+priv fn Levels.follow(mut a: Levels, base: u64, i: u64) { a.edges[i].to = a.edges[base].to + (a.edges[i].was - a.edges[base].was) }
+
+/// Answers the first edge that got a place. The others hold on to it.
+priv fn Levels.place_zoned(mut a: Levels) -> u64 {
+    let anchor = NOBODY
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        if e.flags & DONE != 0 { continue }
+        if e.zoned && e.link != NOBODY && a.edges[e.link].zoned {
+            // Of two sides that both lie in a zone, one in a zone that is neither top nor bottom gives way.
+            let skip = if a.edges[e.link].flags & NEITHER != 0 { e.link } else if e.flags & NEITHER != 0 { i } else { NOBODY }
+            if skip != NOBODY { a.edges[skip].zoned = false; a.edges[skip].flags &= ~NEITHER }
+        }
+        let (base, other) = (i, e.link)
+        if !a.edges[i].zoned {
+            if e.link == NOBODY || !a.edges[e.link].zoned { continue }
+            base = e.link
+            other = i
+        }
+        if a.edges[base].flags & DONE != 0 { continue }
+        a.edges[base].to = a.edges[base].zone
+        a.edges[base].flags |= DONE
+        if other != NOBODY && !a.edges[other].zoned {
+            a.edges[other].flags |= DONE
+            a.follow(base, other)
+        }
+        if anchor == NOBODY { anchor = i }
+    }
+    anchor
+}
+
+/// The middle of a thin stem, on a pixel's middle or edge.
+@overflow(wrap)
+priv fn middle(at: i32, len: i32) -> i32 {
+    let c = whole(at)
+    let (below, above) = if len <= 64 { (32i32, 32i32) } else { (38i32, 26i32) }
+    if std.i32.abs(at - (c - below)) < std.i32.abs(at - (c + above)) { c - below } else { c + above }
+}
+/// Stems keep their thickness and come to whole pixels with one side, thin ones with their middle. Answers how many edges are left, and the edge the others hold on to.
+@overflow(wrap)
+priv fn Levels.place_stems(mut a: Levels, anchor: u64, down: bool) -> (u64, u64) {
+    let left: u64 = 0
+    let holds = anchor
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        if e.flags & DONE != 0 { continue }
+        if e.link == NOBODY { left += 1; continue }
+        let k = e.link
+        let o = a.edges[k]
+        if o.zoned { a.follow(k, i); a.edges[i].flags |= DONE; continue }
+        let len = o.was - e.was
+        if holds == NOBODY {
+            a.edges[i].to = if len < 96 { middle(e.was + (len >> 1), len) - len / 2 } else { whole(e.was) }
+            a.edges[i].flags |= DONE
+            a.follow(i, k)
+            holds = i
+            continue
+        }
+        let from = a.edges[holds].to + (e.was - a.edges[holds].was)
+        let mid = from + (len >> 1)
+        if o.flags & DONE != 0 {
+            a.edges[i].to = o.to - len
+        } else if len < 96 {
+            let c = middle(mid, len)
+            a.edges[i].to = c - len / 2
+            a.edges[k].to = c + len / 2
+        } else {
+            let (start, end) = (whole(from), whole(from + len) - len)
+            let to = if std.i32.abs(start + (len >> 1) - mid) < std.i32.abs(end + (len >> 1) - mid) { start } else { end }
+            a.edges[i].to = to
+            a.edges[k].to = to + len
+        }
+        a.edges[i].flags |= DONE
+        a.edges[k].flags |= DONE
+        a.keep_order(i, false, down)
+    }
+    (left, holds)
+}
+/// An edge may not pass the one before it, or the one after it when `ahead`.
+@overflow(wrap)
+priv fn Levels.keep_order(mut a: Levels, i: u64, ahead: bool, down: bool) {
+    if i == 0 { return }
+    let k = if ahead { i + 1 } else { i - 1 }
+    if ahead && (k >= a.edges.len() || a.edges[k].flags & DONE == 0) { return }
+    let (here, there) = (a.edges[i].to, a.edges[k].to)
+    if (if ahead != down { here <= there } else { here >= there }) { return }
+    let link = a.edges[i].link
+    if link != NOBODY && std.i32.abs(a.edges[link].to - a.edges[i - 1].to) > 16 { a.edges[i].to = there }
+}
+/// Serifs move with their stem. What lies between two placed edges keeps its share, and what lies beyond them moves in halves of a pixel.
+@overflow(wrap)
+priv fn Levels.place_rest(mut a: Levels, anchor: u64, down: bool) {
+    let holds = anchor
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        if e.flags & DONE != 0 { continue }
+        if e.serif != NOBODY && std.i32.abs(a.edges[e.serif].was - e.was) < 80 {
+            a.follow(e.serif, i)
+        } else if holds == NOBODY {
+            holds = i
+            a.edges[i].to = whole(e.was)
+        } else {
+            let (b, c) = a.around(i)
+            a.edges[i].to = if b == NOBODY || c == NOBODY {
+                a.edges[holds].to + ((e.was - a.edges[holds].was + 16) & -32)
+            } else {
+                let (p, q) = (a.edges[b], a.edges[c])
+                if p.was == q.was { p.to } else { p.to + mul_div(e.was - p.was, q.to - p.to, q.was - p.was) }
+            }
+        }
+        a.edges[i].flags |= DONE
+        a.keep_order(i, false, down)
+        a.keep_order(i, true, down)
+    }
+}
+/// The nearest edges before and after that have their place.
+priv fn Levels.around(a: Levels, i: u64) -> (u64, u64) {
+    let (b, c) = (i, i + 1)
+    while b > 0 && a.edges[b - 1].flags & DONE == 0 { b -= 1 }
+    while c < a.edges.len() && a.edges[c].flags & DONE == 0 { c += 1 }
+    (if b == 0 { NOBODY } else { b - 1 }, if c == a.edges.len() { NOBODY } else { c })
+}
+
+/// Stems of Chinese, Japanese and Korean glyphs. One that comes within a pixel of the last is left for later.
+@overflow(wrap)
+priv fn Levels.place_stems_cjk(mut a: Levels, anchor: u64) -> (u64, u64) {
+    let left: u64 = 0
+    let holds = anchor
+    let last: Option<i32> = .None
+    let drift: i32 = 0
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        if e.flags & DONE != 0 { continue }
+        let k = e.link
+        if k == NOBODY { left += 1; continue }
+        if last is .Some(p) {
+            if e.to < p + 64 || a.edges[k].to < p + 64 { left += 1; continue }
+        }
+        if a.edges[k].zoned || k < i {
+            if !a.edges[k].zoned { last = .Some(e.to) }
+            a.follow(k, i)
+            a.edges[i].flags |= DONE
+            continue
+        }
+        let moved = a.place_stem_cjk(i, k, drift)
+        if !a.up && holds == NOBODY { drift = moved }
+        holds = i
+        a.edges[i].flags |= DONE
+        a.edges[k].flags |= DONE
+        last = .Some(a.edges[k].to)
+    }
+    (left, holds)
+}
+/// Moves a stem by at most 14/64 of a pixel, so that a side comes to a whole one. Answers how far it went.
+@overflow(wrap)
+priv fn Levels.place_stem_cjk(mut a: Levels, i: u64, k: u64, drift: i32) -> i32 {
+    let (e, o) = (a.edges[i], a.edges[k])
+    let gap: i32 = if a.up { 9 } else { 15 }
+    let least = 64 - if e.flags & o.flags & BENT != 0 { gap } else { gap / 3 }
+    let len = o.was - e.was
+    let from = (e.was + o.was) / 2 + drift - len / 2
+    let by = std.num.clamp(shift_cjk(from, len, least), -14, 14)
+    let (first, second) = if e.was < o.was { (i, k) } else { (k, i) }
+    a.edges[first].to = from + by
+    a.edges[second].to = from + by + len
+    by
+}
+@overflow(wrap)
+priv fn shift_cjk(from: i32, len: i32, least: i32) -> i32 {
+    let (d1, d2) = (from & 63, (from + len) & 63)
+    if d1 == 0 || d2 == 0 { return 0 }
+    let (u1, u2) = (64 - d1, 64 - d2)
+    if len <= least { return if d2 >= len { 0 } else if u1 <= d2 { u1 } else { 0 - d2 } }
+    if least < 64 && (d1 >= least || u1 >= least || d2 >= least || u2 >= least) { return 0 }
+    let part = len & 63
+    if part < 32 { if u1 <= part || d2 <= part { return 0 } } else { part = 64 - least }
+    let (down1, up1) = (least - u1, u1 - part)
+    let (up2, down2) = (least - d2, d2 - part)
+    let one = if down1 <= up1 { 0 - down1 } else { up1 }
+    let two = if down2 <= up2 { 0 - down2 } else { up2 }
+    if std.i32.abs(one) <= std.i32.abs(two) { one } else { two }
+}
+/// Three stems side by side, as in m, stay evenly apart.
+@overflow(wrap)
+priv fn Levels.even_out(mut a: Levels) {
+    let n = a.edges.len()
+    let (p, q, r) = if n == 6 { (0u64, 2u64, 4u64) } else { (1u64, 5u64, 9u64) }
+    if a.edges[p].link != p + 1 || a.edges[q].link != q + 1 || a.edges[r].link != r + 1 { return }
+    if std.i32.abs(a.edges[q].was - a.edges[p].was - (a.edges[r].was - a.edges[q].was)) >= 8 { return }
+    let by = a.edges[r].to - (2 * a.edges[q].to - a.edges[p].to)
+    for i in [r, r + 1] { a.edges[i].to -= by; a.edges[i].flags |= DONE }
+    if n == 12 { a.edges[8].to -= by; a.edges[11].to -= by }
+}
+@overflow(wrap)
+priv fn Levels.place_rest_cjk(mut a: Levels, left: u64) {
+    let more = left
+    for i in 0..a.edges.len() {
+        let e = a.edges[i]
+        if e.flags & DONE != 0 || e.serif == NOBODY { continue }
+        a.edges[i].flags |= DONE
+        a.follow(e.serif, i)
+        if more > 0 { more -= 1 }
+    }
+    if more == 0 { return }
+    for i in 0..a.edges.len() {
+        if a.edges[i].flags & DONE != 0 { continue }
+        let (b, c) = a.around(i)
+        if b == NOBODY && c == NOBODY { continue }
+        if b == NOBODY || c == NOBODY { a.follow(if b == NOBODY { c } else { b }, i); continue }
+        let (p, q) = (a.edges[b], a.edges[c])
+        a.edges[i].to = if p.at == q.at { p.to } else { p.to + mul_div(a.edges[i].at - p.at, q.to - p.to, q.at - p.at) }
+    }
+}
+
+/// Moves the points: those of edges first, then the corners between edges, then all that is left between its neighbours.
+fn HintShape.bring(mut s: HintShape, mut a: Levels, latin: bool) {
+    for k in 0..s.points.len() {
+        let p = s.points[k]
+        s.points[k].set = false
+        // From here on `u` is the new place and `v` the old one.
+        s.points[k].u = if a.up { p.y } else { p.x }
+        s.points[k].v = if a.up { p.oy } else { p.ox }
+    }
+    s.bring_edges(a, latin)
+    s.bring_corners(mut a)
+    for r in s.rings.clone() { s.bring_rest(r) }
+    for k in 0..s.points.len() { if a.up { s.points[k].y = s.points[k].u } else { s.points[k].x = s.points[k].u } }
+}
+@overflow(wrap)
+priv fn HintShape.bring_edges(mut s: HintShape, a: Levels, latin: bool) {
+    for g in a.segments {
+        if g.edge == NOBODY { continue }
+        let e = a.edges[g.edge]
+        let k = g.first
+        loop {
+            if latin { s.points[k].u = e.to } else { s.points[k].u += e.to - e.was }
+            s.points[k].set = true
+            if k == g.last { break }
+            k = s.points[k].next
+        }
+    }
+}
+@overflow(wrap)
+priv fn HintShape.bring_corners(mut s: HintShape, mut a: Levels) {
+    let n = a.edges.len()
+    if n == 0 { return }
+    let (low, high) = (a.edges[0], a.edges[n - 1])
+    for k in 0..s.points.len() {
+        let p = s.points[k]
+        if p.set || p.weak { continue }
+        let at = if a.up { p.fy } else { p.fx }
+        s.points[k].set = true
+        if at <= low.at { s.points[k].u = low.to - (low.was - p.v); continue }
+        if at >= high.at { s.points[k].u = high.to + (p.v - high.was); continue }
+        let i = a.next_edge(at)
+        if a.edges[i].at == at { s.points[k].u = a.edges[i].to; continue }
+        if i == 0 { s.points[k].set = false; continue }
+        let e = a.edges[i - 1]
+        if e.scale == 0 {
+            e.scale = div16(a.edges[i].to - e.to, a.edges[i].at - e.at)
+            a.edges[i - 1].scale = e.scale
+        }
+        s.points[k].u = e.to + mul16(at - e.at, e.scale)
+    }
+}
+/// The first edge that is not below a level. Edges on one level make a difference to how it is looked for.
+priv fn Levels.next_edge(a: Levels, at: i32) -> u64 {
+    let n = a.edges.len()
+    if n <= 8 { return a.edges.find_index({ e => e.at >= at }) ?? 0 }
+    let (lo, hi) = (0u64, n)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if at == a.edges[mid].at { return mid }
+        if at < a.edges[mid].at { hi = mid } else { lo = mid + 1 }
+    }
+    lo
+}
+/// Gives the points of a line that have no place yet one between those that have.
+@overflow(wrap)
+priv fn HintShape.bring_rest(mut s: HintShape, r: Ring) {
+    let first = r.first
+    while first <= r.last && !s.points[first].set { first += 1 }
+    if first > r.last { return }
+    let last = first
+    for k in first + 1..=r.last {
+        if !s.points[k].set { continue }
+        s.between(last + 1, k, last, k)
+        last = k
+    }
+    if last == first {
+        let by = s.points[first].u - s.points[first].v
+        if by == 0 { return }
+        for k in r.first..=r.last { if k != first { s.points[k].u = s.points[k].v + by } }
+        return
+    }
+    s.between(last + 1, r.last + 1, last, first)
+    s.between(r.first, first, last, first)
+}
+/// Points from..end lie between the placed points `a` and `b`.
+@overflow(wrap)
+priv fn HintShape.between(mut s: HintShape, from: u64, end: u64, a: u64, b: u64) {
+    if from >= end { return }
+    let low = if s.points[a].v > s.points[b].v { b } else { a }
+    let (p, q) = (s.points[low], s.points[a + b - low])
+    let flat = p.u == q.u || p.v == q.v
+    let scale = if flat { 0 } else { div16(q.u - p.u, q.v - p.v) }
+    for k in from..end {
+        let v = s.points[k].v
+        s.points[k].u = if v <= p.v { v + (p.u - p.v) } else if v >= q.v { v + (q.u - q.v) } else if flat { p.u } else { p.u + mul16(v - p.v, scale) }
+    }
+}
+
+test "numbers round as the original does" {
+    // A half goes away from zero.
+    assert mul16(3, 0x8000) == 2 && mul16(-3, 0x8000) == -2 && mul16(100, 0x4000) == 25
+    assert div16(1, 3) == 0x5555 && div16(2, 3) == 0xAAAB && div16(-2, 3) == -0xAAAB
+    assert div16(1, 0) == 0x7FFFFFFF && div16(-1, 0) == -0x7FFFFFFF
+    assert mul_div(7, 5, 2) == 18 && mul_div(-7, 5, 2) == -18
+    assert whole(31) == 0 && whole(32) == 64 && whole(-32) == 0 && whole(-33) == -64
+}
+test "a line has a way when it is fourteen times as long as it is askew" {
+    assert way_of(100, 0) == 1 && way_of(-100, 0) == -1 && way_of(0, 100) == 2 && way_of(0, -100) == -2
+    assert way_of(7, 100) == 2 && way_of(8, 100) == ASKEW && way_of(-100, 7) == -1 && way_of(100, -8) == ASKEW
+}

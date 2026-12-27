@@ -87,8 +87,7 @@ fn run_loom(nodes: [FilterNode], move source: Surf, room: Room, want: Area, plai
     alpha.thin = true
     let _ = l.lay(move alpha)
     let k = l.read((n - 1).to_i32(), false, mut s)
-    let at = l.strands[k].at
-    let to = if want.covers(at) { l.strands[k].inner() } else { want.meet(at) }
+    let to = want.meet(l.strands[k].inner())
     let tail = l.strands[k].tail.clone()
     let r = l.root(k)
     let out = if to.empty() { Surf.blank(NOWHERE, false) } else { l.given(r, to, looks_at(tail, EVERY), s) }
@@ -206,7 +205,8 @@ fn Loom.settled(mut l: Loom, k: u64) -> u64 {
     let (at, pad, thin, slow) = (l.strands[r].at, l.strands[r].pad, l.strands[r].thin, l.strands[r].slow)
     // Black is black in every space.
     if thin && spaces(tail) { return l.lay(Strand { yarn: .Same { a: r }, at, pad, linear, thin, slow }) }
-    l.lay(Strand { yarn: .Toned { a: r, tail: move tail, all: false }, at, pad, linear, slow })
+    let all = lights(tail)
+    l.lay(Strand { yarn: .Toned { a: r, tail: move tail, all }, at, pad, linear, slow })
 }
 fn spaces(tail: [Tone]) -> bool {
     for t in tail { match t { .Linear => (), .Gamma => (), _ => { return false } } }
@@ -273,13 +273,16 @@ fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> 
     let (own, sx, sy) = (l.own, l.sx, l.sy)
     match n.op {
         .Matrix { m } => {
-            if m[19] <= 0.0 { let k = l.read(n.a, n.linear, mut s); return l.pour(k, .Matrix { m: m.clone() }, n.linear) }
+            // One that colors what is empty waits as well, when nothing in reach is empty.
+            let k = l.read(n.a, n.linear, mut s)
+            if m[19] <= 0.0 || (!bound.empty() && l.strands[k].inner().covers(bound)) { return l.pour(k, .Matrix { m: m.clone() }, n.linear) }
             let a = l.take(n.a, n.linear, mut s)
             let (a, slow) = (l.root(a), l.strands[a].slow)
             l.over(.Toned { a, tail: [.Matrix { m: m.clone() }], all: true }, bound, n.linear, false, slow)
         }
         .Table { lut } => {
-            if lut[768] == 0 { let k = l.read(n.a, n.linear, mut s); return l.pour(k, .Table { lut: lut.clone() }, n.linear) }
+            let k = l.read(n.a, n.linear, mut s)
+            if lut[768] == 0 || (!bound.empty() && l.strands[k].inner().covers(bound)) { return l.pour(k, .Table { lut: lut.clone() }, n.linear) }
             let a = l.take(n.a, n.linear, mut s)
             let (a, slow) = (l.root(a), l.strands[a].slow)
             l.over(.Table { a, lut: lut.clone() }, bound, n.linear, false, slow)
@@ -293,7 +296,8 @@ fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> 
         }
         .Flood { color } => l.over(.Flood { color: premul(color) }, bound, false, false, false)
         .Turbulence { fx, fy, octaves, seed, fractal, stitch } => {
-            let size: (f32, f32) = if stitch && n.crop.len() == 4 { (n.crop[2], n.crop[3]) } else { (0.0f32, 0.0f32) }
+            // Chrome cuts the size of a tile to whole pixels.
+            let size: (f32, f32) = if stitch && n.crop.len() == 4 { (std.f32.floor(n.crop[2] + 0.001), std.f32.floor(n.crop[3] + 0.001)) } else { (0.0f32, 0.0f32) }
             l.noises.push(Cloud { n: Noise.new(fx, fy, octaves, seed, fractal, size.0, size.1), m: own, skein: Skein.none(), x0: 0, x1: 0 })
             let i = l.noises.len() - 1
             l.over(.Noise { i }, bound, n.linear, false, true)
@@ -556,7 +560,10 @@ fn Loom.ready(mut l: Loom, k: u64, at: Area, want: u32) {
         if read[i] == 0 || (g.x0 == at.x0 && g.x1 == at.x1 && g.skein.lanes == lanes_for(read[i])) { continue }
         let xs: Vec<f32> = []
         for j in 0..at.w() { xs.push((((at.x0 + j.to_i32()).to_f32() + 0.5 - g.m.e) / g.m.a + 0.5) * g.n.fx) }
-        l.noises[i] = Cloud { skein: g.n.skein(xs, lanes_for(read[i])), x0: at.x0, x1: at.x1, ..g }
+        let made = g.n.skein(xs, lanes_for(read[i]))
+        l.noises[i].skein = made
+        l.noises[i].x0 = at.x0
+        l.noises[i].x1 = at.x1
     }
 }
 /// The channels of both sides that a mix needs for `want` of its result. The last four modes look at all colors for each of them.

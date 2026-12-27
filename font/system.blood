@@ -13,6 +13,8 @@ pub struct Found {
     /// The face's own weight. For a variable face it is the wanted one, held to what the axis reaches.
     pub weight: u32
     pub italic: bool
+    /// The least font size, in whole pixels, at which its letters are hinted.
+    pub hint_from: u32 = 0
 }
 
 struct Face {
@@ -258,7 +260,19 @@ priv fn System.best_face(s: System, name: str, weight: u32, italic: bool) -> Opt
 priv fn System.found(s: System, k: u64, weight: u32) -> Found {
     let f: view Face = s.faces[k]
     let own = std.num.clamp(weight, f.light, std.num.max(f.light, f.heavy))
-    Found { path: f.path.clone(), index: f.index, weight: own, italic: f.italic }
+    Found { path: f.path.clone(), index: f.index, weight: own, italic: f.italic, hint_from: hint_from(f.families) }
+}
+
+/// Fontconfig comes with rules that turn hinting off for a few families, some of them below a size.
+priv const HINT_RULES: [(str, u32); 14] = [
+    ("dejavu sans", 8), ("dejavu sans mono", 8), ("dejavu serif", 8), ("dejavu lgc sans", 8), ("dejavu lgc sans mono", 8), ("dejavu lgc serif", 8)
+    ("bitstream vera sans", 8), ("bitstream vera sans mono", 8), ("bitstream vera serif", 8), ("ipa pゴシック", 19), ("ipaゴシック", 19)
+    ("wenquanyi zen hei", 0xFFFFFFFF), ("文泉驿正黑", 0xFFFFFFFF), ("文泉驛正黑", 0xFFFFFFFF)
+]
+priv fn hint_from(families: Vec<str>) -> u32 {
+    let from: u32 = 0
+    for r in HINT_RULES { if families.contains(r.0) { from = std.num.max(from, r.1) } }
+    from
 }
 
 /// A face that has the character, for text whose own fonts lack it. `emoji` asks for a colour font first.

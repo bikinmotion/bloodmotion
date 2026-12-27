@@ -53,6 +53,8 @@ pub struct Page {
     priv solid: u64
     /// Elements whose own declarations changed, and subtrees whose rules may match differently.
     priv soft: Vec<u32>
+    /// What `soft` holds. A list of 100,000 is too long to look through for each new one.
+    priv softened: Map<u32, bool>
     priv deep: Vec<u32>
     /// Selectors look at neighbours, so a class change reaches them too.
     /// The same for a change of children, which rules like `:first-child` see.
@@ -75,11 +77,11 @@ pub struct Page {
 }
 
 /// `pack` is the folder of the font pack.
-pub fn Page.open(base: str, pack: str, vw: f32, vh: f32) -> Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } { let p = Page.of(base, vw, vh, Fonts.open(pack)); p.files.pack = pack.clone(); p }
+pub fn Page.open(base: str, pack: str, vw: f32, vh: f32) -> Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, kilat.media.Pipe } { let p = Page.of(base, vw, vh, Fonts.open(pack)); p.files.pack = pack.clone(); p }
 fn Page.of(base: str, vw: f32, vh: f32, move fonts: Fonts) -> Page {
     Page {
         doc: Doc.new(), cascade: Cascade.new(vw, vh), lay: Layout.new(vw, vh), fonts: move fonts, files: Files { base: base.clone(), blobs: [], made: Map.new() }, paint: Painter.new()
-        canvases: Map.new(), nat: Natural { map: Map.new() }, vw, vh, log: [], info: [0.0, 0.0, 0.0, 0.0], said: 0.0, sound: ("", ""), prelude: "", before: "", wrong: [], gave: "", audit: "", sheet_old: true, style_old: true, box_old: true, resized: false, rooms_old: true, asked: Map.new(), full: false, counts: [0, 0, 0, 0], pics_old: true, placed: Map.new(), shifts: [], solid: 0, soft: [], deep: [], shape: 0, links: Map.new(), waves: [], films: Map.new(), reels: Map.new(), facts: Map.new(), crowded: false, lore: ("", ""), wanted: [], solo: 0, dark: []
+        canvases: Map.new(), nat: Natural { map: Map.new() }, vw, vh, log: [], info: [0.0, 0.0, 0.0, 0.0], said: 0.0, sound: ("", ""), prelude: "", before: "", wrong: [], gave: "", audit: "", sheet_old: true, style_old: true, box_old: true, resized: false, rooms_old: true, asked: Map.new(), full: false, counts: [0, 0, 0, 0], pics_old: true, placed: Map.new(), shifts: [], solid: 0, soft: [], softened: Map.new(), deep: [], shape: 0, links: Map.new(), waves: [], films: Map.new(), reels: Map.new(), facts: Map.new(), crowded: false, lore: ("", ""), wanted: [], solo: 0, dark: []
     }
 }
 /// Lets go of what lives outside of this program. The next page starts its scripts afresh.
@@ -144,7 +146,7 @@ pub fn Page.aim(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.task
 }
 
 /// Reads every <style> and stylesheet link again.
-priv fn Page.read_sheets(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.read_sheets(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     let sheet = Sheet.new()
     sheet.vw = p.vw
     sheet.vh = p.vh
@@ -153,21 +155,16 @@ priv fn Page.read_sheets(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
     if p.doc.select(0, parse_selectors("q"), true).len() > 0 { sheet.parse("q::before{content:open-quote}q::after{content:close-quote}") }
     for n in list {
         if p.doc.has(n, "kilat-off") { continue }
-        if p.doc.nodes[n.to_u64()].tag == "style" { let scope = p.doc.scope(n); if scope == 0 { sheet.parse(p.doc.text_of(n)) } else {
+        let media = p.doc.attr(n, "media")
+        if p.doc.nodes[n.to_u64()].tag == "style" { let scope = p.doc.scope(n); let css = on_media(media, p.with_imports(p.doc.text_of(n), "", 0)); if scope == 0 { sheet.parse(css) } else {
             let from = sheet.faces.len()
-            sheet.parse_scoped(p.doc.text_of(n), scope)
+            sheet.parse_scoped(css, scope)
             let host = p.doc.nodes[scope.to_u64()].parent
             if host != NONE && p.doc.nodes[host.to_u64()].tag == "iframe" { for k in from..sheet.faces.len() { sheet.faces[k].framed = true } }
         }; continue }
-        if !p.doc.attr(n, "rel").contains("stylesheet") { continue }
-        let href = p.doc.attr(n, "href")
-        if href.starts_with("http") || href == "" { continue }
-        if p.links.lookup(href) is .None {
-            let text: str = ""
-            if p.files.read(href) is .Some(b) { text = p.files.take_blobs(std.text.from_utf8(b) ?? "") } else { std.sys.Stdio.eprintln("stylesheet not found: $href") }
-            p.links.insert(href.clone(), text)
-        }
-        sheet.parse(p.links.lookup(href) ?? "")
+        let (rel, href) = (lower(p.doc.attr(n, "rel")), p.doc.attr(n, "href"))
+        if !rel.contains("stylesheet") || rel.contains("alternate") || href == "" || p.doc.has(n, "disabled") { continue }
+        sheet.parse(on_media(media, p.sheet_from(href, 0)))
     }
     for t in p.waves { sheet.parse(t) }
     p.asked.clear()
@@ -178,11 +175,13 @@ priv fn Page.read_sheets(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
     p.cascade.gauges.clear()
     p.cascade.rematch()
 }
-priv fn Page.soften(mut p: Page, n: u32) { if !p.soft.contains(n) { p.soft.push(n) } }
+/// The text of a sheet that counts for some media only.
+priv fn on_media(media: str, move css: str) -> str { if media.trim() == "" { css } else { "@media $media{$css}" } }
+priv fn Page.soften(mut p: Page, n: u32) { if !p.softened.contains(n) { p.softened.insert(n, true); p.soft.push(n) } }
 priv fn Page.deepen(mut p: Page, n: u32) { if !p.deep.contains(n) { p.deep.push(n) } }
 priv fn note_reach(s: Selector, least: u8, mut out: Map<str, u8>, mut shape: u8) {
     for i in 0..s.parts.len() {
-        let far = if i == 0 { least } else if s.parts[i - 1].link == Link.Next || s.parts[i - 1].link == Link.Later { shape = std.num.max(shape, 3); 3 } else { std.num.max(least, 2) }
+        let far = if i == 0 { least } else if s.parts[i - 1].link == Link.Next || s.parts[i - 1].link == Link.Later { shape = std.num.max(shape, 2); 3 } else { std.num.max(least, 2) }
         for t in s.parts[i].tests {
             let key: str = ""
             match t {
@@ -191,8 +190,8 @@ priv fn note_reach(s: Selector, least: u8, mut out: Map<str, u8>, mut shape: u8)
                 .Attr { name, .. } => { key = "[$name" }
                 .Any { list, .. } => { for x in list { note_reach(x, far, mut out, mut shape) } }
                 .Has { list } => { shape = 4; for x in list { note_reach(x, 4, mut out, mut shape) } }
-                .Nth { .. } => { shape = std.num.max(shape, 3) }
-                .NthOf { list, .. } => { shape = std.num.max(shape, 3); for x in list { note_reach(x, std.num.max(far, 3), mut out, mut shape) } }
+                .Nth { end, .. } => { shape = std.num.max(shape, if end { 3 } else { 2 }) }
+                .NthOf { list, end, .. } => { shape = std.num.max(shape, if end { 3 } else { 2 }); for x in list { note_reach(x, std.num.max(far, 3), mut out, mut shape) } }
                 .Empty => { shape = std.num.max(shape, 3) }
                 _ => {}
             }
@@ -210,13 +209,13 @@ priv fn Page.spread(mut p: Page, n: u32, far: u8) {
 }
 
 /// Styles that measure by the letters of their font ask for them here. A style that measures by a size made that way asks again.
-priv fn Page.run_styles(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.run_styles(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     for round in 0..6u64 {
         p.cascade.run(p.doc)
         if !p.look_at_fonts() { return }
     }
 }
-priv fn Page.look_at_fonts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.look_at_fonts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if p.cascade.asked.len() == 0 { return false }
     for t in p.cascade.asked.clone() {
         let key = gauge_key(t)
@@ -230,8 +229,8 @@ priv fn Page.look_at_fonts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdi
 
 /// The rules of the page and its fonts, not yet who gets which. A canvas needs no more, neither to draw nor to measure a text, and as in a browser what a
 /// script moved meanwhile stays unsettled: pages that measure on every turn of a timeline would settle everything each time.
-pub fn Page.rules(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } { if p.sheet_old { p.read_sheets(); p.sheet_old = false; p.style_old = true } }
-pub fn Page.style(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.rules(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } { if p.sheet_old { p.read_sheets(); p.sheet_old = false; p.style_old = true } }
+pub fn Page.style(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.rules()
     if p.full && p.soft.len() + p.deep.len() > 0 { p.style_old = true; p.cascade.rematch() }
     if !p.style_old {
@@ -239,14 +238,14 @@ pub fn Page.style(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
         p.counts[0] += 1
         p.cascade.update(p.doc, p.soft, p.deep)
         if p.look_at_fonts() { p.style_old = true; p.style(); return }
-        p.soft.clear()
+        p.soft.clear(); p.softened.clear()
         p.deep.clear()
         for x in p.cascade.shifted { p.shifts.push(x) }
         p.cascade.shifted.clear()
         if p.cascade.moved { p.box_old = true; p.cascade.moved = false }
         return
     }
-    p.soft.clear()
+    p.soft.clear(); p.softened.clear()
     p.deep.clear()
     p.counts[1] += 1
     p.pics_old = true
@@ -273,7 +272,7 @@ priv fn Page.unit(p: Page, n: u32) -> u32 {
     NONE
 }
 /// Lays out only the parts that changed. False when that cannot be done.
-priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if p.cascade.anchored { return false }
     let units: Vec<u32> = []
     for n in p.shifts.clone() {
@@ -308,7 +307,7 @@ priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio
     false
 }
 
-pub fn Page.layout(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.layout(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.style()
     if !p.box_old {
         if p.shifts.len() == 0 { return }
@@ -336,7 +335,7 @@ pub fn Page.layout(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
     p.box_old = false
     p.solid = p.lay.boxes.len()
 }
-priv fn Page.boxes(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.boxes(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.cascade.let_go()
     p.lay.build(p.doc, mut p.cascade, p.nat)
     p.size_initials()
@@ -345,7 +344,7 @@ priv fn Page.boxes(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
     p.lay.run(p.cascade.pool, p.fonts)
 }
 /// Gives a first letter with `initial-letter` its size: its capitals reach from those of the first line down to the baseline of the last line it covers.
-priv fn Page.size_initials(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.size_initials(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     for x in p.lay.initials.clone() {
         let (b, q) = (x.0.to_u64(), x.1.to_u64())
         let up = p.cascade.pool[p.lay.boxes[b].style.to_u64()].clone()
@@ -398,7 +397,7 @@ priv fn Page.measure_containers(mut p: Page) -> bool {
 }
 
 /// Loads the pictures the page uses and notes their natural sizes.
-priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     let all: Vec<u32> = []
     for top in tops { let at = top; while at != NONE { all.push(at); at = p.doc.after(top, at, false) } }
     for id in all {
@@ -413,7 +412,7 @@ priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.S
             let q = p.paint.images.load(mut p.paint.raster, p.files, src)
             p.paint.images.by_node.insert(id, q)
             if q.id == NONE { let _ = p.nat.map.remove(id); if p.paint.images.sign == NONE { p.paint.images.sign = p.paint.raster.add_image(torn_picture()) } }
-            if q.id != NONE { p.nat.map.insert(id, (q.w, q.h, if q.h > 0.0 { q.w / q.h } else { 0.0 })) }
+            if q.id != NONE { p.nat.map.insert(id, p.paint.images.natural(q)) }
         } else if tag == "canvas" {
             if p.canvases.get_view(id) is .Some(c) { p.paint.images.by_node.insert(id, Pic { id: c.image, w: c.w.to_f32(), h: c.h.to_f32() }) }
             let (w, h) = (canvas_size(p.doc, id, "width", 300.0), canvas_size(p.doc, id, "height", 150.0))
@@ -433,7 +432,7 @@ priv fn canvas_size(d: Doc, n: u32, name: str, other: f32) -> f32 { let v = d.at
 /// Works out the drawing steps of the page as it stands, and draws the pictures they use.
 pub fn Page.record(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } { p.steps(); p.develop() }
 /// The drawing steps of the page as it stands.
-pub fn Page.steps(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+pub fn Page.steps(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } {
     p.style()
     p.cascade.settle_offs(p.doc)
     p.cascade.follow_uses(p.doc)
@@ -538,7 +537,7 @@ pub fn Page.svg_map(mut p: Page, n: u32) -> (kilat.geom.Mat, View) {
     }
     (m, v)
 }
-pub fn Page.rect(mut p: Page, n: u32) -> [f64; 4] needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.rect(mut p: Page, n: u32) -> [f64; 4] needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.layout()
     if n.to_u64() >= p.lay.of.len() { return [0.0, 0.0, 0.0, 0.0] }
     let b = p.lay.of[n.to_u64()]
@@ -568,7 +567,7 @@ priv fn Page.rooms(mut p: Page) {
     }
 }
 /// Places the text that measuring element `n` looks at: what it holds, or the <text> it is part of.
-pub fn Page.svg_text(mut p: Page, n: u32) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.svg_text(mut p: Page, n: u32) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if p.full { p.placed.clear() }
     if p.placed.contains(NONE) { return }
     p.rooms()
@@ -594,38 +593,70 @@ pub fn Page.svg_text(mut p: Page, n: u32) needs { std.sys.Fs, std.sys.Stdio } {
     p.paint.place_some(p.doc, p.cascade, mut p.fonts, p.files, list, fresh)
     for x in list { p.placed.insert(x, true) }
 }
+/// What `getBBox` says without a layout of the page, when that would have to be made first. Pages ask it of hundreds of shapes and change something each time.
+/// What is not shown has no box. A shape needs the size of its drawing only for percentages: two sizes that give the same box say there are none.
+priv fn Page.area_alone(mut p: Page, n: u32) -> Option<[f64; 4]> needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    p.style()
+    if (!p.box_old && p.shifts.len() == 0) || p.cascade.used_container || !p.doc.inside(p.doc.html, n) { return .None }
+    let sid = p.cascade.of[n.to_u64()]
+    if sid == NONE || !p.cascade.pool[sid.to_u64()].shown { return .Some([0.0; 4]) }
+    let at = n
+    while at != NONE {
+        let tag = p.doc.nodes[at.to_u64()].tag
+        if tag == "text" || tag == "use" || tag == "image" || tag == "foreignObject" || tag == "svg" { return .None }
+        at = p.doc.after(n, at, false)
+    }
+    let a = p.paint.area(p.doc, p.cascade, n, View { w: 100.0, h: 100.0, base: kilat.geom.Mat {} })
+    let b = p.paint.area(p.doc, p.cascade, n, View { w: 1370.0, h: 730.0, base: kilat.geom.Mat {} })
+    if a.empty() && b.empty() { return .Some([0.0; 4]) }
+    if a.l != b.l || a.t != b.t || a.w() != b.w() || a.h() != b.h() { return .None }
+    .Some([a.l.to_f64(), a.t.to_f64(), a.w().to_f64(), a.h().to_f64()])
+}
 /// Questions of a script that change nothing.
 priv fn only_asks(op: u32) -> bool { op == 5 || (op >= 8 && op <= 10) || op == 14 || op == 15 || op == 16 || (op >= 20 && op <= 22) || op == 24 || op == 25 || op == 26 || op == 29 || op == 33 || op == 41 || op == 42 || op == 49 || (op >= 53 && op <= 56) || op == 58 || op == 91 }
 
-/// offsetLeft, offsetTop, offsetWidth, offsetHeight, clientWidth, clientHeight, scrollWidth, scrollHeight, clientLeft, clientTop.
-pub fn Page.sizes(mut p: Page, n: u32) -> [f64; 10] needs { std.sys.Fs, std.sys.Stdio } {
+/// offsetLeft, offsetTop, offsetWidth, offsetHeight, clientWidth, clientHeight, scrollWidth, scrollHeight, clientLeft, clientTop, and the element the first two count from, or -1.
+pub fn Page.sizes(mut p: Page, n: u32) -> [f64; 11] needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.layout()
-    let out: [f64; 10] = [0.0; 10]
+    let out: [f64; 11] = [0.0; 11]
+    out[10] = -1.0
     if n.to_u64() >= p.lay.of.len() { return out }
     let b = p.lay.of[n.to_u64()]
     if b == NONE { return out }
     if n == p.doc.html || n == p.doc.body { if n == p.doc.html { out[2] = p.vw.to_f64(); out[3] = p.vh.to_f64(); out[4] = out[2]; out[5] = out[3]; out[6] = out[2]; out[7] = out[3]; return out } }
     let bx = p.lay.boxes[b.to_u64()]
     let (x, y) = (bx.x, bx.y)
+    let (own, zoom) = (p.cascade.pool[bx.style.to_u64()].place, p.cascade.pool[bx.style.to_u64()].inh.zoom)
     let at = p.lay.holder(b)
     while at != NONE {
         let up = p.lay.boxes[at.to_u64()]
         let st = p.cascade.pool[up.style.to_u64()]
+        let cell = own == .Static && up.node != NONE && up.which == REAL && (st.inner == .Table || p.doc.nodes[up.node.to_u64()].tag == "td" || p.doc.nodes[up.node.to_u64()].tag == "th")
+        let ends = up.node == p.doc.body || holds_absolute(st) || cell || st.inh.zoom != zoom
+        if ends && up.node != NONE && (own != .Fixed || holds_fixed(st)) { out[10] = up.node.to_f64() }
         if up.node == p.doc.body { x += up.x; y += up.y; at = p.lay.holder(at); while at != NONE { x += p.lay.boxes[at.to_u64()].x; y += p.lay.boxes[at.to_u64()].y; at = p.lay.holder(at) }; break }
-        if st.place != .Static || has_transform(st) { x -= up.border[3]; y -= up.border[0]; break }
+        if ends { x -= up.border[3]; y -= up.border[0]; break }
         x += up.x
         y += up.y
         at = p.lay.holder(at)
     }
-    out[0] = whole(x); out[1] = whole(y); out[2] = whole(bx.w); out[3] = whole(bx.h)
+    // A positioned part of a line around it is no box that holds it, but what it counts from all the same.
+    let k = bx.parent
+    while k != NONE && own != .Fixed && p.lay.boxes[k.to_u64()].kind == .Inline {
+        let up = p.lay.boxes[k.to_u64()]
+        if holds_absolute(p.cascade.pool[up.style.to_u64()]) && up.node != NONE { let by = p.lay.pushed(p.cascade, k); x = bx.x - up.x + by.0; y = bx.y - up.y + by.1; out[10] = up.node.to_f64(); break }
+        k = up.parent
+    }
+    let z = if zoom > 0.0 { zoom } else { 1.0 }
+    out[0] = whole(x / z); out[1] = whole(y / z); out[2] = whole(bx.w / z); out[3] = whole(bx.h / z)
     if bx.kind == .Inline { return out }
-    out[4] = whole(bx.w - bx.border[1] - bx.border[3]); out[5] = whole(bx.h - bx.border[0] - bx.border[2])
+    out[4] = whole((bx.w - bx.border[1] - bx.border[3]) / z); out[5] = whole((bx.h - bx.border[0] - bx.border[2]) / z)
     let (r, d) = p.lay.reach(p.cascade.pool, b)
     let gone = p.scroll_at(n)
     r += gone.0
     d += gone.1
-    out[6] = most64(out[4], whole(r - bx.border[3])); out[7] = most64(out[5], whole(d - bx.border[0]))
-    out[8] = whole(bx.border[3]); out[9] = whole(bx.border[0])
+    out[6] = most64(out[4], whole((r - bx.border[3]) / z)); out[7] = most64(out[5], whole((d - bx.border[0]) / z))
+    out[8] = whole(bx.border[3] / z); out[9] = whole(bx.border[0] / z)
     out
 }
 priv fn whole(v: f32) -> f64 { std.f64.floor(v.to_f64() + 0.5) }
@@ -671,17 +702,45 @@ priv fn give_id(n: u32) needs { kilat.js.Vm, kilat.media.Pipe } { if n == NONE {
 priv fn give_ids(v: Vec<u32>) needs { kilat.js.Vm, kilat.media.Pipe } { let o: Vec<f64> = []; for x in v { o.push(x.to_f64()) }; kilat.js.Vm.reply_nums(o) }
 priv fn give_bool(v: bool) needs { kilat.js.Vm, kilat.media.Pipe } { kilat.js.Vm.reply_num(if v { 1.0 } else { 0.0 }) }
 
-/// Something about the tree changed: which parts must be worked out again.
+/// The children of `n` are others now: which parts must be worked out again.
 priv fn Page.touch(mut p: Page, n: u32) {
     if !p.doc.inside(p.doc.html, n) { return }
-    if p.shape == 4 { p.deepen(p.doc.html) } else if p.shape > 0 { p.deepen(n) } else {
+    if p.shape > 1 { p.reshape(n, NONE) } else {
         let k = p.doc.nodes[n.to_u64()].first
-        while k != NONE {
-            if p.doc.nodes[k.to_u64()].kind == .Element && (k.to_u64() >= p.cascade.of.len() || p.cascade.of[k.to_u64()] == NONE) { p.soften(k) }
-            k = p.doc.nodes[k.to_u64()].next
-        }
+        while k != NONE { p.greet(k); k = p.doc.nodes[k.to_u64()].next }
     }
-    p.shifts.push(n)
+    p.stir(n)
+}
+/// Only `child` came to `n`. The others need no look: a list that grows by one at a time would be gone through each time.
+priv fn Page.came(mut p: Page, n: u32, child: u32) {
+    if !p.doc.inside(p.doc.html, n) { return }
+    p.greet(child)
+    let next = p.doc.nodes[child.to_u64()].next
+    if p.shape > 2 || (p.shape == 2 && next != NONE) { p.reshape(n, next) }
+    p.stir(n)
+}
+/// One child went away from `n`. `next` stood behind it.
+priv fn Page.went(mut p: Page, n: u32, next: u32) {
+    if !p.doc.inside(p.doc.html, n) { return }
+    if p.shape > 2 || (p.shape == 2 && next != NONE) { p.reshape(n, next) }
+    p.stir(n)
+}
+/// An element without a style yet gets one.
+priv fn Page.greet(mut p: Page, k: u32) { if p.doc.nodes[k.to_u64()].kind == .Element && (k.to_u64() >= p.cascade.of.len() || p.cascade.of[k.to_u64()] == NONE) { p.soften(k) } }
+/// Marks what rules about neighbours may see differently in `n`. Rules that look at the elements before one can only change from `next` on. GSAP measures what is
+/// hidden by putting it at the end of <html> for a moment, and with `b + b` anywhere in the page that once worked out every style again, four times for each element.
+priv fn Page.reshape(mut p: Page, n: u32, next: u32) {
+    if p.shape == 4 { p.deepen(p.doc.html); return }
+    if p.shape == 3 || next == NONE { p.deepen(n); return }
+    // From many of them on, the whole parent is as cheap.
+    let (k, left) = (next, 16u32)
+    while k != NONE {
+        if p.doc.nodes[k.to_u64()].kind == .Element { if left == 0 { p.deepen(n); return }; left -= 1; p.deepen(k) }
+        k = p.doc.nodes[k.to_u64()].next
+    }
+}
+priv fn Page.stir(mut p: Page, n: u32) {
+    if p.shifts.len() == 0 || p.shifts[p.shifts.len() - 1] != n { p.shifts.push(n) }
     p.pics_old = true
     p.paint.ids.clear()
     let at = n
@@ -712,15 +771,17 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             p.cascade.lose(p.doc, child)
             // A node that is already in the page leaves its old place first.
             let was = p.doc.nodes[child.to_u64()].parent
+            let behind = p.doc.nodes[child.to_u64()].next
+            let one = p.doc.nodes[child.to_u64()].kind != .Fragment
             p.doc.insert(n, child, id_arg(3))
-            if was != NONE && was != n { p.touch(was) }
-            p.touch(n)
+            if was != NONE && was != n { p.went(was, behind) }
+            // Within one parent it leaves one place and takes another, and both count for rules that look at neighbours.
+            if one && (was != n || p.shape != 2) { p.came(n, child) } else { p.touch(n) }
         }
-        4 => { if p.has_sheet(n) { p.sheet_old = true }; let up = p.doc.nodes[n.to_u64()].parent; if up != NONE { p.doc.detach(n); p.touch(up) } }
+        4 => { if p.has_sheet(n) { p.sheet_old = true }; let x = p.doc.nodes[n.to_u64()]; let (up, behind) = (x.parent, x.next); if up != NONE { p.doc.detach(n); p.went(up, behind) } }
         5 => {
             let name = kilat.js.text(2)
-            if name == "style" { let s = decl_text(p.doc.nodes[n.to_u64()].inline); if s == "" && !p.doc.has(n, "style") { kilat.js.Vm.reply_null() } else { kilat.js.Vm.reply_str(s) }; return }
-            if p.doc.has(n, name) { kilat.js.Vm.reply_str(p.doc.attr(n, name)) } else { kilat.js.Vm.reply_null() }
+            if p.doc.has(n, name) { kilat.js.Vm.reply_str(p.doc.said(n, name)) } else { kilat.js.Vm.reply_null() }
         }
         6 => {
             let (name, value) = (kilat.js.text(2), kilat.js.text(3))
@@ -765,7 +826,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             let list = p.doc.nodes[n.to_u64()].inline.clone()
             if value == "" { let keep: Vec<Decl> = []; for x in list { if x.prop != prop && !is_part_of(x.prop, prop) { keep.push(x.clone()) } }; list = keep }
             else { if value.ends_with("!important") { value = value[0..value.len() - 10].trim().clone(); strong = true }; if !strong { for i in 0..list.len() { if list[i].prop == prop { list[i].important = false } } }; put_decl(mut list, prop, value, strong) }
-            p.doc.nodes[n.to_u64()].inline = list
+            p.doc.restyle(n, list)
             p.spread(n, p.asked.lookup("[style") ?? 0)
         }
         18 => {
@@ -775,7 +836,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             kilat.js.Vm.reply_str(out)
         }
         19 => {
-            if kilat.js.Vm.argc() > 2 { let t = kilat.js.text(2); if t.len() > 200 { t = p.files.take_blobs(t) }; p.doc.nodes[n.to_u64()].inline = parse_decls(t); p.spread(n, p.asked.lookup("[style") ?? 0) }
+            if kilat.js.Vm.argc() > 2 { let t = kilat.js.text(2); if t.len() > 200 { t = p.files.take_blobs(t) }; p.doc.restyle(n, parse_decls(t)); p.spread(n, p.asked.lookup("[style") ?? 0) }
             else { kilat.js.Vm.reply_str(decl_text(p.doc.nodes[n.to_u64()].inline)) }
         }
         20 => { let prop = kilat.js.text(2); let v = p.computed(n, kilat.js.num(3).to_u8(), prop); kilat.js.Vm.reply_str(v) }
@@ -786,10 +847,10 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         25 => {
             let out: str = ""
             for a in p.doc.nodes[n.to_u64()].attrs { if out != "" { out.push("\u{1}") }; out.push(a.name) }
-            if p.doc.nodes[n.to_u64()].inline.len() > 0 && !p.doc.has(n, "style") { if out != "" { out.push("\u{1}") }; out.push("style") }
             kilat.js.Vm.reply_str(out)
         }
         26 => {
+            if p.area_alone(n) is .Some(r) { kilat.js.Vm.reply_nums(r); return }
             p.layout()
             p.svg_text(n)
             let (_, v) = p.svg_map(n)
@@ -829,7 +890,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             p.rules()
             p.draw(n, v, cut_words(t))
         }
-        32 => { let r = p.measure_text(kilat.js.text(1), kilat.js.text(2), kilat.js.num(3).to_f32(), kilat.js.text(4), kilat.js.text(5), if kilat.js.Vm.argc() > 6 { kilat.js.num(6).to_f32() } else { 0.0 }, kilat.js.Vm.argc() < 8 || kilat.js.num(7) == 1.0); kilat.js.Vm.reply_nums(r) }
+        32 => { let r = p.measure_text(kilat.js.text(1), kilat.js.text(2), kilat.js.num(3).to_f32(), kilat.js.text(4), kilat.js.text(5), if kilat.js.Vm.argc() > 6 { kilat.js.num(6).to_f32() } else { 0.0 }, kilat.js.Vm.argc() < 8 || kilat.js.num(7) == 1.0, kilat.js.Vm.argc() < 9 || kilat.js.num(8) == 1.0); kilat.js.Vm.reply_nums(r) }
         33 => {
             let t = kilat.js.text(1)
             if t == "sound" { p.sound = (kilat.js.text(2), kilat.js.text(3)) } else if t == "give" { p.gave = kilat.js.text(2) } else if t == "tell" { p.said = kilat.js.num(2) } else if t == "info" && kilat.js.Vm.argc() > 4 { for k in 0..4u64 { p.info[k] = kilat.js.num(k.to_i32() + 2) } } else { p.log.push(t) }
@@ -855,14 +916,16 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         }
         37 => {
             let name = kilat.js.text(1)
-            if name.starts_with("http") && name.contains("gsap") { name = p.files.nearby(name) }
-            if p.files.read(name) is .Some(b) { kilat.js.Vm.reply_str(std.text.from_utf8(b) ?? "") } else { kilat.js.Vm.reply_null() }
+            let got = p.files.read(name)
+            // Without the web, the project's own copy of GSAP does.
+            if got is .None { if is_web(name) && name.contains("gsap") { got = p.files.read(p.files.nearby(name)) } }
+            if got is .Some(b) { kilat.js.Vm.reply_str(std.text.from_utf8(b) ?? "") } else { kilat.js.Vm.reply_null() }
         }
         38 => { let v = p.pixels(n, kilat.js.num(2).to_i32(), kilat.js.num(3).to_i32(), kilat.js.num(4).to_u32(), kilat.js.num(5).to_u32()); kilat.js.Vm.reply_bytes(v) }
         39 => { let b = kilat.js.bytes(2); p.put_pixels(n, b, kilat.js.num(3).to_u32(), kilat.js.num(4).to_u32(), kilat.js.num(5).to_i32(), kilat.js.num(6).to_i32(), kilat.js.num(7).to_u32(), kilat.js.num(8).to_u32(), kilat.js.num(9).to_u32(), kilat.js.num(10).to_u32()) }
         41 => give_bool(p.doc.inside(n, id_arg(2)))
         42 => { let x = p.doc.nodes[n.to_u64()]; let t: str = if x.svg { "s" } else { "h" }; t.push(x.tag); kilat.js.Vm.reply_str(t) }
-        43 => give_bool(is_property(kilat.js.text(1)))
+        43 => { let t = kilat.js.text(1); give_bool(if kilat.js.Vm.argc() > 2 { supports(t) } else { is_property(t) }) }
         45 => kilat.js.Vm.reply_num(p.film(n, kilat.js.num(2), kilat.js.num(3), kilat.js.num(4).to_i64()))
         46 => p.webgl(n)
         47 => kilat.js.Vm.reply_str(kilat.gl.WEBGL)
@@ -897,8 +960,12 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         57 => { p.doc.shadowed = true }
         // What changed since the last time this was asked: the number of the layout, whether every style is new, and the elements that got a new one.
         58 => {
-            if kilat.js.num(1) == 1.0 { p.layout() } else { p.style() }
-            let v: Vec<f64> = [(p.counts[2] + p.counts[3]).to_f64(), if p.cascade.all_new { 1.0 } else { 0.0 }]
+            // 0: only the styles, 1: the layout too, 2: the layout if this value of this element waits for it. Else the number is -1.
+            let how = kilat.js.num(1)
+            p.style()
+            let laid = how == 1.0 || (how == 2.0 && p.needs_boxes(id_arg(2), REAL, kilat.js.text(3)))
+            if laid { p.layout() }
+            let v: Vec<f64> = [if how == 2.0 && !laid { -1.0 } else { (p.counts[2] + p.counts[3]).to_f64() }, if p.cascade.all_new { 1.0 } else { 0.0 }]
             if !p.cascade.all_new { for x in p.cascade.touched { v.push(x.to_f64()) } }
             p.cascade.touched.clear()
             p.cascade.all_new = false
@@ -907,6 +974,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         56 => { p.layout(); p.svg_text(n); kilat.js.Vm.reply_nums(p.paint.letters(p.doc, p.cascade, n)) }
         59 => { let at = p.scroll_at(n); kilat.js.Vm.reply_nums([at.0.to_f64(), at.1.to_f64()]) }
         60 => { let done = p.scroll_to(n, kilat.js.num(2).to_f32(), kilat.js.num(3).to_f32()); give_bool(done) }
+        61 => { let t = kilat.js.text(1); p.files.ahead(t) }
         91 => { let r = p.text_rects(n); kilat.js.Vm.reply_nums(r) }
         90 => {
             let (what, a) = (kilat.js.text(1), kilat.js.text(2))
@@ -957,12 +1025,12 @@ priv fn Page.probe(mut p: Page, n: u32) needs { std.sys.Fs, kilat.media.Pipe } {
     }
 }
 /// What another copy of the page, or an earlier film, learned about a video file. What could not be kept for later films is known within the render.
-priv fn lore_about(at: (str, str), file: str) -> Option<str> needs { std.sys.Fs } {
+priv fn lore_about(at: (str, str), file: str) -> Option<str> needs { std.sys.Fs, kilat.media.Pipe } {
     let m = file_mark(file)
     for from in ["${at.0}/$m", "${at.1}/$m/told"] { if (try std.sys.Fs.read(from)).ok() is .Some(b) { return .Some(std.text.from_utf8(b) ?? "") } }
     .None
 }
-priv fn keep_lore(at: (str, str), file: str, t: str) needs { std.sys.Fs } {
+priv fn keep_lore(at: (str, str), file: str, t: str) needs { std.sys.Fs, kilat.media.Pipe } {
     let m = file_mark(file)
     let b: Vec<u8> = []
     for i in 0..t.len() { b.push(t.byte(i)) }
@@ -1024,7 +1092,7 @@ pub fn Page.early(mut p: Page, times: Vec<f64>) -> Vec<f64> needs { std.sys.Fs, 
 priv struct Reel { mark: u64, start: f64, fps: f64, k: i64, late: bool }
 @overflow(wrap) priv fn Reel.key(r: Reel) -> u64 { mixed_in(mixed_in(mixed_in(r.mark, std.f64.to_bits(r.start)), std.f64.to_bits(r.fps)), r.k.to_u64()) }
 /// A number that changes when a file is another one or was written again.
-priv fn file_mark(path: str) -> u64 needs { std.sys.Fs } {
+priv fn file_mark(path: str) -> u64 needs { std.sys.Fs, kilat.media.Pipe } {
     let h: u64 = 19
     for i in 0..path.len() { h = mixed_in(h, path.byte(i).to_u64()) }
     if (try std.sys.Fs.stat(path)).ok() is .Some(s) { h = mixed_in(mixed_in(h, s.len), std.num.max(0i64, s.modified.ns).to_u64()) }
@@ -1069,7 +1137,7 @@ priv fn Page.attr_changed(mut p: Page, n: u32, name: str, old: str) {
     if name == "data-kilat-off" { p.cascade.turned.push(n); return }
     let far = p.asked.lookup("[$name") ?? 0
     if name == "id" { for x in [old.clone(), p.doc.attr(n, "id")] { far = std.num.max(far, p.asked.lookup("#$x") ?? 0) } }
-    if name == "kilat-off" { p.sheet_old = true }
+    if name == "kilat-off" || ((name == "media" || name == "rel" || name == "href" || name == "disabled") && (p.doc.nodes[n.to_u64()].tag == "link" || p.doc.nodes[n.to_u64()].tag == "style")) { p.sheet_old = true }
     if name == "kilat-host" || name == "frameborder" { far = std.num.max(far, 1) }
     if name == "class" {
         let now = p.doc.nodes[n.to_u64()].classes.clone()
@@ -1082,7 +1150,7 @@ priv fn Page.attr_changed(mut p: Page, n: u32, name: str, old: str) {
     if shows_in_control(name) { p.box_old = true }
     if name == "src" || name == "width" || name == "height" || name == "viewBox" { p.shifts.push(n); p.pics_old = true }
 }
-priv fn Page.ruler(mut p: Page, n: u32) -> Ruler needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Page.ruler(mut p: Page, n: u32) -> Ruler needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     // A path outside the page still has a length.
     if p.doc.nodes[n.to_u64()].tag == "path" { return measure(parse_path(p.doc.attr(n, "d"))) }
     p.style()
@@ -1108,26 +1176,10 @@ priv fn cut_words(s: str) -> Vec<str> {
     out.push(s[from..].clone())
     out
 }
-priv fn decl_text(l: Vec<Decl>) -> str {
-    let o: str = ""
-    for x in l { if o != "" { o.push(" ") }; o.push("${x.prop}: ${x.value}${if x.important { " !important" } else { "" }};") }
-    o
-}
 /// `margin-top` goes when `margin` is cleared.
 priv fn is_part_of(part: str, whole: str) -> bool { part.len() > whole.len() && part.starts_with(whole) && part.byte(whole.len()) == '-' && (whole == "margin" || whole == "padding" || whole == "border" || whole == "background" || whole == "font" || whole == "inset" || whole == "flex" || whole == "animation" || whole == "transition" || whole == "overflow" || whole == "grid" || whole == "outline" || whole == "mask") }
 
 /// Names a style object answers to. Unknown names must read as undefined, since pages test for them.
-pub fn is_property(s: str) -> bool {
-    if s.starts_with("--") { return true }
-    let head = std.text.find(s, "-") ?? s.len()
-    match s[0..head].clone() {
-        "margin" | "padding" | "border" | "background" | "font" | "text" | "mask" | "grid" | "flex" | "animation" | "transition" | "overflow" | "outline" | "align" | "justify" | "place" | "stroke" | "fill" | "column" | "columns" | "list" | "object" | "offset" | "inset" | "scroll" | "transform" | "perspective" | "container" | "content" | "break" | "clip" => true
-        "" => match s { "-webkit-text-stroke" | "-webkit-text-stroke-width" | "-webkit-text-stroke-color" | "-webkit-text-fill-color" | "-webkit-background-clip" | "-webkit-mask" | "-webkit-mask-image" | "-webkit-mask-size" | "-webkit-mask-position" | "-webkit-mask-repeat" | "-webkit-mask-composite" | "-webkit-line-clamp" | "-webkit-box-orient" | "-webkit-font-smoothing" | "-webkit-backdrop-filter" | "-webkit-clip-path" | "-webkit-filter" | "-webkit-transform" | "-webkit-box-reflect" | "-webkit-user-select" => true, _ => false }
-        _ => match s {
-            "width" | "height" | "min-width" | "min-height" | "max-width" | "max-height" | "top" | "right" | "bottom" | "left" | "color" | "opacity" | "display" | "position" | "visibility" | "z-index" | "float" | "clear" | "filter" | "backdrop-filter" | "backface-visibility" | "translate" | "rotate" | "scale" | "zoom"
-            | "box-shadow" | "box-sizing" | "line-height" | "letter-spacing" | "word-spacing" | "word-break" | "word-wrap" | "white-space" | "white-space-collapse" | "vertical-align" | "direction" | "cursor" | "pointer-events" | "will-change" | "mix-blend-mode" | "isolation" | "image-rendering" | "aspect-ratio" | "gap" | "row-gap" | "order" | "all" | "contain" | "resize" | "quotes" | "counter-reset" | "counter-increment" | "counter-set" | "tab-size" | "hyphens" | "writing-mode" | "user-select" | "accent-color" | "caret-color" | "appearance" | "touch-action" | "table-layout" | "caption-side" | "empty-cells" | "orphans" | "widows"
-            | "cx" | "cy" | "r" | "rx" | "ry" | "x" | "y" | "d" | "stop-color" | "stop-opacity" | "flood-color" | "flood-opacity" | "lighting-color" | "paint-order" | "vector-effect" | "dominant-baseline" | "alignment-baseline" | "baseline-shift" | "shape-rendering" | "color-interpolation" | "color-interpolation-filters" | "marker" | "marker-start" | "marker-mid" | "marker-end" | "src" | "color-scheme" | "unicode-bidi" | "inline-size" | "block-size" | "corner-shape" => true
-            _ => false
-        }
-    }
-}
+pub fn is_property(s: str) -> bool { s.starts_with("--") || CHROME_PROPS.contains(" $s ") || DESCRIPTORS.contains(" $s ") }
+/// What only at-rules use, Chrome's `style` objects have as well.
+priv const DESCRIPTORS: str = " additive-symbols ascent-override base-palette descent-override fallback font-display inherits initial-value line-gap-override navigation negative override-colors pad prefix range result size-adjust speak-as src suffix symbols syntax system types unicode-range "

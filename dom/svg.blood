@@ -58,7 +58,7 @@ pub fn Painter.find(mut o: Painter, d: Doc, u: str) -> u32 {
     }
     o.ids.lookup(id) ?? NONE
 }
-priv fn Doc.link(d: Doc, n: u32) -> str { let h = d.attr(n, "href"); if h != "" { h } else { d.attr(n, "xlink:href") } }
+pub fn Doc.link(d: Doc, n: u32) -> str { let h = d.attr(n, "href"); if h != "" { h } else { d.attr(n, "xlink:href") } }
 
 /// The map from a viewBox to a viewport, by `preserveAspectRatio`.
 pub fn view_map(d: Doc, n: u32, x: f32, y: f32, w: f32, h: f32) -> (kilat.geom.Mat, f32, f32) {
@@ -1078,7 +1078,7 @@ priv fn tables(d: Doc, n: u32) -> Vec<u8> {
 // Text
 
 /// Shapes and places the text of every <text> element, with `shown` also as each <use> shows it. Runs once per frame, before painting.
-pub fn Painter.place_text(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, shown: bool) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Painter.place_text(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, shown: bool) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     o.runs.clear()
     let above = o.chain.clone()
     o.chain = ""
@@ -1102,7 +1102,7 @@ pub fn Painter.place_text(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, file
     o.chain = above
 }
 /// Places the letters of these <text> elements only.
-pub fn Painter.place_some(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, list: Vec<u32>, fresh: bool) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Painter.place_some(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, list: Vec<u32>, fresh: bool) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if fresh { o.runs.clear() }
     let above = o.chain.clone()
     o.chain = ""
@@ -1111,7 +1111,7 @@ pub fn Painter.place_some(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, file
 }
 /// The name the letters of a <text> are kept under.
 priv fn Painter.text_key(o: Painter, n: u32) -> str { "${o.chain}$n" }
-priv fn Painter.place_one(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Painter.place_one(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     let w = Placer { runs: [], x: 0.0, y: 0.0, chunk: 0, blank: true, xs: [], ys: [], dxs: [], dys: [], at: 0, path: NONE, turns: [], letter: 0, lift: 0.0, keep: false, view: o.room_of(d, c, n) }
     o.place(d, c, mut f, files, n, mut w)
     // A blank at the very end does not count.
@@ -1141,7 +1141,7 @@ pub fn Placer.finish(mut w: Placer, c: Cascade, f: Fonts) {
     w.anchor(c)
 }
 
-priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32, mut w: Placer) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Painter.place(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32, mut w: Placer) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if c.of[n.to_u64()] == NONE { return }
     let sid = o.sid(c, n)
     let st = c.pool[sid.to_u64()]
@@ -1322,12 +1322,12 @@ priv fn Painter.text_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Font
                 let (sn, cs) = (std.f32.sin(r.turn * 0.017453292), std.f32.cos(r.turn * 0.017453292))
                 for k in 0..r.list.len() {
                     let at = kilat.geom.Mat.mul(q, kilat.geom.Mat { a: cs, b: sn, c: -sn, d: cs, e: pen, f: r.y })
-                    if line { o.stroke_shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, width, t.join, paint) } else { o.shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, paint) }
+                    if line { o.stroke_shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, width, t.join, t.miter, paint) } else { o.shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, paint) }
                     pen += r.list[k].adv
                 }
             }
             else if r.path != NONE { o.run_on_path(d, c, l, f, r, t, m, v, paint, if line { width } else { 0.0 }) }
-            else if line { o.stroke_shaped(f, r.list, 0, r.list.len(), t, r.x, r.y, 0.0, "", q, width, t.join, paint) }
+            else if line { o.stroke_shaped(f, r.list, 0, r.list.len(), t, r.x, r.y, 0.0, "", q, width, t.join, t.miter, paint) }
             else { o.shaped(f, r.list, 0, r.list.len(), t, r.x, r.y, 0.0, "", q, paint) }
         }
         if boxed { o.note(.Spoken) }
@@ -1368,7 +1368,7 @@ priv fn Painter.run_on_path(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fo
         let (x, y, a) = ruler.beside(mid, r.back)
         let (sn, cs) = (std.f32.sin(a), std.f32.cos(a))
         let q = kilat.geom.Mat.mul(m, kilat.geom.Mat { a: cs, b: sn, c: -sn, d: cs, e: x, f: y })
-        if width > 0.0 { o.stroke_shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, width, t.join, paint) } else { o.shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, paint) }
+        if width > 0.0 { o.stroke_shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, width, t.join, t.miter, paint) } else { o.shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, paint) }
     }
 }
 /// For each letter of a <text> or of a part of it: the pen's place, how far it goes, the height over and under it, and its turn in degrees.

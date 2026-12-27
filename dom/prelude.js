@@ -6,12 +6,12 @@ const G = globalThis, R = G.__host; delete G.__host;
 const SET = G.__kilat_set || {}; delete G.__kilat_set;
 const MAKE=1, TEXT=2, INSERT=3, DETACH=4, ATTR=5, SETATTR=6, DROPATTR=7, KIND=8, LINK=9, GETTEXT=10, SETTEXT=11, HTML=12, SETHTML=13, OUTER=14, SELECT=15, MATCHES=16,
   SETSTYLE=17, GETSTYLE=18, CSSTEXT=19, COMPUTED=20, RECT=21, SIZES=22, CLONE=23, BYID=24, ATTRS=25, BBOX=26, LENGTH=27, POINT=28, CTM=29, CANVAS=30, DRAW=31, MEASURE=32, LOG=33,
-  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60;
+  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, FILE=90;
 // Many scripts ask the same things over and over. An answer holds until a call that may change it: `world` counts all of those, `shape` the ones that move
 // nodes or texts, and `marks` those and changes of attributes that a kept selector names.
 const CALM = new Uint8Array(64); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT]) CALM[k] = 1;
 for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, KEEPBYTES, MOTION, KEYS, SCROLLTO]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
-let world = 0, shape = 0, marks = 0; const named = new Set(['id']), seen = new Map();
+let world = 0, shape = 0, marks = 0; const named = new Set(['id', 'data-start', 'data-duration', 'data-end', 'data-playback-start', 'data-media-start', 'data-playback-rate']), seen = new Map();
 // Time alone changes what is computed (`world`), but neither the tree (`shape`) nor what selectors find (`marks`).
 const anew = () => { world++; shape++; marks++; };
 const H = (...a) => {
@@ -21,10 +21,12 @@ const H = (...a) => {
 };
 // Sizes hold until the next layout, and what is computed for an element until its style is worked out again. The engine says which ones were.
 let cssAt = -1, boxAt = -1, boxes = -1, sheets = 0;
-const since = deep => {
-  if (deep ? boxAt === world : cssAt === world) return;
-  const a = R(SINCE, deep ? 1 : 0); cssAt = world; if (deep) boxAt = world; boxes = a[0];
+// `el` and `p`: only as far as this value needs it. Says whether the layout was brought up to date.
+const since = (deep, el, p) => {
+  if (deep ? boxAt === world : cssAt === world) return deep;
+  const a = el ? R(SINCE, 2, el._id, p) : R(SINCE, deep ? 1 : 0), laid = deep && a[0] >= 0; cssAt = world; if (laid) boxAt = world; if (a[0] >= 0) boxes = a[0];
   if (a[1]) sheets++; else for (let i = 2; i < a.length; i++) { const e = seen.get(a[i]); if (e) e._css = undefined; }
+  return laid;
 };
 const BOXED = /^(width|height|top|right|bottom|left|transform|transform-origin|perspective-origin|margin.*|padding.*|inset.*|inline-size|block-size|grid-template.*|min-width|min-height)$/, PASSED = /^(--|font|text-align|text-transform|white-space|list-style|direction$|cursor$|pointer-events$|paint-order$|stroke-line|text-anchor$)/, sorts = new Map();
 // 0: only the engine knows, 1: from the style alone, 2: from the layout too.
@@ -48,19 +50,20 @@ const dashes = new Map(), kebab = s => { let v = dashes.get(s); if (v === undefi
 const show = a => a.map(x => { try { return typeof x === 'string' ? x : x instanceof Error ? x + '\n' + (x.stack || '') : typeof x === 'object' ? JSON.stringify(x) : String(x); } catch { return String(x); } }).join(' ');
 
 // Events
-const heard = new WeakMap();
+const heard = new WeakMap(); let gate = null;
 class Event { constructor(type, o = {}) { this.type = type; this.bubbles = !!o.bubbles; this.cancelable = !!o.cancelable; this.defaultPrevented = false; this.timeStamp = clock; this.target = this.currentTarget = null; }
   preventDefault() { this.defaultPrevented = true; } stopPropagation() { this._stop = true; } stopImmediatePropagation() { this._stop = this._now = true; } composedPath() { return this.target ? [this.target] : []; } }
 class CustomEvent extends Event { constructor(t, o = {}) { super(t, o); this.detail = o.detail ?? null; } }
 class EventTarget {
-  addEventListener(t, f, o) { let m = heard.get(this); if (!m) heard.set(this, m = new Map()); if (!m.has(t)) m.set(t, []); if (!m.get(t).some(x => x.f === f)) m.get(t).push({ f, once: !!(o && o.once) }); }
+  addEventListener(t, f, o) { if (gate && f && (t === 'DOMContentLoaded' ? this === document || this === G : t === 'load' && this === G)) { gate.push([this, t, f]); return; } let m = heard.get(this); if (!m) heard.set(this, m = new Map()); if (!m.has(t)) m.set(t, []); if (!m.get(t).some(x => x.f === f)) m.get(t).push({ f, once: !!(o && o.once) }); }
   removeEventListener(t, f) { const l = heard.get(this)?.get(t); if (l) { const i = l.findIndex(x => x.f === f); if (i >= 0) l.splice(i, 1); } }
   dispatchEvent(e) {
     if (!e.target) Object.defineProperty(e, 'target', { value: this, configurable: true, writable: true });
     let at = this;
     while (at) {
       e.currentTarget = at;
-      const on = at['on' + e.type]; if (typeof on === 'function') run(() => on.call(at, e));
+      const on = at['on' + e.type], f = typeof on === 'function' ? on : on === undefined ? written(at, e.type) : null;
+      if (f && run(() => f.call(at, e)) === false && e.cancelable) e.preventDefault();
       for (const x of [...(heard.get(at)?.get(e.type) || [])]) { if (x.once) at.removeEventListener(e.type, x.f); run(() => typeof x.f === 'function' ? x.f.call(at, e) : x.f.handleEvent(e)); if (e._now) break; }
       if (!e.bubbles || e._stop) break;
       at = at.parentNode || (at === document ? G : null);
@@ -68,6 +71,14 @@ class EventTarget {
     return !e.defaultPrevented;
   }
 }
+// A handler that stands in the page, like onclick="…". Names in it mean what the element has, then what the document has. What <body> says about loading and about the window belongs to the window.
+const writings = new Map(), OF_WINDOW = /^(load|unload|beforeunload|pagehide|pageshow|resize|scroll|error|blur|focus|message|hashchange|popstate|online|offline)$/;
+const written = (at, type) => {
+  const e = at === G ? document.body : at; if (e?.nodeType !== 1 || (at === G ? !OF_WINDOW.test(type) : e._tag === 'body' && OF_WINDOW.test(type))) return null;
+  const code = e.getAttribute('on' + type); if (!code) return null;
+  const arg = e._svg ? 'evt' : 'event', key = arg + code; if (!writings.has(key)) writings.set(key, run(() => new Function(arg, `with (document) with (this) {${code}\n}`)) || null);
+  return writings.get(key);
+};
 const run = f => { try { return f(); } catch (e) { G.__errors.push(String(e)); H(LOG, 'script error: ' + show([e])); } };
 G.__errors = [];
 
@@ -98,6 +109,98 @@ let seed = 0;
 const reseed = ms => { seed = (Math.imul(Math.floor(ms) | 0, -1640531527) + 0x9E3779B9) | 0; };
 reseed(0);
 Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+// With a comparison that does not hold together, like GSAP's shuffle by a random one, the order that comes out depends on which entries were compared and when. So a sort with a comparison goes the way Chrome 158 goes, entry by entry:
+// a short list by insertion, a longer one in sorted stretches that are merged in the order of powersort. JavaScriptCore does it differently, and so did V8 before.
+const timSort = (a, n, ask) => {
+  const cmp = (x, y) => { const v = +ask(x, y); return v === v ? v : 0; }, runs = [];
+  let gallop = 7;
+  const move = (from, i, to, j, k) => { if (from === to && i < j) while (k-- > 0) to[j + k] = from[i + k]; else for (let m = 0; m < k; m++) to[j + m] = from[i + m]; };
+  // Where a key belongs in a sorted stretch, looked for from a hint on in growing steps: before its equals or, with `right`, after them.
+  const find = (l, key, base, len, hint, right) => {
+    const under = i => right ? cmp(key, l[base + i]) >= 0 : cmp(l[base + i], key) < 0;
+    let last = 0, ofs = 1;
+    if (under(hint)) { const max = len - hint; while (ofs < max && under(hint + ofs)) { last = ofs; ofs = ofs * 2 + 1; } if (ofs > max) ofs = max; last += hint; ofs += hint; }
+    else { const max = hint + 1; while (ofs < max && !under(hint - ofs)) { last = ofs; ofs = ofs * 2 + 1; } if (ofs > max) ofs = max; [last, ofs] = [hint - ofs, hint - last]; }
+    for (last++; last < ofs;) { const m = last + ((ofs - last) >> 1); if (under(m)) last = m + 1; else ofs = m; }
+    return ofs;
+  };
+  const low = (A, na, B, nb) => {
+    const t = a.slice(A, A + na); let to = A, i = 0, j = B; a[to++] = a[j++];
+    const left = () => { if (na > 0) move(t, i, a, to, na); }, rest = () => { move(a, j, a, to, nb); a[to + nb] = t[i]; };
+    if (--nb === 0) return left(); if (na === 1) return rest();
+    for (let g = gallop; ;) {
+      let x = 0, y = 0;
+      for (;;) {
+        if (cmp(a[j], t[i]) < 0) { a[to++] = a[j++]; y++; nb--; x = 0; if (nb === 0) return left(); if (y >= g) break; }
+        else { a[to++] = t[i++]; x++; na--; y = 0; if (na === 1) return rest(); if (x >= g) break; }
+      }
+      g++;
+      for (let first = true; x >= 7 || y >= 7 || first; first = false) {
+        gallop = g = Math.max(1, g - 1);
+        x = find(t, a[j], i, na, 0, true); if (x > 0) { move(t, i, a, to, x); to += x; i += x; na -= x; if (na === 1) return rest(); if (na === 0) return left(); }
+        a[to++] = a[j++]; if (--nb === 0) return left();
+        y = find(a, t[i], j, nb, 0, false); if (y > 0) { move(a, j, a, to, y); to += y; j += y; nb -= y; if (nb === 0) return left(); }
+        a[to++] = t[i++]; if (--na === 1) return rest();
+      }
+      gallop = ++g;
+    }
+  };
+  const high = (A, na, B, nb) => {
+    const t = a.slice(B, B + nb); let to = B + nb - 1, j = nb - 1, i = A + na - 1; a[to--] = a[i--];
+    const left = () => { if (nb > 0) move(t, 0, a, to - (nb - 1), nb); }, rest = () => { to -= na; i -= na; move(a, i + 1, a, to + 1, na); a[to] = t[j]; };
+    if (--na === 0) return left(); if (nb === 1) return rest();
+    for (let g = gallop; ;) {
+      let x = 0, y = 0;
+      for (;;) {
+        if (cmp(t[j], a[i]) < 0) { a[to--] = a[i--]; x++; na--; y = 0; if (na === 0) return left(); if (x >= g) break; }
+        else { a[to--] = t[j--]; y++; nb--; x = 0; if (nb === 1) return rest(); if (y >= g) break; }
+      }
+      g++;
+      for (let first = true; x >= 7 || y >= 7 || first; first = false) {
+        gallop = g = Math.max(1, g - 1);
+        x = na - find(a, t[j], A, na, na - 1, true); if (x > 0) { to -= x; i -= x; move(a, i + 1, a, to + 1, x); na -= x; if (na === 0) return left(); }
+        a[to--] = t[j--]; if (--nb === 1) return rest();
+        y = nb - find(t, a[i], 0, nb, nb - 1, false); if (y > 0) { to -= y; j -= y; move(t, j + 1, a, to + 1, y); nb -= y; if (nb === 1) return rest(); if (nb === 0) return left(); }
+        a[to--] = a[i--]; if (--na === 0) return left();
+      }
+      gallop = ++g;
+    }
+  };
+  const merge = i => {
+    let [A, na] = runs[i], [B, nb] = runs[i + 1]; runs.splice(i, 2, [A, na + nb]);
+    const k = find(a, a[B], A, na, 0, true); A += k; na -= k; if (!na) return;
+    nb = find(a, a[A + na - 1], B, nb, nb - 1, false); if (!nb) return;
+    if (na <= nb) low(A, na, B, nb); else high(A, na, B, nb);
+  };
+  // Puts the entries from `s` to `e` into the sorted stretch before them, each by halving.
+  const insert = (at, s, e) => { for (; s < e; s++) { let l = at, r = s; const x = a[s]; while (l < r) { const m = l + ((r - l) >> 1); if (cmp(x, a[m]) < 0) r = m; else l = m + 1; } for (let p = s; p > l; p--) a[p] = a[p - 1]; a[l] = x; } };
+  if (n < 16) return insert(0, 1, n);
+  // Stretches of 32 to 64 entries, as even as they get. Which ones are merged first follows from where their middles lie in the whole.
+  let by = 0, left = 0; while (n >> by >= 64) by++;
+  const power = ([s, m], k) => { let x = 2 * s + m, y = x + m + k, p = 1; for (; ; p++) { if (x >= n) { x -= n; y -= n; } else if (y >= n) return p; x *= 2; y *= 2; } };
+  for (let at = 0; at < n;) {
+    left += n; const least = left >> by; left &= (1 << by) - 1; let len = 1;
+    if (at + 1 < n) {
+      const down = cmp(a[at + 1], a[at]) < 0; len = 2;
+      while (at + len < n && cmp(a[at + len], a[at + len - 1]) < 0 === down) len++;
+      if (down) for (let p = at, q = at + len - 1; p < q; p++, q--) [a[p], a[q]] = [a[q], a[p]];
+    }
+    const to = Math.min(least, n - at); insert(at, at + len, at + to); if (len < to) len = to;
+    if (runs.length) { const p = power(runs.at(-1), len); while (runs.length > 1 && runs.at(-2)[2] > p) merge(runs.length - 2); runs.at(-1)[2] = p; }
+    runs.push([at, len]); at += len;
+  }
+  while (runs.length > 1) { let k = runs.length - 2; if (k > 0 && runs[k - 1][1] < runs[k + 1][1]) k--; merge(k); }
+};
+const ownSort = Array.prototype.sort;
+def(Array.prototype, {
+  sort(f) {
+    if (typeof f !== 'function' || !Array.isArray(this) || this.length < 2) return ownSort.call(this, f);
+    const n = this.length, some = []; let none = 0; for (let i = 0; i < n; i++) { const x = this[i]; if (x !== undefined) some.push(x); else if (i in this) none++; }
+    timSort(some, some.length, f); let i = 0; for (; i < some.length; i++) this[i] = some[i]; for (; none--; i++) this[i] = undefined; for (; i < n; i++) delete this[i];
+    return this;
+  },
+  toSorted(f) { return Array.from(this).sort(f); },
+});
 const randomBytes = a => {
   const v = new DataView(a.buffer, a.byteOffset, a.byteLength); let i = 0;
   for (; i + 4 <= a.byteLength; i += 4) v.setUint32(i, (Math.random() * 4294967296) >>> 0, true);
@@ -143,6 +246,7 @@ const wrap = id => {
   return n;
 };
 const list = ids => items(ids.map(wrap)), items = a => { Object.defineProperty(a, 'item', { value: i => a[i] ?? null }); return a; };
+const NOBODY = items([]), elementsOf = new WeakMap();
 const toNode = x => typeof x === 'object' && x !== null ? x : document.createTextNode(String(x));
 
 class Node extends EventTarget {
@@ -154,7 +258,8 @@ class Node extends EventTarget {
   get lastChild() { return this._link(2); }
   get previousSibling() { return this._link(3); }
   get nextSibling() { return this._link(4); }
-  get childNodes() { const a = []; for (let k = this._link(1); k; k = k._link(4)) a.push(k); return items(a); }
+  // `for (i < e.childNodes.length) e.childNodes[i]` asks twice for each child, so the list is kept until the tree changes.
+  get childNodes() { let l = this._kids; if (!l || l.at !== shape) { const a = []; for (let k = this._link(1); k; k = k._link(4)) a.push(k); l = this._kids = { at: shape, all: a.length ? items(a) : NOBODY }; } return l.all; }
   hasChildNodes() { return this._link(1) !== null; }
   get ownerDocument() { return document; }
   get isConnected() { return !!R(INSIDE, 0, this._id); }
@@ -198,7 +303,7 @@ const parents = {
   getElementsByClassName(c) { return this.querySelectorAll(c.trim().split(/\s+/).map(x => '.' + CSS.escape(x)).join('')); },
 };
 const kids = {
-  children: { get() { return list(this.childNodes.filter(n => n.nodeType === 1).map(n => n._id)); }, configurable: true },
+  children: { get() { const all = this.childNodes; let l = elementsOf.get(all); if (!l) elementsOf.set(all, l = items(all.filter(n => n.nodeType === 1))); return l; }, configurable: true },
   childElementCount: { get() { return this.children.length; }, configurable: true },
   firstElementChild: { get() { let n = this.firstChild; while (n && n.nodeType !== 1) n = n.nextSibling; return n; }, configurable: true },
   lastElementChild: { get() { let n = this.lastChild; while (n && n.nodeType !== 1) n = n.previousSibling; return n; }, configurable: true },
@@ -243,7 +348,7 @@ const styleOf = el => {
       return get(kebab(p));
     },
     set(t, p, v) { if (p === 'cssText') { known.clear(); H(CSSTEXT, id, String(v)); } else set(kebab(p), v, false); return true; },
-    has(t, p) { return typeof p === 'string' && (p in t || p === 'cssText' || known_prop(p)); },
+    has(t, p) { return typeof p === 'string' && (p in t || p === 'cssText' || (!p.startsWith('--') && known_prop(p))); },
     ownKeys() { return []; }, getOwnPropertyDescriptor() { return undefined; },
   });
 };
@@ -255,12 +360,12 @@ const computed = (el, pseudo) => pseudo ? looks(el, pseudo) : el._looks ??= look
 const looks = (el, pseudo) => {
   const base = Object.create(Styles.prototype), at = !pseudo ? 0 : /before/.test(pseudo) ? 1 : 2;
   const get = p => { if (at) return R(COMPUTED, el._id, p, at);
-    const sort = sortOf(p); if (sort) { since(sort === 2); let c = el._css; if (!c || c.at !== sheets) c = el._css = { at: sheets, m: new Map(), boxes: -1, b: null }; let m = c.m; if (sort === 2) { if (c.boxes !== boxes) { c.boxes = boxes; c.b = new Map(); } m = c.b; } let v = m.get(p); if (v === undefined) m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; }
+    const sort = sortOf(p); if (sort) { const laid = sort === 2 ? since(true, el, p) : since(false); let c = el._css; if (!c || c.at !== sheets) c = el._css = { at: sheets, m: new Map(), boxes: -1, b: null }; let m = c.m; if (laid) { if (c.boxes !== boxes) { c.boxes = boxes; c.b = new Map(); } m = c.b; } let v = m.get(p); if (v === undefined) m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; }
     let c = el._read; if (!c || c.at !== world) c = el._read = { at: world, m: new Map() }; let v = c.m.get(p); if (v === undefined) c.m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; };
   def(base, { getPropertyValue: p => get(kebab(String(p))), getPropertyPriority: () => '', item: () => '' });
   return new Proxy(base, {
     get(t, p) { if (typeof p !== 'string' || p in t) return t[p]; if (p === 'length') return 0; if (p === 'cssText') return ''; if (!known_prop(p)) return undefined; return get(kebab(p)); },
-    has(t, p) { return typeof p === 'string' && (p in t || known_prop(p)); }, set() { return true; },
+    has(t, p) { return typeof p === 'string' && (p in t || (!p.startsWith('--') && known_prop(p))); }, set() { return true; },
   });
 };
 
@@ -347,7 +452,7 @@ const customElements = {
 class HTMLElement extends Element {
   constructor() { super(); const C = new.target; if (becoming) { const el = becoming; becoming = null; Object.setPrototypeOf(el, C.prototype); heedful(el, C); return el; } const name = madeOf.get(C); if (!name) throw new TypeError('Illegal constructor'); const el = wrap(H(MAKE, name, 0)); el._made = true; Object.setPrototypeOf(el, C.prototype); heedful(el, C); return el; }
   get offsetLeft() { return this._size(0); } get offsetTop() { return this._size(1); } get offsetWidth() { return this._size(2); } get offsetHeight() { return this._size(3); }
-  get offsetParent() { let p = this.parentElement; while (p && p !== document.body) { if (getComputedStyle(p).position !== 'static') return p; p = p.parentElement; } return document.body; }
+  get offsetParent() { const p = H(SIZES, this._id)?.[10]; return p >= 0 ? wrap(p) : null; }
   get title() { return this.getAttribute('title') || ''; } set title(v) { this.setAttribute('title', v); }
   get tabIndex() { return -1; } set tabIndex(v) {}
   get lang() { return this.getAttribute('lang') || ''; } set lang(v) { this.setAttribute('lang', v); }
@@ -397,10 +502,21 @@ for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) Object.defineProperty(DO
 class DOMException extends Error { constructor(m, n) { super(m); this.name = n || 'Error'; } }
 
 // Pictures, video and scripts
-const loads = el => {
-  if (el._tag === 'img' || el._tag === 'image') { const ok = !!H(PICTURE, el._id); later(() => { el._done = true; el.dispatchEvent(new Event(ok ? 'load' : 'error')); }, 0, false, []); }
+const MEDIA = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'progress', 'canplay', 'canplaythrough'];
+// Tells an element that its file has arrived, or that there is none.
+const arrived = el => {
+  const say = t => el.dispatchEvent(new Event(t)), tag = el._tag; el._done = true;
+  if (tag === 'img' || tag === 'image') say(H(PICTURE, el._id) ? 'load' : 'error');
+  else if (tag === 'link') say(/\bstylesheet\b/i.test(el.rel) && H(READ, el.getAttribute('href') || '') === null ? 'error' : 'load');
+  else if (tag === 'video' || tag === 'audio') { if (R(FILE, 'file', el.src || el.querySelector('source')?.getAttribute('src') || '') === 1) MEDIA.forEach(say); else say('error'); }
+  else say('load');
 };
-const grown = n => { if (n.nodeType !== 1) return; if (n._tag === 'script') launch(n); else if (n._tag === 'iframe') reframe(n); else for (const s of n.querySelectorAll('script,iframe')) s._tag === 'iframe' ? reframe(s) : launch(s); if (n._tag === 'link') later(() => n.dispatchEvent(new Event('load')), 0, false, []); };
+const listens = el => { const m = heard.get(el); return (el._tag === 'video' || el._tag === 'audio' ? ['error', ...MEDIA] : ['load', 'error']).some(t => el['on' + t] || m?.get(t)?.length || el.hasAttribute('on' + t)); };
+const loads = el => {
+  if (el._tag === 'img' || el._tag === 'image') { const ok = !!H(PICTURE, el._id); el._done = false; later(() => { el._done = true; el.dispatchEvent(new Event(ok ? 'load' : 'error')); }, 0, false, []); }
+  else if (el._tag === 'video' || el._tag === 'audio') { el._done = false; later(() => { if (listens(el)) arrived(el); }, 0, false, []); }
+};
+const grown = n => { if (n.nodeType !== 1) return; if (n._tag === 'script') launch(n); else if (n._tag === 'iframe') reframe(n); else for (const s of n.querySelectorAll('script,iframe')) s._tag === 'iframe' ? reframe(s) : launch(s); if (n._tag === 'link') later(() => arrived(n), 0, false, []); };
 // HyperFrames keeps GSAP from turning a 2D move into a 3D one.
 let flattened = null;
 const flat = () => { const g = G.gsap; if (g && g !== flattened) { flattened = g; g.config?.({ force3D: false }); G.__seek?.stamp(g); } };
@@ -408,11 +524,13 @@ const launch = s => {
   if (s._ran || !s.isConnected) return; const type = s.getAttribute('type') || '';
   if (type && !/javascript|module|^$/.test(type)) return;
   s._ran = true; nameElements(); flat();
-  const src = s.getAttribute('src');
+  const src = s.getAttribute('src'), inner = s._inner || [];
   const code = src ? H(READ, src) : s.textContent;
   if (code === null) { H(LOG, 'script not found: ' + src); later(() => s.dispatchEvent(new Event('error')), 0, false, []); return; }
   document.currentScript = type === 'module' ? null : s;
-  run(() => type === 'module' ? moduleRun(code, src && modUrl(src)) : classic(code, src || 'inline'));
+  const well = run(() => { if (type === 'module') moduleRun(code, src && modUrl(src)); else classic(code, src || 'inline'); return true; });
+  // The scripts of inner compositions are part of this one, so they never start after a mistake in it.
+  if (well) for (const h of inner) { nameElements(); innerRun(h); }
   document.currentScript = null;
   if (src) later(() => s.dispatchEvent(new Event('load')), 0, false, []);
 };
@@ -444,11 +562,11 @@ const walk = (s, at) => {
 };
 const names = t => t.split(',').map(x => x.trim()).filter(Boolean).map(x => { const m = x.split(/\s+as\s+/).map(y => y.trim().replace(/^["']|["']$/g, '')); return [m[0], m[1] || m[0]]; });
 const rewrite = s => {
-  const cuts = [], out = [], deps = [], binds = []; let tail = '', head = '', wait = false;
+  const cuts = [], deps = [], binds = [], pauses = []; let tail = '', head = '';
   const dep = u => { deps.push(u); return `__d[${deps.length - 1}]`; };
   const match = (re, i) => { re.lastIndex = i; return re.exec(s); };
   walk(s, (w, i, depth) => {
-    let m; if (w === 'await' && !depth) wait = true;
+    let m; if (w === 'await') pauses.push([i, i + 5, /\bfor\s*$/.test(s.slice(Math.max(0, i - 9), i)) ? w : 'await 0?0:']);
     if (w === 'import') {
       if (match(/import\s*\(/y, i)) { cuts.push([i, i + 6, '__import']); return; }
       if (match(/import\s*\.\s*meta/y, i)) { m = match(/import\s*\.\s*meta/y, i); cuts.push([i, i + m[0].length, '__meta']); return i + m[0].length; }
@@ -468,9 +586,11 @@ const rewrite = s => {
       if (m = match(/export\s+(const|let|var)\s+/y, i)) { cuts.push([i, i + 6, '']); const from = i + m[0].length; for (const v of declared(s.slice(from))) head += `__e('${v}',()=>${v});`; return from; }
     }
   });
-  let k = 0; for (const [a, b, t] of cuts) { out.push(s.slice(k, a), t); k = b; } out.push(s.slice(k));
-  return { code: head + out.join('') + '\n;' + tail, deps, binds, wait };
+  const cut = l => { const out = []; let k = 0; for (const [a, b, t] of l) { out.push(s.slice(k, a), t); k = b; } return out.join('') + s.slice(k); };
+  // An `await` outside every function makes the whole module wait. Read as a plain function it is a mistake.
+  return { code: head + cut(cuts) + '\n;' + tail, deps, binds, wait: pauses.length > 0 && !isCode('"use strict";' + cut([...cuts, ...pauses].sort((a, b) => a[0] - b[0]))) };
 };
+const isCode = js => { try { __run(`(function(){${js}\n})`, 'look'); return true; } catch { return false; } };
 // Names in a `const a = 1, b = 2` list, or in one flat pattern.
 const declared = s => {
   const pat = /^\s*[[{]([^\]}]*)[\]}]\s*=/.exec(s); if (pat) return pat[1].split(',').map(x => x.split(':').pop().split('=')[0].replace('...', '').trim()).filter(Boolean);
@@ -508,7 +628,12 @@ const classic = (code, name) => { if (/\bimport\s*\(/.test(code)) { const c = []
 class HTMLImageElement extends HTMLElement {
   get src() { return this.getAttribute('src') || ''; } set src(v) { this.setAttribute('src', v); } get currentSrc() { return this.src; } get alt() { return this.getAttribute('alt') || ''; } set alt(v) { this.setAttribute('alt', v); }
   get naturalWidth() { return H(PICTURE, this._id)?.[0] || 0; } get naturalHeight() { return H(PICTURE, this._id)?.[1] || 0; } get complete() { return true; }
-  get width() { return this.isConnected ? this.offsetWidth : +this.getAttribute('width') || this.naturalWidth; } set width(v) { this.setAttribute('width', v); } get height() { return this.isConnected ? this.offsetHeight : +this.getAttribute('height') || this.naturalHeight; } set height(v) { this.setAttribute('height', v); }
+  // Where it stands in the page, the room its picture takes there. Else what the page says, or the picture.
+  _side(n, natural, a, b) {
+    if (!this.isConnected || !this.getClientRects().length) { const v = parseInt(this.getAttribute(n), 10); return v >= 0 ? v : natural; }
+    const s = getComputedStyle(this), px = k => parseFloat(s.getPropertyValue(k)) || 0; return Math.round(px(n) - (s.boxSizing === 'border-box' ? px('padding-' + a) + px('padding-' + b) + px(`border-${a}-width`) + px(`border-${b}-width`) : 0));
+  }
+  get width() { return this._side('width', this.naturalWidth, 'left', 'right'); } set width(v) { this.setAttribute('width', v); } get height() { return this._side('height', this.naturalHeight, 'top', 'bottom'); } set height(v) { this.setAttribute('height', v); }
   decode() { return Promise.resolve(); }
 }
 class HTMLMediaElement extends HTMLElement {
@@ -519,6 +644,9 @@ class HTMLMediaElement extends HTMLElement {
 class HTMLVideoElement extends HTMLMediaElement { get videoWidth() { return H(PICTURE, this._id)?.[0] || 0; } get videoHeight() { return H(PICTURE, this._id)?.[1] || 0; } get width() { return +this.getAttribute('width') || 0; } get height() { return +this.getAttribute('height') || 0; } }
 class HTMLAudioElement extends HTMLMediaElement {}
 class HTMLScriptElement extends HTMLElement { get src() { return this.getAttribute('src') || ''; } set src(v) { this.setAttribute('src', v); } get text() { return this.textContent; } set text(v) { this.textContent = v; } get type() { return this.getAttribute('type') || ''; } set type(v) { this.setAttribute('type', v); } }
+class HTMLLinkElement extends HTMLElement { get relList() { const l = this.rel.split(/\s+/).filter(Boolean); l.contains = x => l.includes(x); l.supports = x => /^(stylesheet|preload|modulepreload|icon)$/.test(x); return l; } }
+for (const k of ['rel', 'media', 'as', 'type', 'integrity', 'hreflang', 'sizes']) Object.defineProperty(HTMLLinkElement.prototype, k, { get() { return this.getAttribute(k) || ''; }, set(v) { this.setAttribute(k, v); }, enumerable: true, configurable: true });
+Object.defineProperties(HTMLLinkElement.prototype, { href: { get() { const h = this.getAttribute('href'); return h ? new URL(h, document.baseURI).href : ''; }, set(v) { this.setAttribute('href', v); } }, disabled: { get() { return this.hasAttribute('disabled'); }, set(v) { this.toggleAttribute('disabled', !!v); } } });
 class CSSRule { get cssText() { return this._t; } get parentRule() { return this._up || null; } }
 class CSSStyleRule extends CSSRule {
   get selectorText() { return this._t.slice(0, this._t.indexOf('{')).trim(); } set selectorText(v) { this._put(`${v}${this._t.slice(this._t.indexOf('{'))}`); }
@@ -567,7 +695,7 @@ class HTMLAnchorElement extends HTMLElement { get href() { return this.getAttrib
 
 // Canvas: drawing calls are written into one list of numbers and handed over when something needs the pixels.
 const OPS = { save: 1, restore: 2, setTransform: 3, begin: 4, move: 5, line: 6, quad: 7, cubic: 8, arc: 9, ellipse: 10, rect: 11, close: 12, fill: 13, stroke: 14, clip: 15, fillRect: 16, strokeRect: 17, clearRect: 18, fillText: 19, strokeText: 20, image: 21,
-  style: 22, width: 23, cap: 24, join: 25, miter: 26, dash: 27, dashAt: 28, alpha: 29, blend: 30, shadow: 31, font: 32, align: 33, baseline: 34, smooth: 35, filter: 36, path: 37, arcTo: 38, roundRect: 39, spacing: 40, svgPath: 41, addPath: 42, words: 43, kerning: 44 };
+  style: 22, width: 23, cap: 24, join: 25, miter: 26, dash: 27, dashAt: 28, alpha: 29, blend: 30, shadow: 31, font: 32, align: 33, baseline: 34, smooth: 35, filter: 36, path: 37, arcTo: 38, roundRect: 39, spacing: 40, svgPath: 41, addPath: 42, words: 43, kerning: 44, wipeBlack: 46, blackBehind: 47 };
 const BLENDS = 'source-over multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity lighter copy destination-in destination-out destination-over destination-atop source-in source-out source-atop xor'.split(' ');
 class CanvasGradient { constructor(k, a) { this.k = k; this.a = a; this.stops = []; } addColorStop(o, c) { if (!(o >= 0 && o <= 1)) throw new DOMException('The provided value is outside the range (0.0, 1.0).', 'IndexSizeError'); this.stops.push([o, String(c)]); } }
 class CanvasPattern { constructor(i, r) { this.i = i; this.r = r; this.m = [1, 0, 0, 1, 0, 0]; } setTransform(m) { this.m = m ? [m.a, m.b, m.c, m.d, m.e, m.f] : [1, 0, 0, 1, 0, 0]; } }
@@ -623,8 +751,8 @@ class CanvasRenderingContext2D {
   fillText(s, x, y, w) { this._p(19, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); } strokeText(s, x, y, w) { this._p(20, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); }
   _al(a) { return this._st.direction !== 'rtl' ? a : a === 'start' ? 'right' : a === 'end' ? 'left' : a; }
   _gap(v) { const m = /^\s*(-?[\d.]+)\s*([a-z]*)\s*$/i.exec(v); if (!m) return 0; const em = +(/([\d.]+)px/.exec(this._st.font)?.[1] ?? 10); return m[1] * ({ em, rem: 16, pt: 96 / 72, ex: em / 2, ch: em / 2 }[m[2].toLowerCase()] ?? 1); }
-  measureText(s) { const r = R(MEASURE, this._st.font, String(s), this._gap(this._st.letterSpacing), this._al(this._st.textAlign), this._st.textBaseline, this._gap(this._st.wordSpacing), this._st.fontKerning === 'none' ? 0 : 1); return { width: r[0], actualBoundingBoxLeft: r[1], actualBoundingBoxRight: r[2], actualBoundingBoxAscent: r[3], actualBoundingBoxDescent: r[4], fontBoundingBoxAscent: r[5], fontBoundingBoxDescent: r[6], alphabeticBaseline: 0 - r[7], hangingBaseline: (r[5] + r[7]) * .8 - r[7], ideographicBaseline: 0 - r[6] }; }
-  drawImage(i, ...a) { if (i && i._bitmap) i = i._bitmap; sync(i); const w = i.naturalWidth || i.videoWidth || i.width, h = i.naturalHeight || i.videoHeight || i.height; let v; if (a.length === 2) v = [0, 0, w, h, a[0], a[1], w, h]; else if (a.length === 4) v = [0, 0, w, h, ...a]; else { v = a.map(Number); for (const k of [0, 1, 4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } } if (!w || !h) return; if (v.length === 8 && a.length === 4) for (const k of [4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } 
+  measureText(s) { const r = R(MEASURE, this._st.font, String(s), this._gap(this._st.letterSpacing), this._al(this._st.textAlign), this._st.textBaseline, this._gap(this._st.wordSpacing), this._st.fontKerning === 'none' ? 0 : 1, this._st.textRendering === 'geometricPrecision' ? 0 : 1); return { width: r[0], actualBoundingBoxLeft: r[1], actualBoundingBoxRight: r[2], actualBoundingBoxAscent: r[3], actualBoundingBoxDescent: r[4], fontBoundingBoxAscent: r[5], fontBoundingBoxDescent: r[6], alphabeticBaseline: 0 - r[7], hangingBaseline: (r[5] + r[7]) * .8 - r[7], ideographicBaseline: 0 - r[6] }; }
+  drawImage(i, ...a) { if (i && i._bitmap) i = i._bitmap; if (i._ctx?._bare) return; sync(i); const w = i.naturalWidth || i.videoWidth || i.width, h = i.naturalHeight || i.videoHeight || i.height; let v; if (a.length === 2) v = [0, 0, w, h, a[0], a[1], w, h]; else if (a.length === 4) v = [0, 0, w, h, ...a]; else { v = a.map(Number); for (const k of [0, 1, 4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } } if (!w || !h) return; if (v.length === 8 && a.length === 4) for (const k of [4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } 
     // What a source rectangle takes from beyond the picture is not there, and the target shrinks by the same share.
     for (const k of [0, 1]) { const n = v[k + 2], all = k ? h : w, a = Math.max(0, v[k]), b = Math.min(all, v[k] + n); if (n === 0 || b <= a) return; if (b - a === n) continue; const by = v[k + 6] / n; v[k + 4] += (a - v[k]) * by; v[k + 6] = (b - a) * by; v[k] = a; v[k + 2] = b - a; }
     if (i._id === this.canvas._id) this._flush(); else this._uses(i); this._p(21, i._id, ...v); }
@@ -635,8 +763,19 @@ class CanvasRenderingContext2D {
   getImageData(x, y, w, h) { this._flush(); return new ImageData(new Uint8ClampedArray(H(PIXELS, this.canvas._id, x, y, w, h)), w, h); }
   putImageData(d, x, y, dx = 0, dy = 0, dw = d.width, dh = d.height) { if (dw < 0) { dx += dw; dw = -dw; } if (dh < 0) { dy += dh; dh = -dh; } this._before(); this._flush(); H(PUTPIXELS, this.canvas._id, new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength), d.width, d.height, x, y, dx, dy, dw, dh); }
   _hit(a, line) { const p = a[0] instanceof Path2D ? a.shift() : null, x = +a[0], y = +a[1]; if (x - x !== 0 || y - y !== 0) return false; this._flush(); return !!H(HIT, this.canvas._id, new Float64Array(p ? p.n : 0), p ? p.s.join('\u0001') : '', x, y, a[2] === 'evenodd' ? 1 : 0, line); }
-  isPointInPath(...a) { return this._hit(a, 0); } isPointInStroke(...a) { return this._hit(a, 1); } getContextAttributes() { return { alpha: true }; } drawFocusIfNeeded() {} isContextLost() { return false; }
+  isPointInPath(...a) { return this._hit(a, 0); } isPointInStroke(...a) { return this._hit(a, 1); } getContextAttributes() { return { alpha: true, colorSpace: 'srgb', desynchronized: false, willReadFrequently: false }; } drawFocusIfNeeded() {} isContextLost() { return false; }
 }
+// A canvas without see-through places starts black, is wiped to black, and stays solid under all that is drawn. As a picture for another canvas it is nothing until something was drawn.
+const THINS = new Set(['copy', 'source-in', 'source-out', 'destination-in', 'destination-out', 'destination-atop', 'xor']);
+class SolidContext2D extends CanvasRenderingContext2D {
+  _reset() { super._reset(); this._bare = true; this._n.push(OPS.wipeBlack, 0, 0, this.canvas.width, this.canvas.height); } reset() { this._reset(); }
+  clearRect(x, y, w, h) { this._bare = false; this._p(OPS.wipeBlack, x, y, w, h); }
+  getContextAttributes() { return { ...super.getContextAttributes(), alpha: false }; } getImageData(x, y, w, h) { return this._bare ? new ImageData(w, h) : super.getImageData(x, y, w, h); }
+}
+for (const k of ['fillRect', 'strokeRect', 'fill', 'stroke', 'fillText', 'strokeText', 'drawImage', 'putImageData']) SolidContext2D.prototype[k] = function (...a) {
+  CanvasRenderingContext2D.prototype[k].apply(this, a); this._bare = false;
+  if (k === 'putImageData' || THINS.has(this._st.globalCompositeOperation)) this._n.push(OPS.blackBehind);
+};
 Object.assign(CanvasRenderingContext2D.prototype, pathCalls);
 {
   const ALIGNS = ['start', 'left', 'center', 'right', 'end'], GAP = /^\s*-?(\d+\.?\d*|\.\d+)([a-z]+)\s*$/i;
@@ -649,7 +788,7 @@ Object.assign(CanvasRenderingContext2D.prototype, pathCalls);
     num('miterLimit', 26), num('lineDashOffset', 28), ['globalAlpha', function (v) { v = +v; if (!(v >= 0 && v <= 1)) return false; this._p(29, v); }], ['globalCompositeOperation', function (v) { const i = BLENDS.indexOf(v); if (i < 0) return false; this._p(30, i); }],
     shadow('shadowColor'), shadow('shadowBlur'), shadow('shadowOffsetX'), shadow('shadowOffsetY'),
     ['font', function (v) { v = String(v); v = fontName(v, /(em|%|ex|ch|er)\b/i.test(v) && this.canvas.isConnected ? parseFloat(getComputedStyle(this.canvas).fontSize) : 16); if (v === null) return false; this._st.font = v; this._p(32, this._str(v)); return false; }], ['textAlign', function (v) { const i = ALIGNS.indexOf(v); if (i < 0) return false; this._p(33, ALIGNS.indexOf(this._al(v))); }], ['textBaseline', function (v) { this._p(34, Math.max(0, ['alphabetic', 'top', 'hanging', 'middle', 'ideographic', 'bottom'].indexOf(v))); }],
-    ['imageSmoothingEnabled', function (v) { this._p(35, v ? 1 : 0); }], ['imageSmoothingQuality', () => {}], ['filter', function (v) { if (!/^\s*(none|((blur|brightness|contrast|grayscale|hue-rotate|invert|opacity|saturate|sepia|drop-shadow|url)\(.*\)\s*)+)$/i.test(v)) return false; this._p(36, this._str(v)); }], ['letterSpacing', function (v) { if (!GAP.test(v)) return false; this._p(40, this._gap(v)); }], ['wordSpacing', function (v) { if (!GAP.test(v)) return false; this._p(43, this._gap(v)); }], ['direction', function (v) { if (!/^(ltr|rtl|inherit)$/.test(v)) return false; this._st.direction = v; this._p(33, ALIGNS.indexOf(this._al(this._st.textAlign))); return false; }], ['fontKerning', function (v) { if (!/^(auto|normal|none)$/.test(v)) return false; this._p(44, v === 'none' ? 0 : 1); }], ['fontStretch', () => {}], ['fontVariantCaps', () => {}], ['textRendering', () => {}],
+    ['imageSmoothingEnabled', function (v) { this._p(35, v ? 1 : 0); }], ['imageSmoothingQuality', () => {}], ['filter', function (v) { if (!/^\s*(none|((blur|brightness|contrast|grayscale|hue-rotate|invert|opacity|saturate|sepia|drop-shadow|url)\(.*\)\s*)+)$/i.test(v)) return false; this._p(36, this._str(v)); }], ['letterSpacing', function (v) { if (!GAP.test(v)) return false; this._p(40, this._gap(v)); }], ['wordSpacing', function (v) { if (!GAP.test(v)) return false; this._p(43, this._gap(v)); }], ['direction', function (v) { if (!/^(ltr|rtl|inherit)$/.test(v)) return false; this._st.direction = v; this._p(33, ALIGNS.indexOf(this._al(this._st.textAlign))); return false; }], ['fontKerning', function (v) { if (!/^(auto|normal|none)$/.test(v)) return false; this._p(44, v === 'none' ? 0 : 1); }], ['fontStretch', () => {}], ['fontVariantCaps', () => {}], ['textRendering', function (v) { if (!/^(auto|optimizeSpeed|optimizeLegibility|geometricPrecision)$/.test(v)) return false; this._p(45, v === 'geometricPrecision' ? 0 : 1); }],
   ];
   for (const [k, f] of all) Object.defineProperty(CanvasRenderingContext2D.prototype, k, { get: /Style$|^shadowColor$/.test(k) ? function () { const v = this._st[k]; return typeof v === 'string' ? inkName(v) ?? v : v; } : function () { return this._st[k]; }, set(v) { if (v === this._st[k] && typeof v !== 'object') return; if (f.call(this, v) !== false) this._st[k] = v; }, configurable: true, enumerable: true });
 }
@@ -675,7 +814,7 @@ class HTMLCanvasElement extends HTMLElement {
   _resize() { if (this._ctx?._same?.()) return; if (this._users) { const u = this._users; this._users = null; for (const c of u) c._flush(); } H(CANVAS, this._id, this.width, this.height); if (this._ctx) this._ctx._reset?.(); }
   getContext(k, attrs) {
     if (this._ctx) return this._kind === k || (this._kind === 'webgl' && k === 'experimental-webgl') ? this._ctx : null;
-    if (k === '2d') { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = new CanvasRenderingContext2D(this); }
+    if (k === '2d') { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = attrs && attrs.alpha !== undefined && !attrs.alpha ? new SolidContext2D(this) : new CanvasRenderingContext2D(this); }
     if (/^(webgl2?|experimental-webgl)$/.test(k)) { H(CANVAS, this._id, this.width, this.height); const x = webgl().make(this, k, attrs); if (x) { this._kind = k === 'webgl2' ? k : 'webgl'; canvases.push(this); this._ctx = x; } return x; }
     return null;
   }
@@ -713,8 +852,8 @@ const pngOf = (c, type) => {
   const head = new Uint8Array(13), v = new DataView(head.buffer); v.setUint32(0, w); v.setUint32(4, h); head[8] = 8; head[9] = 6; chunk('IHDR', head); chunk('IDAT', z); chunk('IEND', new Uint8Array(0));
   let n = 0; for (const o of out) n += o.length; const all = new Uint8Array(n); n = 0; for (const o of out) { all.set(o, n); n += o.length; } return all;
 };
-const classes = { img: HTMLImageElement, video: HTMLVideoElement, audio: HTMLAudioElement, canvas: HTMLCanvasElement, script: HTMLScriptElement, style: HTMLStyleElement, template: HTMLTemplateElement, input: HTMLInputElement, textarea: HTMLTextAreaElement, select: HTMLSelectElement, option: HTMLOptionElement, progress: HTMLProgressElement, meter: HTMLMeterElement, a: HTMLAnchorElement };
-for (const n of ['Div', 'Span', 'Body', 'Head', 'Html', 'Paragraph', 'Button', 'Heading', 'UList', 'LI', 'Link', 'Meta', 'Unknown']) { const C = class extends HTMLElement {}; def(G, { ['HTML' + n + 'Element']: C }); classes[{ Paragraph: 'p', UList: 'ul', Heading: 'h1' }[n] || n.toLowerCase()] = C; }
+const classes = { img: HTMLImageElement, video: HTMLVideoElement, audio: HTMLAudioElement, canvas: HTMLCanvasElement, script: HTMLScriptElement, style: HTMLStyleElement, template: HTMLTemplateElement, input: HTMLInputElement, textarea: HTMLTextAreaElement, select: HTMLSelectElement, option: HTMLOptionElement, progress: HTMLProgressElement, meter: HTMLMeterElement, a: HTMLAnchorElement, link: HTMLLinkElement };
+for (const n of ['Div', 'Span', 'Body', 'Head', 'Html', 'Paragraph', 'Button', 'Heading', 'UList', 'LI', 'Meta', 'Unknown']) { const C = class extends HTMLElement {}; def(G, { ['HTML' + n + 'Element']: C }); classes[{ Paragraph: 'p', UList: 'ul', Heading: 'h1' }[n] || n.toLowerCase()] = C; }
 for (const h of ['h2', 'h3', 'h4', 'h5', 'h6']) classes[h] = classes.h1;
 for (const C of [Element, DocumentFragment]) { def(C.prototype, parents); Object.defineProperties(C.prototype, kids); }
 
@@ -913,7 +1052,7 @@ class Response extends Body {
   clone() { return new Response(this._d, this); } static json(o, i) { return new Response(JSON.stringify(o), { ...i, headers: { 'content-type': 'application/json' } }); } static error() { return new Response(null, { status: 0 }); }
 }
 class Request extends Body { constructor(u, o = {}) { super(); this.url = modUrl(String(u?.url ?? u)); this.method = (o.method || u?.method || 'GET').toUpperCase(); this.headers = new Headers(o.headers || u?.headers); this.signal = o.signal || new AbortSignal(); this.bodyUsed = false; this._d = () => bytesOf(o.body); this.mode = o.mode || 'cors'; this.credentials = o.credentials || 'same-origin'; } clone() { return new Request(this); } }
-// A file of the page, or null. Nothing comes from the network.
+// A file of the page or from the web, or null.
 const readFile = u => H(READBYTES, /^(data|blob):/.test(u) ? u : new URL(u, document.baseURI).href);
 const fetch = async (u, o = {}) => {
   u = String(u?.url ?? u); const sig = o.signal; if (sig?.aborted) throw sig.reason;
@@ -1305,11 +1444,24 @@ const mediaHolds = (q, W = G.innerWidth, H1 = G.innerHeight) => parts(q, ',').so
   return whole(t) !== no;
 });
 class MediaQueryList extends EventTarget { constructor(q, w, h) { super(); this.media = q; this.onchange = null; this._size = [w, h]; } get matches() { return mediaHolds(this.media, ...this._size); } addListener(f) { this.addEventListener('change', f); } removeListener(f) { this.removeEventListener('change', f); } }
+// A piece of the page as XML: an element names its kind of document where that changes, and what has nothing inside ends by itself.
+const XLINK = 'http://www.w3.org/1999/xlink', LONE = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+const xmlText = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), xmlValue = t => xmlText(t).replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;');
+const asXml = (n, inside, far = false) => {
+  if (n.nodeType === 3) return xmlText(n.data); if (n.nodeType === 8) return `<!--${n.data}-->`; const kids = n.nodeType === 1 && n._tag === 'template' && n.content ? n.content.childNodes : n.childNodes;
+  if (n.nodeType !== 1) return [...kids].map(c => asXml(c, inside, far)).join('');
+  const space = n.namespaceURI, name = n.localName, l = [...n.attributes], own = l.find(a => a.name === 'xmlns')?.value; let t = '<' + name;
+  if (space !== inside && own !== space) t += ` xmlns="${xmlValue(space)}"`;
+  if (!far && l.some(a => a.name.startsWith('xlink:')) && !l.some(a => a.name === 'xmlns:xlink')) t += ` xmlns:xlink="${XLINK}"`;
+  for (const a of l) t += ` ${a.name}="${xmlValue(a.value)}"`;
+  if (!kids.length) return t + (space === XHTML ? LONE.has(name) ? ' />' : `></${name}>` : '/>');
+  return t + '>' + [...kids].map(c => asXml(c, space, far || l.some(a => a.name === 'xmlns:xlink'))).join('') + `</${name}>`;
+};
 const view = H(VIEW);
 const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 def(G, {
   window: G, self: G, top: G, parent: G, document, Event, CustomEvent, EventTarget, MouseEvent: Event, PointerEvent: Event, KeyboardEvent: Event, UIEvent: Event, InputEvent: Event, WheelEvent: Event, FocusEvent: Event, TouchEvent: Event, AnimationEvent: Event, TransitionEvent: Event, ErrorEvent: Event, PopStateEvent: Event, StorageEvent: Event, MessageEvent, ProgressEvent, Headers, Request, XMLHttpRequest, AbortController, AbortSignal, MessageChannel, MessagePort, Worker, Blob, File, FileReader, TextEncoder, TextDecoder, MediaQueryList, ResizeObserver, IntersectionObserver, MutationObserver, PerformanceObserver: nothing, ImageBitmap, fetch, Node, Element, HTMLElement, SVGElement, SVGGraphicsElement, SVGGeometryElement, SVGPathElement, SVGSVGElement, SVGTextContentElement, Text, Comment, CharacterData, DocumentFragment, Document, HTMLDocument: Document,
-  HTMLImageElement, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLCanvasElement, HTMLScriptElement, HTMLStyleElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLProgressElement, HTMLMeterElement, HTMLAnchorElement, CSSStyleDeclaration: Styles, DOMTokenList: ClassList, NodeList: Array, HTMLCollection: Array,
+  HTMLImageElement, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLCanvasElement, HTMLScriptElement, HTMLStyleElement, HTMLLinkElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLProgressElement, HTMLMeterElement, HTMLAnchorElement, CSSStyleDeclaration: Styles, DOMTokenList: ClassList, NodeList: Array, HTMLCollection: Array,
   DOMRect, DOMRectReadOnly: DOMRect, DOMPoint, DOMPointReadOnly: DOMPoint, DOMMatrix, DOMMatrixReadOnly: DOMMatrix, WebKitCSSMatrix: DOMMatrix, SVGMatrix: DOMMatrix, DOMException, Path2D, CanvasRenderingContext2D, CanvasGradient, CanvasPattern, ImageData, OffscreenCanvas, SVGAnimationElement, ShadowRoot, HTMLSlotElement, HTMLIFrameElement, CSSStyleSheet, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSSupportsRule, CSSKeyframesRule, CSSKeyframeRule, CSSFontFaceRule, Animation, AnimationEffect, KeyframeEffect, CSSAnimation, CSSTransition, FontFace, URL, URLSearchParams, Response,
   Image: class { constructor(w, h) { const i = document.createElement('img'); if (w !== undefined) i.width = w; if (h !== undefined) i.height = h; return i; } }, Audio: class { constructor(s) { const a = document.createElement('audio'); if (s) a.src = s; return a; } },
   getComputedStyle: (el, p) => computed(el, p), matchMedia: q => new MediaQueryList(String(q)),
@@ -1323,9 +1475,9 @@ def(G, {
   atob: s => { let o = '', b = 0, n = 0; for (const c of String(s).replace(/[=\s]/g, '')) { b = b << 6 | b64.indexOf(c); n += 6; if (n >= 8) { n -= 8; o += String.fromCharCode(b >> n & 255); } } return o; },
   btoa: s => { let o = ''; for (let i = 0; i < s.length; i += 3) { const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2), n = a << 16 | (b || 0) << 8 | (c || 0); o += b64[n >> 18] + b64[n >> 12 & 63] + (isNaN(b) ? '=' : b64[n >> 6 & 63]) + (isNaN(c) ? '=' : b64[n & 63]); } return o; },
   crypto: { getRandomValues: randomBytes, randomUUID: () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) },
-  CSS: { escape: s => String(s).replace(/^(-?)(\d)/, (_, a, d) => a + '\\3' + d + ' ').replace(/[^\w\u0080-\uffff\\ -]/g, '\\$&'), supports: (p, v) => v === undefined ? true : !!H(SUPPORTS, p), px: v => v + 'px', registerProperty() {} },
+  CSS: { escape: s => String(s).replace(/^(-?)(\d)/, (_, a, d) => a + '\\3' + d + ' ').replace(/[^\w\u0080-\uffff\\ -]/g, '\\$&'), supports: (p, v) => !!H(SUPPORTS, v === undefined ? `(${p})` : `(${p}:${v})`, 1), px: v => v + 'px', registerProperty() {} },
   customElements, reportError: e => H(LOG, String(e)),
-  DOMParser: class { parseFromString(s) { const f = wrap(H(PARSE, s, /svg/.test(s.slice(0, 200)) ? 0 : 0)); return Object.assign(f, { get documentElement() { return f.firstElementChild; }, get body() { return f; } }); } }, XMLSerializer: class { serializeToString(n) { return n.outerHTML; } },
+  DOMParser: class { parseFromString(s) { const f = wrap(H(PARSE, s, /svg/.test(s.slice(0, 200)) ? 0 : 0)); return Object.assign(f, { get documentElement() { return f.firstElementChild; }, get body() { return f; } }); } }, XMLSerializer: class { serializeToString(n) { return asXml(n, null); } },
 });
 def(G, { performance: {} });
 def(G.performance, { now: () => filmNow, mark() {}, measure() {}, getEntriesByType: () => [], getEntriesByName: () => [], timeOrigin: 0 });
@@ -1360,25 +1512,88 @@ const timeOf = (el, name, depth = 0) => {
 };
 const durationOf = el => { const d = Number(el.getAttribute('data-duration')); if (el.hasAttribute('data-duration') && Number.isFinite(d) && d > 0) return d; const e = Number(el.getAttribute('data-end')); if (el.hasAttribute('data-end') && Number.isFinite(e)) return e - (timeOf(el, 'data-start') || 0); const id = el.getAttribute('data-composition-id'); const tl = id && G.__timelines[id]; if (tl?.duration) return tl.duration(); return null; };
 const hostStart = el => { let p = el.parentElement, sum = 0; while (p && p.nodeType === 1) { if (p.hasAttribute('data-composition-id') && p.hasAttribute('data-start')) sum += timeOf(p, 'data-start') || 0; p = p.parentElement; } return sum; };
+// When an element begins in the film, as HyperFrames works it out. A start is a number, or the id of an element to follow and maybe an offset. It counts from where the composition around it begins, and a composition that names no start begins with what it stands in.
+const whenOf = el => {
+  const t = (el.getAttribute('data-start') || '').trim(); if (!t) return null; if (Number.isFinite(+t)) return { n: Math.max(0, +t) };
+  const m = /^[\w.:-]+$/.test(t) ? [t, t, '+', 0] : /^([\w.:-]+)\s*([+-])\s*(\d+(?:\.\d+)?|\.\d+)$/.exec(t); return m && { ref: m[1], by: m[2] === '-' ? -m[3] : +m[3] };
+};
+const compOf = el => (el.hasAttribute('data-composition-id') ? el.parentElement : el)?.closest('[data-composition-id]') ?? null;
+const bearer = el => el.hasAttribute('data-composition-id') && !whenOf(el) ? el.parentElement?.closest('[data-start], [data-composition-src], [data-composition-id], [data-composition-file]') ?? null : null;
+// How far into itself a clip begins.
+const headOf = el => { for (const n of ['data-playback-start', 'data-media-start']) { const v = el.getAttribute(n); if (v?.trim() && Number.isFinite(+v)) return Math.max(0, +v); } return 0; };
+const startOf = (el, deep = 0) => {
+  const w = whenOf(el); if (deep > 30) return 0;
+  if (!w) { const up = bearer(el); return up ? startOf(up, deep + 1) : 0; }
+  const host = compOf(el), from = host ? startOf(host, deep + 1) - headOf(bearer(host) ?? host) : 0; if (!w.ref) return from + w.n;
+  const id = CSS.escape(w.ref), to = (host && [...host.querySelectorAll(`[id="${id}"]`)].find(e => compOf(e) === host)) || document.getElementById(w.ref) || document.querySelector(`[data-composition-id="${id}"]`);
+  return to ? Math.max(Math.min(0, from), startOf(to, deep + 1) + (durationOf(to) || 0) + w.by) : 0;
+};
 let ends = new Map();
 const findClips = () => {
-  clips = [];
-  for (const el of document.querySelectorAll('[data-start]')) {
-    const tag = el._tag; if (tag === 'audio' || tag === 'script' || tag === 'style') continue;
-    const d = durationOf(el), root = el.hasAttribute('data-composition-id') && !el.parentElement?.closest('[data-composition-id]');
-    const start = (timeOf(el, 'data-start') || 0) + hostStart(el);
-    if (root) continue;
-    clips.push({ el, start, end: d === null ? Infinity : start + d, own: el.style.visibility, was: null, media: tag === 'video' });
+  clips = []; const of = new Map(), root = main.root;
+  for (const el of document.querySelectorAll('[data-start], [data-hidden]')) {
+    const tag = el._tag; if (tag === 'audio' || tag === 'script' || tag === 'style' || el === root) continue;
+    let up = el.parentElement; while (up && !of.has(up)) up = up.parentElement;
+    const c = { el, up: up ? of.get(up) : null, own: el.style.visibility, was: null, media: tag === 'video', gone: el.hasAttribute('data-hidden') }; clips.push(c);
+    if (c.gone) { c.start = 1; c.end = 0; if (!el.hasAttribute('data-start')) continue; } else { const d = durationOf(el); c.start = startOf(el); c.end = d === null ? Infinity : c.start + d; }
+    of.set(el, c);
   }
-  for (const el of document.querySelectorAll('[data-hidden]')) clips.push({ el, start: 1, end: 0, own: '', was: null });
   ends = new Map(); for (const c of clips) if (c.end < main.d - .01) ends.set(c.el, c.end + 2 / FPS);
 };
+// How long one run of a timeline is. A child that is paused counts with all its runs.
+const reach = tl => { const d = +(tl?.duration?.() ?? 0), kids = tl?.getChildren?.(false, false, true) ?? []; return Math.max(d, ...kids.map(c => c.paused?.() === true ? (c.startTime?.() ?? 0) + (c.totalDuration?.() ?? 0) / Math.abs(c.timeScale?.() || 1) : 0)) || 0; };
+// The timelines of the compositions inside the film. HyperFrames moves each by itself before that of the film, by the clock of its host, no further than the host shows and than one run of it. It moves none that has no host.
+let lined = [], linedAt = '';
+const linesOf = () => {
+  const film = G.__timelines, names = Object.keys(film), at = marks + ' ' + names.length + ' ' + main?.id; if (at === linedAt && lined.every(l => film[l.name] === l.tl)) return lined;
+  linedAt = at; lined = [];
+  for (const name of names) {
+    const tl = film[name], host = name === main?.id || !tl || typeof tl !== 'object' ? null : document.querySelector(`[data-composition-id="${CSS.escape(name)}"]`); if (!host) continue;
+    const start = startOf(host), long = host.hasAttribute('data-start') ? durationOf(host) : null, rate = +host.getAttribute('data-playback-rate');
+    lined.push({ name, tl, host, start, end: long === null ? Infinity : start + long, head: headOf(host), rate: rate > 0 ? Math.min(10, Math.max(.1, rate)) : 1 });
+  }
+  return lined;
+};
+const lineAt = (l, t) => Math.max(0, Math.min(reach(l.tl) || Infinity, l.head + l.rate * Math.max(0, Math.min(t, l.end) - l.start)));
+// The element of the film: the one that says so, or the first composition that is not a file mounted into the page.
+const mounted = el => el.hasAttribute('data-composition-src') || el.hasAttribute('data-composition-file');
+const rootOf = () => {
+  const all = [...document.querySelectorAll('[data-composition-id]')], from = el => { if (mounted(el)) return true; if (el.getAttribute('data-root') === 'true') return false; const id = el.getAttribute('data-hf-original-composition-id') ?? el.getAttribute('data-composition-id'), t = id && document.getElementById(id + '-template'); return t?._tag === 'template'; };
+  const inside = el => { for (let p = el.parentElement; p; p = p.parentElement) if (mounted(p) || p.hasAttribute('data-hf-inner-root') || p.hasAttribute('data-composition-id') && from(p)) return true; return false; };
+  const said = all.find(el => el.getAttribute('data-root') === 'true'); if (said && !inside(said)) return said;
+  if (!all.length || !inside(all[0]) && !from(all[0])) return all[0] ?? null;
+  const own = all.filter(el => !inside(el)); return own.find(el => !from(el)) ?? own.find(mounted) ?? own[0] ?? null;
+};
 const info = () => {
-  const root = document.querySelector('[data-composition-id]') || document.body, id = root.getAttribute('data-composition-id');
-  const tl = G.__timelines[id] || G.__timelines.main || Object.values(G.__timelines)[0];
-  let d = durationOf(root); if (!d && G.__hf?.duration) d = +G.__hf.duration; if (!d) d = tl?.duration ? tl.duration() : 0;
-  if (!d) for (const el of document.querySelectorAll('[data-start]')) d = Math.max(d, (timeOf(el, 'data-start') || 0) + (durationOf(el) || 0));
+  const root = rootOf() || document.body, id = root.getAttribute('data-composition-id'), tl = filmLine(root, id);
+  // HyperFrames reads the length off the first composition in the file, which may be the <html> itself, before it opens the page. Only when nothing stands there does it ask the page.
+  const num = v => { const n = v?.trim() ? Number(v) : NaN; return Number.isFinite(n) ? n : null; }, first = document.querySelector('[data-composition-id]');
+  let d = first ? num(first.getAttribute('data-duration')) ?? num(first.getAttribute('data-composition-duration')) ?? 0 : 0;
+  if (!(d > 0)) d = durationOf(root); if (!d && G.__hf?.duration) d = +G.__hf.duration; if (!d) d = tl?.duration ? tl.duration() : 0;
+  if (!d) for (const el of document.querySelectorAll('[data-start]')) d = Math.max(d, startOf(el) + (durationOf(el) || 0));
   return { root, tl, id, d };
+};
+// What the HyperFrames runtime does with the timelines when it finds them. Those of the compositions inside join that of the film, which so lasts as long as they do. If it still ends half a second or more before the film, an empty tween at the end
+// of the film makes it as long: `onUpdate` goes on, `progress()` is that of the film, it is complete only there, and one that repeats does so only after that. Without a timeline of its own the film gets one for those inside, or takes the only one there is.
+// Each is let go once: a timeline that is let go before its time shows the state from before its first tween, and this may be asked again in the middle of a film.
+const FILLER = 'hf-runtime-filler', LEAST = 1 / 60, freed = new WeakSet(); let stand = null;
+const eager = (tl, seen = new Set()) => { if (seen.has(tl)) return; seen.add(tl); for (const x of tl.getChildren?.(true, true, false) ?? []) { if (x.vars) x.vars.lazy ??= false; if (x.timeline) eager(x.timeline, seen); } };
+const filmLine = (root, id) => {
+  if (Array.isArray(G.__timelines)) { const l = G.__timelines, o = {}; l.forEach((tl, i) => { o[l.length === 1 ? id ?? 'root' : 'tl-' + i] = tl; }); G.__timelines = o; }
+  const all = G.__timelines, own = id && all[id] || null, kids = [], had = new Set(), plays = tl => typeof tl?.play === 'function' && typeof tl.pause === 'function';
+  if (id) for (const el of root.querySelectorAll('[data-composition-id]')) { const k = el.getAttribute('data-composition-id'); if (k && k !== id && !had.has(k)) { had.add(k); if (plays(all[k])) kids.push([all[k], startOf(el)]); } }
+  if (!own && !kids.length) { const l = Object.values(all).filter(plays); return l.length === 1 ? l[0] : null; }
+  if (!G.gsap?.timeline || (own && !own.getChildren)) return own;
+  for (const k in all) if (all[k]) eager(all[k]);
+  const join = tl => { const inside = new Set(tl.getChildren(true, true, true)); let more = false; for (const [k, at] of kids) { if (!inside.has(bare(k))) { tl.add(k, at); more = true; } if (!freed.has(bare(k)) && tl.getChildren(true, true, true).includes(bare(k))) { freed.add(bare(k)); k.paused?.(false); } } return more; };
+  const alone = () => { const tl = stand ??= G.gsap.timeline({ paused: true }); join(tl); return tl; };
+  if (!own) return alone();
+  if (join(own)) run(() => __seek.to(own, own.time(), false));
+  for (const x of own.getChildren(false, true, false)) if (x.data === FILLER) own.remove(x);
+  const long = reach(own), to = Math.max(durationOf(root) || 0, ...[...root.querySelectorAll('[data-composition-id][data-start]')].filter(e => compOf(e) === root).map(e => startOf(e) + (durationOf(e) || 0)));
+  if (!(long > LEAST)) { if (kids.length) { const tl = alone(); if (reach(tl) > LEAST) return tl; } stand = G.gsap.timeline({ paused: true }); stand.add(own, 0); own.paused(false); if (to > LEAST) stand.to({}, { duration: to, data: FILLER }); return to > LEAST ? stand : own; }
+  if (to >= long + .5) own.to({}, { duration: 0, data: FILLER }, to);
+  return own;
 };
 let main = null;
 // When a clip shows. As HyperFrames does it: ends within a thousandth of a frame are on the frame, and what ends with the film stays on.
@@ -1409,7 +1624,7 @@ const reels = () => {
   const was = FPS; if (!main) FPS = SET.fps || +info().root.getAttribute('data-fps') || 30;
   try {
     return [...document.querySelectorAll('video[data-start]')].filter(el => !el.hasAttribute('loop')).flatMap(el => {
-      const start = (timeOf(el, 'data-start') || 0) + hostStart(el), d = durationOf(el), { first, begin, rate } = entry({ el, start });
+      const start = startOf(el), d = durationOf(el), { first, begin, rate } = entry({ el, start });
       return [el._id, first, d === null ? 1e9 : start + d, begin, rate];
     });
   } finally { FPS = was; }
@@ -1426,7 +1641,7 @@ const span = tl => { const d = +(tl.totalDuration?.() ?? 0); return Number.isFin
 // A timeline that already stands at its moment. HyperFrames' seek then goes through all its tweens and changes nothing, since GSAP does not render a time twice.
 // Most compositions of a film have not begun or are over, and a film can hold tens of thousands of tweens.
 const bare = tl => tl.__hfReal ?? tl, sought = new WeakMap();
-const stands = (tl, to) => { const x = bare(tl); return sought.get(tl) === to && x._tTime === to && x._dur > 0 && x._initted === 1 && Math.abs(x._zTime) !== 1e-8 && x._first?.parent === x; };
+const stands = (tl, to) => { const x = bare(tl); return sought.get(tl) === to && x._tTime === to && x._dur > 0 && x._initted === 1 && !(x._zTime < 0) && x._zTime !== 1e-8 && x._first?.parent === x; };
 // HyperFrames ends every seek of the root with a second pass: a thousandth of a second back and forth again, without callbacks. It renders whatever begins or ends right there once more, and whatever goes on.
 // Where a tween has ended since the last frame, that one spoke last in the first pass, and now the ones that go on have the last word again. A frame looks the same without all this when nothing began or ended
 // since the one before, and most are like that. These are the moments of a timeline in order, or nothing when that cannot be told.
@@ -1477,15 +1692,7 @@ const quiet = (tl, from, t) => {
 };
 const seekLines = (t, mute) => {
   mute = mute === true; const replay = SET.played ? undefined : FPS;
-  for (const k in G.__timelines) {
-    const tl = G.__timelines[k]; if (tl === main.tl || !tl || (tl.parent && G.gsap && tl.parent !== G.gsap.globalTimeline)) continue;
-    const host = document.querySelector(`[data-composition-id="${k}"]`);
-    if (!host && used.get(k)) continue; // another name of an instance that is sought by its own
-    tl.pause?.();
-    const at = host ? (timeOf(host, 'data-start') || 0) + hostStart(host) : 0;
-    const to = Math.max(0, Math.min(t - at, span(tl))); if (stands(tl, to)) continue;
-    run(() => __seek.to(tl, to, mute, undefined, replay)); sought.set(tl, to);
-  }
+  for (const l of linesOf()) { l.tl.pause?.(); const to = lineAt(l, t); if (stands(l.tl, to)) continue; run(() => __seek.to(l.tl, to, mute, undefined, replay)); sought.set(l.tl, to); }
   const tl = main.tl; if (!tl) return;
   tl.pause?.();
   if (!tl.totalTime) { tl.seek?.(t, mute); return; }
@@ -1513,8 +1720,6 @@ const birthsOf = tl => {
 let reached = -Infinity;
 const waking = (from, to) => {
   const off = clips.filter(c => c.was === false); if (!off.length) return off;
-  const lines = new Map();
-  for (const k in G.__timelines) { const tl = G.__timelines[k]; if (!tl || tl === main.tl || (tl.parent && G.gsap && tl.parent !== G.gsap.globalTimeline)) continue; const host = document.querySelector(`[data-composition-id="${k}"]`); lines.set(tl, host ? (timeOf(host, 'data-start') || 0) + hostStart(host) : 0); }
   const found = new Set(), near = x => Math.round(x * 1e7) / 1e7;
   const look = (tl, a, b) => {
     const { births, odd } = __still(tl, 'births', () => birthsOf(tl)); if (odd.some(([s, e]) => e > a && s <= b)) return false;
@@ -1524,7 +1729,7 @@ const waking = (from, to) => {
   };
   const root = main.tl, all = Number.isFinite(from);
   let sure = !root || look(root, from, to);
-  if (sure) for (const [tl, at] of lines) { const len = span(tl), local = x => near(Math.max(0, Math.min(x - at, len))), a = all ? local(from) : from, b = local(to); if (a !== b && !look(tl, a, b)) { sure = false; break; } }
+  if (sure) for (const l of linesOf()) { const a = all ? near(lineAt(l, from)) : from, b = near(lineAt(l, to)); if (a !== b && !look(l.tl, a, b)) { sure = false; break; } }
   return sure ? off.filter(c => found.has(c.el)) : off;
 };
 // A film comes out as if it were played from its first frame, whichever process draws a frame and wherever that one begins. Where tweens of one target overlap, the values a tween
@@ -1533,7 +1738,7 @@ const waking = (from, to) => {
 const near7 = x => Math.round(x * 1e7) / 1e7; // as GSAP rounds a time
 // Up to when an element can show: until the first clip around it is over. What a tween left on it after that never shows again.
 const lifeOf = e => { let end = Infinity; if (e?.nodeType === 1) for (let p = e; p; p = p.parentElement) { const c = ends.get(p); if (c < end) end = c; } return end; };
-const stopsOf = (tl, at, more) => {
+const stopsOf = (tl, at, more, rate = 1) => {
   const by = new Map(), found = new Map(), end = main.d * FPS; let life = 0;
   for (const x of tl.getChildren?.(true, true, false) ?? []) {
     const s = __seek.span(x, tl); if (!s) continue;
@@ -1544,7 +1749,8 @@ const stopsOf = (tl, at, more) => {
     for (const e of x.targets?.() ?? []) { const l = by.get(e); if (l) l.push(s); else by.set(e, [s]); }
   }
   // The first frame that is not before a moment, and the next one when rounding could make it that.
-  const stop = v => { let k = Math.max(0, Math.floor((v + at) * FPS) - 1); if (k > end) return; while (near7(k / FPS - at) < near7(v)) k++; for (const to = k + Math.max(more, near7(k / FPS - at) - v < 5e-7 ? 1 : 0); k <= to; k++) if (!(found.get(k) >= life)) found.set(k, life); };
+  const own = k => near7((k / FPS - at) * rate);
+  const stop = v => { let k = Math.max(0, Math.floor((v / rate + at) * FPS) - 1); if (k > end) return; while (own(k) < near7(v)) k++; for (const to = k + Math.max(more, own(k) - v < 5e-7 ? 1 : 0); k <= to; k++) if (!(found.get(k) >= life)) found.set(k, life); };
   // GSAP measures an element of an SVG when a tween of it first runs. The pivot of one whose content moves depends on the frame in which that was.
   const grown = new Set();
   for (const [e, l] of by) for (let p = l.some(s => s.shape) ? e : e.parentElement; p?.ownerSVGElement && e.ownerSVGElement; p = p.parentElement) grown.add(p);
@@ -1561,11 +1767,8 @@ const stopsOf = (tl, at, more) => {
 };
 // The stops on the way to a moment, those that still matter there. With `every` all of them.
 const stops = (from, to, every) => {
-  const all = new Set(), seen = new Set(), add = (tl, at, more = 0) => { seen.add(bare(tl)); for (const [k, life] of __still(tl, 'stops', () => stopsOf(tl, at, more))) if (k / FPS > from + 1e-6 && k / FPS < to - 1e-6 && (every || life > to)) all.add(k); };
-  for (const k in G.__timelines) {
-    const tl = G.__timelines[k]; if (!tl?.getChildren || tl === main.tl || (tl.parent && G.gsap && tl.parent !== G.gsap.globalTimeline)) continue;
-    const host = document.querySelector(`[data-composition-id="${k}"]`); if (host || !used.get(k)) add(tl, host ? (timeOf(host, 'data-start') || 0) + hostStart(host) : 0);
-  }
+  const all = new Set(), seen = new Set(), add = (tl, at, more = 0, rate = 1) => { seen.add(bare(tl)); for (const [k, life] of __still(tl, 'stops', () => stopsOf(tl, at, more, rate))) if (k / FPS > from + 1e-6 && k / FPS < to - 1e-6 && (every || life > to)) all.add(k); };
+  for (const l of linesOf()) if (l.tl.getChildren) add(l.tl, l.start - l.head / l.rate, 0, l.rate);
   if (main.tl?.getChildren) add(main.tl, 0);
   // The page moves the others by itself, some of them in steps of a twelfth of a second. The frame that gets past a moment then comes a little later.
   for (const tl of G.gsap.globalTimeline.getChildren(false, false, true)) if (!seen.has(tl) && tl.paused()) add(tl, 0, Math.ceil(FPS / 8));
@@ -1581,12 +1784,14 @@ const move = t => {
   for (const c of shut) { if (c.el.style.getPropertyValue('visibility') !== 'hidden') c.el.style.setProperty('visibility', 'hidden', 'important'); c.el.setAttribute('data-kilat-off', ''); }
   last = t;
 };
+// GSAP calls `onUpdate` in the turn of its tween, before tweens that begin later have moved. What such a function draws shows them as the frame before left them, so a jump goes there first.
+const calls = () => [main.tl, ...linesOf().map(l => l.tl)].some(tl => tl && __still(tl, 'calls', () => [tl, ...(tl.getChildren?.(true, true, true) ?? [])].some(x => typeof x?.vars?.onUpdate === 'function')));
 // The other ways to animate, moved as the adapters of HyperFrames move them: anime.js and Lottie by their own seek, a frame source by its render, and whatever draws by itself hears "hf-seek" once everything else stands.
 let waits = 0;
 const hold = p => { waits++; Promise.resolve(p).catch(e => run(() => { throw e; })).then(() => { waits--; }); };
 const lap = (x, n) => { const r = x % n; return n - r < 1e-6 ? 0 : r; };
 const adopt = (name, found) => { if (!Array.isArray(found) || !found.length) return; const own = G[name] ??= []; for (const x of found) if (!own.includes(x)) own.push(x); };
-const hostTime = el => { const host = el?.closest?.('[data-composition-id]'); return host ? (timeOf(host, 'data-start') || 0) + hostStart(host) : 0; };
+const hostTime = el => { const host = el?.closest?.('[data-composition-id]'); return host ? startOf(host) : 0; };
 const lottieTo = (a, t) => {
   const plain = typeof a.goToAndStop === 'function', at = Math.max(0, t - hostTime(plain ? a.wrapper : a.canvas)), loop = a.loop === true, n = a.totalFrames ?? 0;
   if (plain) { const f = at * a.frameRate; if (n > 0 && loop) a.goToAndStop(lap(f, n), true); else if (n > 0 && f >= n) a.goToAndStop(n - 1, true); else a.goToAndStop(at * 1000, false); }
@@ -1598,7 +1803,7 @@ const sources = new Map();
 const registerFrameSource = s => { if (sources.has(s.element)) throw new Error('This element already has a frame source'); const stop = new AbortController(), me = { ...s, stop }; sources.set(s.element, me); return () => { if (sources.get(s.element) === me) { stop.abort(); sources.delete(s.element); s.dispose?.(); } }; };
 const seekOthers = t => {
   for (const [el, s] of sources) {
-    const start = (timeOf(el, 'data-start') || 0) + hostStart(el), d = durationOf(el); if (!el.isConnected || !shows({ start, end: d === null ? Infinity : start + d }, t)) continue;
+    const start = startOf(el), d = durationOf(el); if (!el.isConnected || !shows({ start, end: d === null ? Infinity : start + d }, t)) continue;
     const r = s.sourceRange, u = (+el.getAttribute('data-media-start') || 0) + Math.max(0, t - start) * (+el.getAttribute('data-playback-rate') || 1);
     hold(Promise.resolve(s.ready).then(() => s.render(r ? r.start + Math.min(Math.max(0, u), Math.max(0, r.duration - 1 / r.fps)) : u, s.stop.signal)));
   }
@@ -1620,32 +1825,45 @@ const present = () => {
   return false;
 };
 // Shows the clips of a moment and hides the others.
+// One that takes up room in the flow of the page leaves it while it is hidden, unless it holds clips itself. So the others close up, and make room again when it comes.
+const veiled = c => { const st = c.el.style; return st.getPropertyValue('visibility') === 'hidden' && st.getPropertyPriority('visibility') !== 'important' && c.own !== 'hidden'; };
+const flows = c => c.flow ??= /^(static|relative|sticky)$/.test(getComputedStyle(c.el).position) && !c.el.querySelector('[data-start]');
+const takeOut = (c, own) => { const st = c.el.style; if (!c.out) { const v = st.getPropertyValue('display'), p = st.getPropertyPriority('display'); c.out = own && v === 'none' && !p ? ['', ''] : [v, p]; } if (st.getPropertyValue('display') !== 'none') st.setProperty('display', 'none'); };
+const putBack = c => { const [v, p] = c.out; c.out = null; if (v) c.el.style.setProperty('display', v, p); else c.el.style.removeProperty('display'); };
+// Pictures of a video stand beside it with a visibility of their own: they show in a scene that is over too, but not in an inner composition that is hidden.
+const hostOff = c => { for (let h = c.el; h = h.parentElement?.closest('[data-composition-file], [data-composition-src]');) if (getComputedStyle(h).visibility === 'hidden') return true; return false; };
 const dress = t => {
   for (const c of clips) {
-    const on = shows(c, t);
-    const st = c.el.style, v = st.getPropertyValue('visibility'), hard = st.getPropertyPriority('visibility') === 'important';
+    if (c.gone) { if (c.was !== false) { takeOut(c, false); c.el.setAttribute('data-kilat-off', ''); c.in = c.was = false; } continue; }
+    const up = c.up; c.in = shows(c, t) && (c.media ? !up || !hostOff(c) : !up || up.in); c.under = !c.media && !!up && (up.under || !up.gone && veiled(up));
+    const on = c.in && !c.under, st = c.el.style, v = st.getPropertyValue('visibility'), hard = st.getPropertyPriority('visibility') === 'important';
     if (on) {
       // A clip that its own page hides while it plays stays hidden.
-      if (!(v === 'hidden' && !hard && c.own !== 'hidden')) { const to = hard && c.kept || 'visible'; if (v !== to || hard) st.setProperty('visibility', to); }
+      if (c.media || !(v === 'hidden' && !hard && c.own !== 'hidden')) { const to = hard && c.kept || 'visible'; if (v !== to || hard) st.setProperty('visibility', to); }
       if (c.was !== true) c.el.removeAttribute('data-kilat-off');
+      if (c.out) putBack(c);
     } else {
       if (!hard && c.own !== 'hidden') c.kept = v;
       if (v !== 'hidden' || !hard) st.setProperty('visibility', 'hidden', 'important');
       if (c.was !== false) c.el.setAttribute('data-kilat-off', '');
+      if (flows(c)) takeOut(c, true);
     }
     c.was = on;
   }
 };
 // What HyperFrames does with the timeline of the film when it finds it: a ten-thousandth of its length ahead and back. With a tween that goes on for ever that is past the end of the film,
 // and a tween that has been over shows its own first values again, not those of the last one that was written down.
+let bound = null;
 const bind = tl => {
-  if (!tl?.progress || !tl.totalTime) return; const all = +tl.totalDuration?.() > 0;
+  if (tl === bound) return; bound = tl; if (!tl?.progress || !tl.totalTime) return; tl.timeScale?.(1); const all = +tl.totalDuration?.() > 0;
   run(() => { tl.progress(all ? 1e-4 : 1, true); if (all) tl.totalTime(0, false); else tl.progress(0, false); tl.pause?.(); });
 };
 const frame = t => {
   world++;
   now = t; const first = !main;
   if (!main) { run(() => G.__hfFlushSync?.()); main = info(); FPS = SET.fps || +main.root.getAttribute('data-fps') || 30; findClips(); } else if (!main.tl) main = info();
+  if (first) dress(0);
+  if (first && !rendering) { document.timeline.currentTime = 0; filmTo(0); }
   document.timeline.currentTime = t * 1000;
   // All files are looked into before the first one is waited for.
   const films = clips.filter(c => c.media && shows(c, t)); if (films.length > 1) for (const c of films) if (c.len === undefined) H(FILM, c.el._id, 1, 0, -1); for (const c of films) film(c, t);
@@ -1659,6 +1877,7 @@ const frame = t => {
     if (first && t > 0 && main.root.getAttribute('data-motion-blur') === 'on') { now = document.timeline.currentTime = 0; dress(0); blur(0); now = t; document.timeline.currentTime = t * 1000; }
     if (t < last && stops(-1, last, true).length) move(0);
     if (t - last > 1.5 / FPS) for (const k of stops(last, t)) move(k / FPS);
+    if (Math.abs(t - last - 1 / FPS) > .5 / FPS && t > .5 / FPS && calls()) move(t - 1 / FPS);
   }
   move(t);
   seekOthers(t);
@@ -1679,6 +1898,86 @@ const WIDE = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
 const families = v => parts(v.replace(/!\s*important\s*$/i, ''), ',').map(x => x.trim().replace(/^['"]|['"]$/g, '').trim()).filter(Boolean);
 const firstVar = v => { const t = v.trim(); if (!/^var\(/i.test(t)) return null; let deep = 0; for (let i = 0; i < t.length; i++) { if (t[i] === '(') deep++; else if (t[i] === ')' && !--deep) { const inner = t.slice(4, i).trim(), c = inner.indexOf(','), name = (c < 0 ? inner : inner.slice(0, c)).trim(); return /^--[\w-]+$/.test(name) ? { name, back: c < 0 ? null : inner.slice(c + 1), rest: t.slice(i + 1) } : null; } } return null; };
 const fontDecls = /(^|[;{\s])(--[\w-]+|font-family|font)(\s*:\s*)((?:"[^"]*"|'[^']*'|\([^()]*(?:\([^()]*\)[^()]*)*\)|[^;{}"'()])+)/gi;
+// The families of a `font` shorthand, as HyperFrames finds them: what comes after the size and the line height, over any number of lines.
+const SIZES_OF_FONTS = /^(?:(?:x{1,3}-)?(?:small|large)|medium|smaller|larger|\d*\.?\d+(?!(?:deg|grad|rad|turn)$)[a-z%]+|(?:calc|min|max|clamp)\(.*\))$/i;
+const shortFamilies = v => {
+  let deep = 0, quote = null; const isVar = t => /^var\(.*\)$/i.test(t);
+  const hidden = v.replace(/[\s\S]/g, c => { if (quote) { if (c === quote) quote = null; return '_'; } if (c === '"' || c === "'") { quote = c; return '_'; } if (c === '(') deep++; const inside = deep > 0; if (c === ')') deep--; return inside ? '_' : c; });
+  const list = [...hidden.matchAll(/\S+/g)].map(({ 0: m, index: i }) => ({ text: v.slice(i, i + m.length), m, i })), line = i => list[i].m.includes('/') || !!list[i + 1]?.m.startsWith('/');
+  let at = list.findIndex((x, i) => { const k = x.m.indexOf('/'), head = k < 0 ? x.text : x.text.slice(0, k); return SIZES_OF_FONTS.test(head) || isVar(head) && line(i); });
+  if (at >= 0) { const m = list[at].m, k = m.indexOf('/'), next = list[at + 1]?.m; at += k >= 0 ? k === m.length - 1 ? 2 : 1 : next === '/' ? 3 : next?.startsWith('/') ? 2 : 1; }
+  else { for (let i = 0; i < list.length - 1; i++) if (isVar(list[i].text)) at = i; if (at < 0) return ''; at++; }
+  return list[at] ? v.slice(list[at].i).trim() : '';
+};
+// A family that the pack does not hold comes from Google, for the letters of the page. What to ask for is what HyperFrames asks for.
+const GOOGLE = 'https://fonts.googleapis.com/css2?family=', TITLES = { ibm: 'IBM', jetbrains: 'JetBrains', eb: 'EB', jp: 'JP', kr: 'KR', sc: 'SC', tc: 'TC' };
+const titled = slug => slug.split('-').map(w => TITLES[w] || w[0].toUpperCase() + w.slice(1)).join(' ');
+const onScreen = m => !m?.trim() || m.split(',').some(q => /^(all|screen)$/i.test(q.trim()));
+// The font sheets of Google that the page itself links to, by family.
+const googleSheets = () => {
+  const out = new Map(), add = u => {
+    if (!/^https:\/\/fonts\.googleapis\.com\//.test(u)) return;
+    for (const [, q] of u.split('#')[0].matchAll(/[?&]family=([^&]*)/g)) for (const f of q.split('|')) { let n = f; try { n = decodeURIComponent(f.replace(/\+/g, ' ')); } catch {} n = n.split(':')[0].trim().toLowerCase(); if (n) out.set(n, [...(out.get(n) || []).filter(x => x !== u), u]); }
+  };
+  for (const e of document.querySelectorAll('link, style')) {
+    if (e.hasAttribute('disabled') || !onScreen(e.getAttribute('media')) || !/^(text\/css)?$/i.test((e.getAttribute('type') || '').trim())) continue;
+    if (e.localName === 'link') { const rel = (e.getAttribute('rel') || '').toLowerCase().split(/\s+/); if (rel.includes('stylesheet') && !rel.includes('alternate')) add(e.getAttribute('href') || ''); }
+    else for (const m of (e.textContent.includes('@import') ? e.textContent : '').matchAll(/@import\s+(?:url\(\s*['"]?([^'")\s]+)['"]?\s*\)|['"]([^'"]+)['"])\s*([^;]*)/gi)) if (onScreen(m[3])) add(m[1] || m[2]);
+  }
+  return out;
+};
+// All letters of the page in both cases, cut to what fits into an address. Nothing when that cannot be done: then whole fonts come.
+const pageLetters = all => {
+  const long = t => encodeURIComponent(t).length, MOST = 1700, set = new Set(), langs = new Set();
+  for (const e of document.querySelectorAll('[lang]')) { const l = e.getAttribute('lang').split('-')[0].toLowerCase(); if (/^[a-z]{2,3}$/.test(l)) langs.add(l); }
+  const both = (to, c) => { to.add(c); for (const v of c.toUpperCase() + c.toLowerCase()) to.add(v); for (const l of langs) try { for (const v of c.toLocaleUpperCase(l) + c.toLocaleLowerCase(l)) to.add(v); } catch {} };
+  for (const c of new Set(all)) both(set, c);
+  const wide = /text-transform\s*:[^;{}]*\bfull-width\b/i.test(all), kana = /text-transform\s*:[^;{}]*\bfull-size-kana\b/i.test(all);
+  if (wide) for (const c of [...set]) { const k = c.codePointAt(0); if (k >= 33 && k <= 126) set.add(String.fromCodePoint(k + 65248)); }
+  if (kana) for (const c of [...set]) { const i = '\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308e\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u30ee\u30f5\u30f6'.indexOf(c); if (i >= 0) set.add('\u3042\u3044\u3046\u3048\u304a\u3064\u3084\u3086\u3088\u308f\u30a2\u30a4\u30a6\u30a8\u30aa\u30c4\u30e4\u30e6\u30e8\u30ef\u30ab\u30b1'[i]); }
+  // In order, so that the same letters make the same address after every change of the page.
+  const list = [...set].filter(c => !/[\ud800-\udfff]/.test(c) || c.length === 2).sort((a, b) => a.codePointAt(0) - b.codePointAt(0)); if (!list.length) return null;
+  if (long(list.join('')) <= MOST) return [list.join('')];
+  if (wide || kana) return null;
+  const alone = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\uAC00-\uD7A3]$/u, tied = new Set();
+  for (const m of all.matchAll(/[^\p{M}]\p{M}+/gu)) for (const c of m[0] + m[0].normalize('NFC') + m[0].normalize('NFD')) both(tied, c);
+  let run = [...new Set([...list.filter(c => !alone.test(c) || tied.has(c)), ...tied])].join(''), size = long(run); if (size > MOST) return null;
+  const runs = []; for (const c of list) if (alone.test(c) && !tied.has(c)) { const n = long(c); if (run && size + n > MOST) { runs.push(run); run = ''; size = 0; } run += c; size += n; }
+  runs.push(run); return runs;
+};
+const rangeOf = t => { const p = [...new Set([...t].map(c => c.codePointAt(0)))].sort((a, b) => a - b), x = n => n.toString(16).toUpperCase().padStart(4, '0'), out = []; for (let i = 0; i < p.length;) { let j = i; while (j + 1 < p.length && p[j + 1] === p[j] + 1) j++; out.push(i === j ? 'U+' + x(p[i]) : `U+${x(p[i])}-${x(p[j])}`); i = j + 1; } return out.join(', '); };
+// The `@font-face` rules for families from Google: `list` holds how the page spells one, and its name there.
+const googleFaces = (list, all) => {
+  const runs = pageLetters(all) || [''], mine = googleSheets(), withText = (u, t) => !t || /[?&]text=/.test(u) ? u : `${u.split('#')[0]}${u.includes('?') ? '&' : '?'}text=${encodeURIComponent(t)}`;
+  const plain = name => t => `${GOOGLE}${encodeURIComponent(name)}:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,700${t ? `&text=${encodeURIComponent(t)}` : ''}`;
+  const ways = list.map(({ name, known }) => { const own = known ? null : mine.get(name.toLowerCase()); return own ? own.map(u => t => withText(u, t)) : [plain(name)]; });
+  const read = (as, name, way) => {
+    const urls = [...new Set(runs.map(way))]; let out = '';
+    urls.forEach((u, i) => {
+      for (const [, body] of (H(READ, u) || '').matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+        const of = body.match(/font-family:\s*['"]([^'"]+)['"]/i), src = body.match(/src:\s*url\(([^)]+)\)\s*format\(['"]woff2['"]\)/); if (!src || (of && of[1].toLowerCase() !== name.toLowerCase())) continue;
+        const has = (p, d) => (body.match(new RegExp(p + ':\\s*([^;]*)')) || [0, d])[1].trim(), range = urls.length > 1 ? rangeOf(runs[i]) : has('unicode-range', '');
+        out += `@font-face {font-family: "${as.replace(/["\\]/g, '')}"; src: url("${src[1].replace(/['"]/g, '')}") format("woff2"); font-style: ${has('font-style', 'normal')}; font-weight: ${has('font-weight', '400')}; font-display: block;${range ? ` unicode-range: ${range};` : ''}}\n`;
+      }
+    });
+    return out;
+  };
+  H(AHEAD, ways.flat().flatMap(w => runs.map(w)).join('\n'));
+  return list.map(({ as, name }, i) => ways[i].map(w => read(as, name, w)).join('') || (mine.has(name.toLowerCase()) ? read(as, name, plain(name)) : ''));
+};
+// HyperFrames makes links of the sheets that a <style> imports from the web, at the end of <head>.
+const liftImports = () => {
+  const had = new Set();
+  for (const s of document.querySelectorAll('style')) {
+    const css = s.textContent; if (!css.includes('@import')) continue;
+    const kept = css.replace(/@import\s+url\(\s*['"]?([^'")\s]+)['"]?\s*\)\s*;?/gi, (all, url) => {
+      if (!/^https?:\/\//.test(url)) return all;
+      if (!had.has(url)) { had.add(url); const l = document.createElement('link'); l.setAttribute('rel', 'stylesheet'); l.setAttribute('href', url); document.head.appendChild(l); }
+      return '';
+    });
+    if (kept !== css) s.textContent = kept;
+  }
+};
 const dressFonts = () => {
   const styles = [...document.querySelectorAll('style')], inline = [...document.querySelectorAll('[style]')], named = [...document.querySelectorAll('[data-font-family]')];
   const css = styles.map(s => s.textContent.replace(/\/\*[\s\S]*?\*\//g, '')), held = new Set(), own = new Map(), wanted = new Map();
@@ -1686,7 +1985,7 @@ const dressFonts = () => {
   const each = (t, f) => t.replace(/@font-face\s*\{[^}]*\}|[^@]+|@/g, b => b.startsWith('@font-face') ? b : b.replace(fontDecls, f));
   const brought = t => { for (const b of t.matchAll(/@font-face\s*\{([^}]*)\}/gi)) { const m = b[1].match(/font-family\s*:\s*([^;]+)/i); if (m) held.add(m[1].trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase()); } };
   css.forEach(brought);
-  for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || ''; if (h && !/^(https?:)?\/\//.test(h)) brought(H(READ, h) || ''); }
+  for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || ''; if (h && !/^(https?:)?\/\/fonts\.googleapis\.com\//i.test(h)) brought(H(READ, h) || ''); }
   const seeVars = t => each(t, (all, a, prop, c, v) => { if (prop.startsWith('--')) own.set(prop, v); return all; });
   css.forEach(seeVars); for (const e of inline) if (e.getAttribute('style').includes('--')) seeVars(e.getAttribute('style'));
   const swap = v => {
@@ -1698,6 +1997,7 @@ const dressFonts = () => {
   styles.forEach((s, i) => { const n = swapped(css[i]); if (n !== css[i]) { s.textContent = css[i] = n; } });
   for (const e of inline) { const t = e.getAttribute('style'); if (!/font-family|--/i.test(t)) continue; const n = swapped(t); if (n !== t) e.setAttribute('style', n); }
   for (const e of named) { const n = swap(e.getAttribute('data-font-family')); if (n) e.setAttribute('data-font-family', n); }
+  own.clear(); css.forEach(seeVars); for (const e of inline) if (e.getAttribute('style').includes('--')) seeVars(e.getAttribute('style'));
   const names = JSON.parse(H(READ, 'kilat-fonts:names.json') || '{}');
   const segments = (v, deep = 0) => {
     const l = families(v), x = deep < 8 ? firstVar(v) : null; if (!x) return [l];
@@ -1715,17 +2015,19 @@ const dressFonts = () => {
       }
     }
   };
-  const look = t => each(t, (all, a, prop, c, v) => { prop = prop.toLowerCase(); if (prop === 'font-family') want(v); else if (prop === 'font') { const m = v.match(/(?:^|\s)(?:[\d.]+(?:%|[a-z]+)|calc\(.*?\)|var\(.*?\)|(?:xx?-)?(?:small|large)|medium|smaller|larger)(?:\s*\/\s*\S+)?\s+(.+)$/i); if (m) want(m[1]); } return all; });
+  const look = t => each(t, (all, a, prop, c, v) => { prop = prop.toLowerCase(); if (prop === 'font-family') want(v); else if (prop === 'font') want(shortFamilies(v)); return all; });
   css.forEach(look); for (const e of inline) if (/font/i.test(e.getAttribute('style'))) look(e.getAttribute('style'));
   for (const e of named) want(e.getAttribute('data-font-family'));
   if (!wanted.size) return;
   const seen = new Set(), all = document.documentElement.outerHTML + document.documentElement.textContent;
   for (const c of new Set(all)) for (const x of c + c.toLowerCase() + c.toUpperCase()) seen.add(x.codePointAt(0));
   for (const m of all.matchAll(/[\ud800-\udbff][\udc00-\udfff]/g)) seen.add(m[0].codePointAt(0));
-  const LATIN = /^U\+0000-00FF, U\+0131/i; let out = '';
+  const LATIN = /^U\+0000-00FF, U\+0131/i, far = []; let out = '';
   for (const [k, name] of wanted) {
     const slug = names[k], sheet = slug && H(READ, `kilat-fonts:${slug}/faces.css`);
-    if (!sheet) { if (!slug) H(LOG, `font not brought by the page: ${name}`); continue; }
+    // Google's color emoji are drawings in layers, which this engine cannot read. The installed ones are pictures of the same.
+    if (k === 'noto color emoji') continue;
+    if (!sheet) { far.push({ as: name, name: slug ? titled(slug) : name.replace(/\+/g, ' '), known: !!slug }); continue; }
     for (const [, body] of sheet.matchAll(/@font-face \{([^}]*)\}/g)) {
       const range = body.match(/unicode-range: ([^;]*)/)?.[1];
       // HyperFrames asks for the letters of the page only, so a face has no others.
@@ -1733,12 +2035,15 @@ const dressFonts = () => {
       out += `@font-face {${body.replace('$NAME', name.replace(/["\\]/g, '')).replace('url("', `url("kilat-fonts:${slug}/`)}}\n`;
     }
   }
+  if (far.length) googleFaces(far, all).forEach((t, i) => { if (t) out += t; else if (!far[i].known) H(LOG, `font not brought by the page: ${far[i].as}`); });
   if (!out) return;
   const s = document.createElement('style'); s.setAttribute('data-hyperframes-deterministic-fonts', 'true'); s.textContent = out;
   const last = [...document.querySelectorAll('style, link[rel~="stylesheet"]')].pop(); if (last) last.after(s); else document.head.appendChild(s);
 };
 // A drawing in a clip or in a mounted composition finds its own gradients and shapes, though their names stand elsewhere on the page as well. HyperFrames renames the second of them; here the name stays for selectors, and `data-kilat-id` holds the new one for references.
+// It only does so while it mounts compositions. On a page without any, a name means the first element that has it, be it a <div>.
 const nameDrawings = () => {
+  if (!document.querySelector('[data-composition-src]:not([data-composition-src=""])')) return;
   const named = [...document.querySelectorAll('svg [id], svg[id]')]; if (!named.length) return;
   const count = new Map(); for (const e of document.querySelectorAll('[id]')) { const l = count.get(e.id); if (l) l.push(e); else if (e.id) count.set(e.id, [e]); }
   if (!named.some(e => e.id && count.get(e.id).length > 1)) return;
@@ -1776,23 +2081,69 @@ const varStyles = () => {
   own.forEach((el, i) => { el.setAttribute('data-hf-var-scope', i + 1); put(`[data-hf-var-scope="${i + 1}"]`, layer(readVars(el, 'data-composition-variables'), readVars(el.parentElement?.closest('[data-variable-values]'), 'data-variable-values'))); });
   if (!rules.length) return; const s = document.createElement('style'); s.setAttribute('data-hf-composition-variables', ''); s.textContent = rules.join('\n'); document.head.appendChild(s);
 };
+// What the runtime of HyperFrames does to a page when it starts: after the scripts of <body>, before it reads a timeline, and before anyone hears that the page is ready.
+// The page and the film's own box get their size and lose their margins. The clips right inside it leave the flow, and one without a size of its own gets that of the film.
+const PLAIN = new Set(['script', 'style', 'link', 'meta']), pixels = (el, n) => { const v = parseFloat(el.getAttribute(n) || ''); return v > 0 && Number.isFinite(v) ? v + 'px' : null; };
+const dressIn = (st, k, v) => { if (st[k] !== v) st[k] = v; };
+const placeClips = root => {
+  const at = getComputedStyle(root), st = root.style;
+  // The runtime makes the box `relative`. Out of the flow in the corner it looks the same, and there a change inside costs a small layout only.
+  if (!st.position && !(/absolute|fixed/.test(at.position) && parseFloat(at.top) === 0 && parseFloat(at.left) === 0)) st.position = 'relative'; dressIn(st, 'overflow', 'hidden');
+  const kids = [...root.children].filter(el => !PLAIN.has(el._tag) && el.hasAttribute('data-start')), shut = kids.filter(el => el.style.getPropertyValue('display') === 'none').map(el => [el, el.style.getPropertyPriority('display')]);
+  for (const [el] of shut) el.style.removeProperty('display');
+  for (const el of kids) {
+    const s = el.style, nil = v => v === '0px' || v === '0'; if (!(nil(s.top) && nil(s.left) && s.width === '100%' && s.height === '100%' && /translate\(\s*-50%\s*,\s*-50%\s*\)/.test(s.transform)) || el.hasAttribute('data-width') || el.hasAttribute('data-height')) continue;
+    const was = [s.top, s.left, s.width, s.height]; s.top = s.left = s.width = s.height = ''; const c = getComputedStyle(el);
+    if (['top', 'bottom', 'left', 'right'].every(k => c[k] === 'auto') && c.width === '0px' && c.height === '0px') [s.top, s.left, s.width, s.height] = was;
+  }
+  for (const el of kids) { const p = getComputedStyle(el).position; if (p !== 'absolute' && p !== 'fixed') el.style.position = 'absolute'; }
+  for (const k of ['width', 'height']) {
+    const todo = [];
+    for (const el of kids) {
+      if (el._tag === 'audio' || el.style[k]) continue; const own = pixels(el, 'data-' + k), film = el._tag === 'img' || el._tag === 'video'; if (!own && film) continue;
+      const v = getComputedStyle(el)[k]; if (own ? v === '0px' || v === 'auto' : v === '0px') todo.push([el, own ?? '100%']);
+    }
+    for (const [el, v] of todo) el.style[k] = v;
+  }
+  for (const [el, p] of shut) el.style.setProperty('display', 'none', p);
+};
+const settleIn = () => {
+  run(() => __start.edits(document)); run(() => __start.bind(document));
+  for (const [tag, css] of [['hf-audio-group', 'hf-audio-group{display:contents!important}hf-audio-group[data-hidden]{display:none!important}'], ['hf-color-group', 'hf-color-group{display:contents!important}']]) if (document.querySelector(tag)) { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }
+  if (G.gsap) { run(() => G.gsap.registerPlugin?.({ name: '_auto', init: () => false })); run(() => __start.eases(G.gsap)); }
+  const page = [document.documentElement, document.body].filter(Boolean); for (const { style } of page) { dressIn(style, 'margin', '0px'); dressIn(style, 'padding', '0px'); dressIn(style, 'overflow', 'hidden'); }
+  run(() => __start.vars(document));
+  const root = rootOf(); if (!root || root._svg) return;
+  if (!root.hasAttribute('data-start')) root.setAttribute('data-start', '0');
+  for (const k of ['width', 'height']) { const v = pixels(root, 'data-' + k); if (!v) continue; dressIn(root.style, k, v); root.style.setProperty('--comp-' + k, v); for (const { style } of page) dressIn(style, k, v); }
+  run(() => placeClips(root));
+  // It shows the film's own box, whatever the page says.
+  if (getComputedStyle(root).visibility !== 'visible') root.style.visibility = 'visible';
+};
 const boot = () => {
   G.__HF_RENDER_CAPTURE_MODE = true; run(() => quietly(() => __run(H(GRADING, 1), 'queue.js')));
   const hosts = [...document.querySelectorAll('[data-composition-src]')]; nameHosts(hosts);
   for (const el of hosts) include(el);
-  run(varStyles); run(dressFonts);
+  // A host that says how large its composition is, and has no size in its own style, gets that one.
+  for (const el of hosts) { const css = el.getAttribute('style') || '', w = el.getAttribute('data-width'), h = el.getAttribute('data-height'); if (w && h) { const more = [css.includes('width') ? '' : `width:${w}px`, css.includes('height') ? '' : `height:${h}px`].filter(Boolean).join(';'); if (more) el.setAttribute('style', css ? css + ';' + more : more); } }
+  run(varStyles); run(liftImports); run(dressFonts);
   hangTemplates(document); openInside(document); run(nameDrawings);
-  run(() => __start.words(document));
-  // Modules and deferred files run when the page has been read, before anyone hears that it is ready.
-  const all = [...document.querySelectorAll('script')], late = s => s.getAttribute('type') === 'module' || (s.hasAttribute('defer') && s.hasAttribute('src'));
-  for (const s of all) if (!late(s)) launch(s);
-  for (const s of all) if (late(s)) launch(s);
-  launchHeld();
-  run(() => __start.bind(document));
-  // The HyperFrames runtime holds the film's own box to its size, whatever the page says. It also makes it `relative`. Out of the flow in the corner it looks the same, and there a change inside costs a small layout only.
-  run(() => { const el = document.querySelector('[data-composition-id]'); if (!el || el._svg) return; const px = n => parseFloat(el.getAttribute(n) || '') || 0, w = px('data-width'), h = px('data-height'); const now = getComputedStyle(el), free = /absolute|fixed/.test(now.position) && parseFloat(now.top) === 0 && parseFloat(now.left) === 0; if (!el.style.position && !free) el.style.position = 'relative'; if (now.overflow !== 'hidden') el.style.overflow = 'hidden'; if (w > 0 && now.width !== w + 'px') el.style.width = w + 'px'; if (h > 0 && now.height !== h + 'px') el.style.height = h + 'px'; });
+  joinScripts();
+  // Modules and deferred files run when the page has been read, before anyone hears that it is ready. HyperFrames keeps the scripts of <body> back even longer: until the page and its fonts have been loaded.
+  const all = [...document.querySelectorAll('script')], late = s => s.getAttribute('type') === 'module' || (s.hasAttribute('defer') && s.hasAttribute('src')), kept = new Set(document.body?.querySelectorAll('script'));
+  const start = (own, at) => { for (const s of all) if (kept.has(s) === own && late(s) === at) launch(s); };
+  start(false, false); start(false, true);
   document.readyState = 'interactive'; document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
+  // Whoever has asked by now hears that a file has arrived. Videos of the page say nothing, because HyperFrames never loads them there.
+  for (const e of document.querySelectorAll('img, image, link, audio, svg[onload]')) if (e._done === undefined && listens(e)) arrived(e);
   document.readyState = 'complete'; document.dispatchEvent(new Event('readystatechange')); G.dispatchEvent(new Event('load'));
+  // What these scripts want to do once the page is there, they do right after the last of them.
+  run(() => __start.words(document));
+  const loaded = G.onload; gate = []; start(true, false); start(true, true); for (const h of held.splice(0)) { nameElements(); moduleRun(h.s.textContent); } const waiting = gate; gate = null;
+  settleIn();
+  run(() => bind(info().tl));
+  for (const [at, type, f] of waiting) run(() => typeof f === 'function' ? f.call(at, new Event(type)) : f.handleEvent(new Event(type)));
+  if (typeof G.onload === 'function' && G.onload !== loaded) run(() => G.onload(new Event('load')));
   run(() => G.__hfFlushSync?.());
 };
 // A composition file can be used many times, so its styles and scripts see only the element that hosts it.
@@ -1862,6 +2213,7 @@ const include = (el, deep = 0) => {
   const inner = id ? roots.find(r => r.getAttribute('data-composition-id') === id) : roots[0], said = (inner || roots[0])?.getAttribute('data-composition-id') || '';
   const comp = id || said, scriptComp = said || id || '', live = liveId || comp, rootId = inner?.id || '', scope = `[data-composition-id="${live}"]`;
   if (!id && live) el.setAttribute('data-composition-id', live);
+  for (const c of [...el.childNodes]) c.remove(); el.setAttribute('data-composition-file', src);
   const vars = { ...readVars(f.querySelector('html'), 'data-composition-variables'), ...readVars(inner, 'data-composition-variables'), ...readVars(el, 'data-variable-values') };
   if (live && Object.keys(vars).length) (G.__hfVariablesByComp ??= {})[live] = vars;
   const styles = [...(t ? [] : f.querySelectorAll('head style')), ...from.querySelectorAll('style')], links = f.querySelectorAll('link'), codes = [...(t ? [] : f.querySelectorAll('head script')), ...from.querySelectorAll('script')];
@@ -1882,16 +2234,30 @@ const include = (el, deep = 0) => {
   for (const s of runs) held.push({ s, src: s.getAttribute('src'), module: s.getAttribute('type') === 'module', make: () => scriptComp ? scoped(el, scriptComp, live, rootId, vars) : null });
   if (deep < 8) { const inside = [...el.querySelectorAll('[data-composition-src]')].filter(c => c.getAttribute('data-composition-src') !== src); nameHosts(inside); for (const c of inside) include(c, deep + 1); }
 };
-const launchHeld = () => {
-  const had = new Set([...document.querySelectorAll('script[src]')].map(s => s.getAttribute('src')));
-  for (const h of held) {
-    nameElements();
-    if (h.src) { if (had.has(h.src)) continue; had.add(h.src); const code = H(READ, h.src); if (code === null) H(LOG, 'script not found: ' + h.src); else run(() => classic(code, h.src)); continue; }
-    const code = h.s.textContent, a = h.make(); if (h.module) { moduleRun(code); continue; }
-    if (!a) { run(() => classic('(function(){' + code + '\n})()', 'composition')); continue; }
-    run(() => classic('(function(document,gsap,window,__hyperframes){' + code + '\n})', 'composition').call(G, ...a));
+const innerRun = h => {
+  const code = h.s.textContent, a = h.make();
+  if (a) run(() => classic('(function(document,gsap,window,__hyperframes){' + code + '\n})', 'composition').call(G, ...a)); else run(() => classic('(function(){' + code + '\n})()', 'composition'));
+};
+// HyperFrames puts the scripts of inner compositions at the end of <body>, and there makes one of all scripts that follow each other. It stands before the next file or at the very end.
+const PLAINJS = /^\s*((application|text)\/(x-)?(java|ecma)script|text\/(javascript1\.[0-5]|jscript|livescript))?\s*$/i;
+const joinScripts = () => {
+  // A script that is put in would run at once, and these wait for their turn.
+  const body = document.body, made = []; if (!body) return; const add = (src, more = {}) => { const s = document.createElement('script'); if (src) s.setAttribute('src', src); made.push(Object.assign(s, more, { _ran: true })); body.appendChild(s); return s; };
+  const had = new Set([...document.querySelectorAll('script[src]')].map(s => s.getAttribute('src').trim())), list = held.filter(h => !h.module), far = h => /^([a-z][\w+.-]*:|\/\/)/i.test(h.src) || h.s.hasAttribute('integrity');
+  held.splice(0, held.length, ...held.filter(h => h.module && !h.src));
+  const file = h => { if (!had.has(h.src)) { had.add(h.src); add(h.src); } }; for (const h of list) if (h.src && far(h)) file(h);
+  let mine = null; for (const h of list) if (!h.src) { mine ??= add('', { _inner: [] }); mine._inner.push(h); } else if (!far(h)) { mine = null; file(h); }
+  const runs = []; let l = [];
+  for (const s of body.querySelectorAll('script')) if (s.hasAttribute('src') || s.hasAttribute('defer') || s.hasAttribute('async') || /^\s*module\s*$/i.test(s.getAttribute('type') || '')) { if (l.length) runs.push([l, s]); l = []; } else if (!s.hasAttribute('nomodule') && PLAINJS.test(s.getAttribute('type') || '')) l.push(s);
+  if (l.length) runs.push([l, null]);
+  for (const [l, next] of runs) {
+    const inner = l.flatMap(s => s._inner || []), codes = l.map(s => s.textContent.trim()).filter(Boolean), code = codes.join('\n;\n');
+    if (l.length < 2) { if (!code && !inner.length) l[0].remove(); continue; }
+    if (codes.length > 1 && !isCode(code)) continue;
+    for (const s of l) s.remove(); if (!code && !inner.length) continue;
+    const s = add('', { _inner: inner }); s.textContent = code; if (next) next.before(s);
   }
-  held.length = 0;
+  for (const s of made) s._ran = false;
 };
 // The sound of a page as lines of text for the mixer: tracks, groups and their effects, read the way the HyperFrames renderer reads them.
 // Knobs of an effect: lowest, highest, usual value, and whether it moves on a logarithmic scale. A list is a choice, its first entry the usual one. `moves` names the knobs a lane can move.

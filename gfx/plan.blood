@@ -51,12 +51,13 @@ struct Clip { up: u64, form: Form, out: bool, area: Area, hard: bool, key: u64 }
 
 struct Plan { cmds: Vec<Cmd>, clips: Vec<Clip>, segs: Vec<Seg>, rungs: Vec<Rung>, walks: Vec<Walked>, stamps: Vec<Stamp>, shades: Vec<Shade>, grads: Vec<Grad>, texs: Vec<Tex> }
 
-struct Outline { path: kilat.geom.Path, box: Seg, key: u64 }
+/// `way`: 0 for letters of a page, 1 for letters that get Skia's own edges and contrast, 2 for those whose outline is not cut to 1/64 of a pixel either.
+struct Outline { path: kilat.geom.Path, box: Seg, key: u64, way: u8 }
 
 /// What outlives a frame and is read while drawing.
 /// `curves` go between sRGB and linearRGB, empty until a filter needs them. `spare` are pixels that no picture needs.
-struct Store { pics: Vec<Pic>, outlines: Vec<Outline>, tones: Vec<u8>, keep: Keep, curves: Vec<f32>, spare: Vec<Vec<u8>>, costs: Costs }
-fn Store.new() -> Store { Store { pics: [], outlines: [], tones: tone_tables(), keep: Keep.new(), curves: [], spare: [], costs: Costs { on: false, last: 0, list: Map.new() } } }
+struct Store { pics: Vec<Pic>, outlines: Vec<Outline>, tones: Vec<u8>, keep: Keep, curves: Vec<f32>, spare: Vec<Vec<u8>>, costs: Costs, true_tones: Vec<u8> }
+fn Store.new() -> Store { Store { pics: [], outlines: [], tones: tone_tables(1.2), true_tones: tone_tables(1.1875), keep: Keep.new(), curves: [], spare: [], costs: Costs { on: false, last: 0, list: Map.new() } } }
 /// Bytes of `spare` at most.
 const SPARE: u64 = 64000000
 
@@ -346,15 +347,17 @@ fn box_form(b: RRect, m: kilat.geom.Mat) -> Form {
     .Box { x0: std.f32.min(xa, xb), y0: std.f32.min(ya, yb), x1: std.f32.max(xa, xb), y1: std.f32.max(ya, yb) }
 }
 
-fn Planner.reach(p: Planner, form: Form) -> Area {
+fn Planner.reach(p: Planner, form: Form) -> Area { p.plan.reach(form, p.room()) }
+/// What a form covers without its clips, or `other` where it does not say.
+fn Plan.reach(p: Plan, form: Form, other: Area) -> Area {
     match form {
-        .Path { from, to, .. } => seg_area(p.plan.segs[from..to])
-        .Walk { i } => p.plan.walks[i].box
-        .Crisp { from, to } => seg_area(p.plan.segs[from..to])
-        .Hair { from, to, share: _ } => seg_area(p.plan.segs[from..to]).grow(1, 1)
+        .Path { from, to, .. } => seg_area(p.segs[from..to])
+        .Walk { i } => p.walks[i].box
+        .Crisp { from, to } => seg_area(p.segs[from..to])
+        .Hair { from, to, share: _ } => seg_area(p.segs[from..to]).grow(1, 1)
         .Box { x0, y0, x1, y1 } => Area { x0: floor_px(x0), y0: floor_px(y0), x1: ceil_px(x1), y1: ceil_px(y1) }
-        .Shade { i } => p.plan.shades[i].area
-        _ => p.room()
+        .Shade { i } => p.shades[i].area
+        _ => other
     }
 }
 
@@ -484,8 +487,7 @@ fn Planner.ink(mut p: Planner, paint: Paint, mat: kilat.geom.Mat, blend: Blend, 
             p.grad(Grad.radial(fx, fy, fr, cx, cy, r, inv, spread, premul), stops)
         }
         .Conic { cx, cy, from, stops, spread, premul, mat: own } => {
-            let inv = kilat.geom.Mat.invert(kilat.geom.Mat.mul(mat, own))?
-            p.grad(Grad.conic(cx, cy, from, inv, spread, premul), stops)
+            p.grad(Grad.conic(cx, cy, from, kilat.geom.Mat.mul(mat, own), spread, premul)?, stops)
         }
         .Pattern { image, repeat_x, repeat_y, smooth, alpha, mat: own, drawn } => p.pattern(image, repeat_x, repeat_y, smooth, drawn, alpha, kilat.geom.Mat.mul(mat, own), blend, mut s)
     }
@@ -497,6 +499,7 @@ fn Planner.plain(mut p: Planner, color: Color, blend: Blend) -> Option<Ink> {
 fn Planner.grad(mut p: Planner, move g: Grad, stops: [Stop]) -> Option<Ink> {
     let g = move g
     g.fade = p.fade
+    g.tiles = p.lens.tiles
     g.set_stops(stops)
     p.plan.grads.push(move g)
     .Some(.Grad { i: p.plan.grads.len() - 1 })
