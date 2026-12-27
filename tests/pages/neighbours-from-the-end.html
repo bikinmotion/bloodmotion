@@ -1,0 +1,23 @@
+<!doctype html><!-- Rules that count from the end, while a script puts elements in, takes them out and moves them. Each list was measured before the change, so its styles are settled. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}#root{position:relative;width:640px;height:400px}
+.l{position:absolute;display:flex;gap:4px;height:24px}
+i{display:block;width:24px;height:24px;background:#ccc}
+i.new{outline:2px solid #111;outline-offset:-4px}
+.a i:last-child{background:#e4572e}
+.b i:nth-last-child(2){background:#17bebb}
+.c i:only-child{background:#2e282a}
+.d i:not(:last-child){background:#ffc914}
+.e i:nth-last-child(1 of .k){background:#76b041}
+.f i.k+i>u{display:block;width:12px;height:12px;background:#8a2be2}
+</style></head><body><div id="root" data-composition-id="main" data-width="640" data-height="400" data-start="0" data-duration="1"><script>
+const kinds = 'abcdef', ways = [
+  l => l.append(make()), l => l.prepend(make()), l => l.insertBefore(make('k'), l.children[2]), l => l.children[0].remove(), l => l.children[2].remove(), l => l.lastChild.remove(),
+  l => l.append(l.children[0]), l => l.insertBefore(l.lastChild, l.children[1]), l => document.body.nextList.append(l.children[1]), l => { const s = document.createElement('div'); document.documentElement.append(s); const x = l.children[1], n = x.nextSibling; s.append(x); x.getBoundingClientRect(); l.insertBefore(x, n); s.remove(); },
+  l => l.insertBefore(document.createTextNode(''), l.children[1]), l => { const f = document.createDocumentFragment(); f.append(make('k'), make()); l.insertBefore(f, l.children[2]); }];
+function make(c) { const i = document.createElement('i'); i.className = 'new ' + (c || ''); i.innerHTML = '<u></u>'; return i; }
+const lists = [], root = document.getElementById('root');
+ways.forEach((w, y) => [...kinds].forEach((k, x) => { const l = document.createElement('div'); l.className = 'l ' + k; l.style.left = 8 + x * 105 + 'px'; l.style.top = 8 + y * 32 + 'px'; l.style.gap = '1px'; l.innerHTML = '<i><u></u></i><i class="k"><u></u></i><i><u></u></i>'; root.append(l); lists.push([w, l]); }));
+document.body.nextList = Object.assign(document.createElement('div'), { className: 'l a' }); document.body.nextList.style.display = 'none'; document.body.append(document.body.nextList);
+for (const [w, l] of lists) { getComputedStyle(l.children[1]).backgroundColor; w(l); getComputedStyle(l).width; }
+</script></div></body></html>

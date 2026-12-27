@@ -28,6 +28,7 @@ border-image 0.998064
 borders 0.999650
 box-reflect 0.998294
 boxes-as-in-films 0.999917
+boxes-asked-after-each-change 0.999995
 broken-image 0.999570
 canvas-blend 0.999532
 canvas-filters 0.999282
@@ -189,6 +190,8 @@ moved-box-fractions 0.999937
 names-twice-in-clips 1.000000
 names-twice-mounted 1.000000
 nearer-without-a-tilt 0.999349
+neighbours-from-the-end 1.000000
+neighbours-that-come-and-go 1.000000
 noise-background-on-layer 0.999744
 noise-background-opacity 0.999430
 noise-in-a-turned-filter 0.999713
