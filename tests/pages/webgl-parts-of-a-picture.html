@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- at 0 -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0}#root{position:relative;width:560px;height:320px;background:#ece7dc}canvas{position:absolute;left:20px;top:20px}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="560" data-height="320"><canvas id="c" width="520" height="280"></canvas></div>
+<script>
+// Uploads that take a part of a picture, and layers that lie one under the other in it. A picture that is turned over is turned as a whole, before the part is taken. An array is turned inside the part.
+const c = document.getElementById('c'), g = c.getContext('webgl2', { antialias: false }), A = g.TEXTURE_2D_ARRAY, T = g.TEXTURE_2D, R = g.RGBA, U = g.UNSIGNED_BYTE;
+const pic = document.createElement('canvas'); pic.width = 32; pic.height = 96; const q = pic.getContext('2d');
+for (let y = 0; y < 12; y++) for (let x = 0; x < 4; x++) { q.fillStyle = `hsl(${y * 30},${40 + x * 15}%,${35 + x * 10}%)`; q.fillRect(x * 8, y * 8, 8, 8); } q.fillStyle = '#fff'; q.fillRect(2, 2, 6, 3); q.fillStyle = '#000'; q.fillRect(24, 90, 6, 4);
+const half = document.createElement('canvas'); half.width = 32; half.height = 96; const h = half.getContext('2d'); h.globalAlpha = .5; h.drawImage(pic, 0, 0);
+const data = q.getImageData(0, 0, 32, 96), raw = new Uint8Array(data.data);
+const shader = (k, s) => { const x = g.createShader(k); g.shaderSource(x, s); g.compileShader(x); return x; };
+const program = kind => { const p = g.createProgram(); g.attachShader(p, shader(g.VERTEX_SHADER, '#version 300 es\nout vec2 t;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1);t=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}')); g.attachShader(p, shader(g.FRAGMENT_SHADER, `#version 300 es\nprecision highp float;precision highp ${kind};uniform ${kind} s;uniform float z;in vec2 t;out vec4 o;void main(){o=texture(s,${kind === 'sampler2D' ? 't' : 'vec3(t,z)'});}`)); g.linkProgram(p); return p; };
+const flat = program('sampler2D'), deep = program('sampler2DArray'); let x = 0, y = 210;
+const show = (target, w, h, z) => { for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.NEAREST], [g.TEXTURE_MAG_FILTER, g.NEAREST], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(target, k, v); const p = target === T ? flat : deep; g.useProgram(p); if (target === A) g.uniform1f(g.getUniformLocation(p, 'z'), z); g.viewport(x, y, w * 2, h * 2); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); };
+const set = (o, f) => { for (const k in o) g.pixelStorei(g[k], o[k]); f(); for (const k in o) g.pixelStorei(g[k], 0); };
+const FLIP = { UNPACK_FLIP_Y_WEBGL: 1 }, SKIP = { UNPACK_SKIP_ROWS: 12, UNPACK_SKIP_PIXELS: 4, UNPACK_ROW_LENGTH: 32 }, MULTIPLY = { UNPACK_PREMULTIPLY_ALPHA_WEBGL: 1 };
+const next = d => { x += d; if (x > 470) { x = 0; y -= 70; } };
+g.clearColor(.13, .13, .16, 1); g.clear(g.COLOR_BUFFER_BIT);
+// Flat: a canvas, its data, an array; as they are and turned over; into a new texture and into a part of an old one.
+for (const from of [pic, data, raw]) for (const how of [{}, FLIP]) { g.bindTexture(T, g.createTexture()); set({ ...SKIP, ...how }, () => g.texImage2D(T, 0, R, 24, 32, 0, R, U, from)); show(T, 24, 32); next(52); }
+for (const how of [FLIP, { ...SKIP, ...FLIP }]) { g.bindTexture(T, g.createTexture()); g.texImage2D(T, 0, R, 32, 32, 0, R, U, null); set(how, () => g.texSubImage2D(T, 0, 4, 8, 24, 20, R, U, pic)); show(T, 32, 32); next(68); }
+for (const [f, t] of [[g.RGB, g.UNSIGNED_SHORT_5_6_5], [g.LUMINANCE, U]]) { g.bindTexture(T, g.createTexture()); set(FLIP, () => g.texImage2D(T, 0, f, 24, 32, 0, f, t, pic)); show(T, 24, 32); next(52); }
+g.bindTexture(T, g.createTexture()); set({ ...FLIP, ...MULTIPLY }, () => g.texImage2D(T, 0, R, 24, 32, 0, R, U, half)); show(T, 24, 32); next(52); g.bindTexture(T, g.createTexture()); set(FLIP, () => g.texImage2D(T, 0, R, 24, 32, 0, R, U, half)); show(T, 24, 32); x = 0; y -= 70;
+// In layers of 32 x 32, of 24 x 20 with rows between them, and turned over.
+for (const from of [pic, data]) for (const [how, w, h, d] of [[{}, 32, 32, 3], [FLIP, 32, 32, 3], [{ UNPACK_IMAGE_HEIGHT: 40 }, 24, 20, 2], [{ UNPACK_IMAGE_HEIGHT: 40, UNPACK_SKIP_ROWS: 8, UNPACK_SKIP_PIXELS: 8, ...FLIP }, 24, 20, 2]]) { g.bindTexture(A, g.createTexture()); set(how, () => g.texImage3D(A, 0, R, w, h, d, 0, R, U, from)); for (let z = 0; z < d; z++) { show(A, w / 2, h / 2, z); next(w + 3); } }
+window.__timelines = { main: { duration: () => 1, seek() {}, pause() {}, time: () => 0 } };
+</script></body></html>

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -95,22 +96,27 @@ static int timed; static double op_time[128]; static long op_count[128];
 static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static JSValueRef host_call(JSContextRef c, JSObjectRef f, JSObjectRef self, size_t argc, const JSValueRef argv[], JSValueRef *bad) {
     (void)f; (void)self;
-    n_args = argc > MAX_ARGS ? MAX_ARGS : argc;
-    for (int i = 0; i < n_args; i++) {
+    /* Objects become words first, through their own `toString`, which may ask something itself. Only then are the arguments written down. */
+    JSValueRef v[MAX_ARGS]; int n = argc > MAX_ARGS ? MAX_ARGS : argc;
+    for (int i = 0; i < n; i++) {
+        v[i] = argv[i]; if (!JSValueIsObject(c, v[i]) || JSValueGetTypedArrayType(c, v[i], bad) < kJSTypedArrayTypeArrayBuffer) continue;
+        JSStringRef s = JSValueToStringCopy(c, v[i], bad); if (!s) return JSValueMakeUndefined(c);
+        v[i] = JSValueMakeString(c, s); JSStringRelease(s);
+    }
+    n_args = n;
+    for (int i = 0; i < n; i++) {
         args[i].bytes = NULL; args[i].len = 0; args[i].num = 0;
-        switch (JSValueGetType(c, argv[i])) {
-        case kJSTypeNumber: case kJSTypeBoolean: args[i].kind = R_NUM; args[i].num = JSValueToNumber(c, argv[i], bad); break;
+        switch (JSValueGetType(c, v[i])) {
+        case kJSTypeNumber: case kJSTypeBoolean: args[i].kind = R_NUM; args[i].num = JSValueToNumber(c, v[i], bad); break;
         case kJSTypeUndefined: args[i].kind = R_UNDEF; break;
         case kJSTypeNull: args[i].kind = R_NULL; break;
-        case kJSTypeObject:
-            if (JSValueGetTypedArrayType(c, argv[i], bad) < kJSTypedArrayTypeArrayBuffer) {
-                JSObjectRef o = (JSObjectRef)argv[i];
-                uint8_t *p = JSObjectGetTypedArrayBytesPtr(c, o, bad);
-                args[i].kind = R_BYTES; args[i].bytes = p ? p + JSObjectGetTypedArrayByteOffset(c, o, bad) : NULL; args[i].len = p ? JSObjectGetTypedArrayByteLength(c, o, bad) : 0;
-                break;
-            } /* fall through */
+        case kJSTypeObject: {
+            JSObjectRef o = (JSObjectRef)v[i];
+            uint8_t *p = JSObjectGetTypedArrayBytesPtr(c, o, bad);
+            args[i].kind = R_BYTES; args[i].bytes = p ? p + JSObjectGetTypedArrayByteOffset(c, o, bad) : NULL; args[i].len = p ? JSObjectGetTypedArrayByteLength(c, o, bad) : 0;
+            break; }
         default: {
-            JSStringRef s = JSValueToStringCopy(c, argv[i], bad);
+            JSStringRef s = JSValueToStringCopy(c, v[i], bad);
             if (!s) return JSValueMakeUndefined(c);
             args[i].kind = R_STR; to_utf8(i, s); JSStringRelease(s); }
         }
@@ -140,9 +146,10 @@ static JSValueRef host_call(JSContextRef c, JSObjectRef f, JSObjectRef self, siz
 static JSValueRef run_call(JSContextRef c, JSObjectRef f, JSObjectRef self, size_t argc, const JSValueRef argv[], JSValueRef *bad) {
     (void)f; (void)self;
     if (argc < 2) return JSValueMakeUndefined(c);
-    JSStringRef code = JSValueToStringCopy(c, argv[0], bad), url = JSValueToStringCopy(c, argv[1], bad);
-    JSValueRef v = JSEvaluateScript(c, code, NULL, url, 1, bad);
-    JSStringRelease(code); JSStringRelease(url);
+    JSStringRef code = JSValueToStringCopy(c, argv[0], bad), url = code ? JSValueToStringCopy(c, argv[1], bad) : NULL;
+    JSValueRef v = url ? JSEvaluateScript(c, code, NULL, url, 1, bad) : NULL;
+    if (code) JSStringRelease(code);
+    if (url) JSStringRelease(url);
     return v ? v : JSValueMakeUndefined(c);
 }
 
@@ -172,12 +179,27 @@ static JSValueRef put_samples(JSContextRef c, JSObjectRef f0, JSObjectRef self, 
     return JSValueMakeUndefined(c);
 }
 static void last_samples(void);
+/* The number behind a word in a small file of the system, or the one it begins with. -1 when there is none. */
+static int64_t number_in(const char *dir, const char *name, const char *word) {
+    char path[4400], text[16384]; snprintf(path, sizeof path, "%s/%s", dir, name);
+    int f = open(path, O_RDONLY | O_CLOEXEC); if (f < 0) return -1;
+    ssize_t n = read(f, text, sizeof text - 1); close(f); if (n <= 0) return -1;
+    text[n] = 0; char *at = word ? strstr(text, word) : text; if (!at) return -1;
+    if (word) at += strlen(word);
+    while (*at == ' ' || *at == ':' || *at == '\t') at++;
+    return *at >= '0' && *at <= '9' ? strtoll(at, NULL, 10) : -1;
+}
+/* Whether the system counts all memory that a process sets aside, also what it never uses: with vm.overcommit_memory=2 for all processes together, with `ulimit -v` for each. */
+static int counts_all(void) { struct rlimit r; return number_in("/proc/sys/vm", "overcommit_memory", NULL) == 2 || (!getrlimit(RLIMIT_AS, &r) && r.rlim_cur != RLIM_INFINITY); }
 /* The last and dearest compiler only for what runs ten times longer than usual. For a film it cost more than it saved: 20 to 30 % of all seeking. A loop over many pixels still gets it.
    JavaScriptCore reads this once, at the first string made, so it is set before anything else runs. */
 __attribute__((constructor)) static void settings(void) {
     setenv("JSC_thresholdForFTLOptimizeAfterWarmUp", "1000000", 0); setenv("JSC_thresholdForFTLOptimizeSoon", "100000", 0);
     /* Its helper threads get in the way of the other drawing processes, and a process with threads cannot split. */
     setenv("JSC_useConcurrentJIT", "0", 0); setenv("JSC_useConcurrentGC", "0", 0); setenv("JSC_numberOfGCMarkers", "1", 0);
+    /* It sets 5 GB aside for compiled code and the shapes of objects, and a film uses some MB of that. Where all of it counts, a render with many processes is refused memory at any moment.
+       Below 256 MB it keeps compiled code in another way, and on arm64 that ends it at the first function it compiles. */
+    if (counts_all()) { setenv("JSC_jitMemoryReservationSize", "268435456", 0); setenv("JSC_structureHeapSizeInKB", "262144", 0); }
 }
 
 /* A process that has opened a page splits into `n` copies of itself, which share its memory until they write to it. Gives the number of
@@ -237,20 +259,14 @@ int32_t kjs_gather(int32_t wait) {
     }
     return -1;
 }
-/* The number behind a word in a small file of the system, or the one it begins with. -1 when there is none. */
-static int64_t number_in(const char *dir, const char *name, const char *word) {
-    char path[4400], text[16384]; snprintf(path, sizeof path, "%s/%s", dir, name);
-    int f = open(path, O_RDONLY | O_CLOEXEC); if (f < 0) return -1;
-    ssize_t n = read(f, text, sizeof text - 1); close(f); if (n <= 0) return -1;
-    text[n] = 0; char *at = word ? strstr(text, word) : text; if (!at) return -1;
-    if (word) at += strlen(word);
-    while (*at == ' ' || *at == ':') at++;
-    return *at >= '0' && *at <= '9' ? strtoll(at, NULL, 10) : -1;
-}
 /* How many MiB are left until the system, or a group this process is in, runs out of memory. -1 when nobody says. Asked again at most every 50 ms. */
 int64_t kjs_spare(void) {
     static double asked; static int64_t least; double now = clock_now(); if (asked && now - asked < .05) return least;
     asked = now; least = number_in("/proc", "meminfo", "MemAvailable"); if (least > 0) least >>= 10;
+    if (number_in("/proc/sys/vm", "overcommit_memory", NULL) == 2) {
+        int64_t left = (number_in("/proc", "meminfo", "CommitLimit") - number_in("/proc", "meminfo", "Committed_AS")) >> 10; if (left < 0) left = 0;
+        if (least < 0 || left < least) least = left;
+    }
     char line[4200]; FILE *f = fopen("/proc/self/cgroup", "re");
     while (f && fgets(line, sizeof line, f)) {
         int new = !strncmp(line, "0::", 3); char *at = new ? line + 3 : strstr(line, ":memory:"); if (!at) continue;
@@ -270,6 +286,8 @@ int64_t kjs_spare(void) {
     const char *less = getenv("BM_LESS"); if (less && least >= 0) { least -= atoll(less); if (least < 0) least = 0; }
     return least;
 }
+/* How many MiB a copy of this process takes from that as soon as it begins. With vm.overcommit_memory=2 it is all that this process may write to, everywhere else nothing. */
+int64_t kjs_weight(void) { int64_t k = number_in("/proc/sys/vm", "overcommit_memory", NULL) == 2 ? number_in("/proc/self", "status", "VmData") : 0; return k > 0 ? k >> 10 : 0; }
 /* A table that all processes of a render see at once: a word for each unit of work, nothing at first. It is a file that everybody maps.
    Where that does not work next to the film, it lies in the memory file system. Gives the number of the table, or -1. */
 static struct { _Atomic uint64_t *words; uint64_t n; char path[4200]; } tables[8]; static int n_tables;

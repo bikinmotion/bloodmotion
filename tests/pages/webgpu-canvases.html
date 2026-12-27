@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- at 0.5 -->
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0}#root{position:relative;width:680px;height:400px;background:repeating-linear-gradient(45deg,#fff 0 9px,#9fb3c8 9px 18px);display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:12px;box-sizing:border-box}
+canvas,img{width:120px;height:84px;display:block}#root>div{width:120px;height:84px}
+</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="680" data-height="400" data-requires-webgpu></div>
+<script>
+// How the canvas of WebGPU stands in the page: see-through or not, in every format, larger and smaller than its box, turned, and as a source for everything that takes a picture.
+const root = document.getElementById('root'), draws = [], after = []; let device, module; const lines = {};
+const place = (w = 120, h = 84, style = '') => { const c = document.createElement('canvas'), d = document.createElement('div'); c.width = w; c.height = h; c.style.cssText = style; d.append(c); root.append(d); return c; };
+const CODE = 'struct O { @builtin(position) p: vec4f, @location(0) u: vec2f }; @vertex fn v(@builtin(vertex_index) i: u32) -> O { let q = array(vec2f(-.9, -.8), vec2f(.8, -.6), vec2f(-.1, .9))[i]; return O(vec4f(q, 0., 1.), q * .5 + .5); } @fragment fn f(o: O) -> @location(0) vec4f { return vec4f(o.u.x, .4, o.u.y, 1.) * .8; }';
+const pipe = format => lines[format] ??= device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format }] } });
+const paint = (x, format, clear = [.1, .05, .2, .5]) => { const e = device.createCommandEncoder(), p = e.beginRenderPass({ colorAttachments: [{ view: x.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(pipe(format)); p.draw(3); p.end(); device.queue.submit([e.finish()]); };
+const show = (c, o = {}, clear) => { const x = c.getContext('webgpu'), format = o.format || 'rgba8unorm'; x.configure({ device, format, alphaMode: 'premultiplied', ...o }); draws.push(() => paint(x, format, clear)); return x; };
+const ready = (async () => {
+  device = await (await navigator.gpu.requestAdapter()).requestDevice(); module = device.createShaderModule({ code: CODE });
+  show(place(), { alphaMode: 'opaque' }); show(place()); show(place(), { format: 'bgra8unorm' }); show(place(), { format: 'rgba16float' }, [2, .5, -1, .5]); show(place(), {}, [0, 0, 0, 0]);
+  show(place(40, 28)); show(place(480, 336)); show(place(120, 84, 'transform:rotate(12deg) scale(.8)')); show(place(120, 84, 'opacity:.6;border-radius:30px;filter:hue-rotate(90deg)')); show(place(120, 84, 'object-fit:contain;width:60px;background:#fc0'));
+  // One that changes its size after it was set up, one that is drawn only once, one that was closed again, and one that never was open.
+  { const c = place(10, 10), x = show(c); draws.push(() => { c.width = 60; c.height = 60; paint(x, 'rgba8unorm', [0, .4, .3, 1]); }); }
+  { const c = place(), x = c.getContext('webgpu'); x.configure({ device, format: 'rgba8unorm', alphaMode: 'premultiplied' }); paint(x, 'rgba8unorm', [.5, 0, 0, .5]); }
+  { const c = place(120, 84, 'background:#2a6'), x = show(c); draws.push(() => x.unconfigure(), ); } { const c = place(120, 84, 'background:#26a'); c.getContext('webgpu'); }
+  // As a source: for a flat canvas, a picture's address, a bitmap and a texture of WebGL.
+  const own = document.createElement('canvas'); own.width = 120; own.height = 84; const x = own.getContext('webgpu'); x.configure({ device, format: 'rgba8unorm', alphaMode: 'premultiplied' });
+  const flat = place(), g = flat.getContext('2d'), img = new Image(); root.append(img); const bits = place(), b = bits.getContext('2d'), web = place(), w = web.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: false }), sh = (t, s) => { const k = w.createShader(t); w.shaderSource(k, s); w.compileShader(k); w.attachShader(pr, k); }, pr = w.createProgram(); sh(w.VERTEX_SHADER, 'attribute vec2 a;varying vec2 u;void main(){u=a*.5+.5;gl_Position=vec4(a,0.,1.);}'); sh(w.FRAGMENT_SHADER, 'precision mediump float;varying vec2 u;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,u);}'); w.linkProgram(pr); w.useProgram(pr);
+  w.bindBuffer(w.ARRAY_BUFFER, w.createBuffer()); w.bufferData(w.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), w.STATIC_DRAW); w.enableVertexAttribArray(0); w.vertexAttribPointer(0, 2, w.FLOAT, false, 0, 0); w.bindTexture(w.TEXTURE_2D, w.createTexture()); w.texParameteri(w.TEXTURE_2D, w.TEXTURE_MIN_FILTER, w.LINEAR); w.texParameteri(w.TEXTURE_2D, w.TEXTURE_WRAP_S, w.CLAMP_TO_EDGE); w.texParameteri(w.TEXTURE_2D, w.TEXTURE_WRAP_T, w.CLAMP_TO_EDGE);
+  after.push(async () => { paint(x, 'rgba8unorm', [0, .3, .5, .5]); g.clearRect(0, 0, 120, 84); g.drawImage(own, 0, 0, 80, 56); g.drawImage(own, 20, 10, 60, 60, 70, 40, 44, 44); w.texImage2D(w.TEXTURE_2D, 0, w.RGBA, w.RGBA, w.UNSIGNED_BYTE, own); w.drawArrays(w.TRIANGLES, 0, 3); img.src = own.toDataURL(); const m = await createImageBitmap(own, 10, 10, 90, 60); b.clearRect(0, 0, 120, 84); b.drawImage(m, 5, 5); await img.decode(); });
+  // A canvas that has another kind of context gives none of this kind.
+  const two = document.createElement('canvas'); two.getContext('2d'); if (two.getContext('webgpu') !== null || own.getContext('2d') !== null || own.getContext('webgpu') !== x) root.style.background = 'red';
+})();
+addEventListener('hf-seek', e => e.detail.waitUntil(ready.then(async () => { for (const d of draws) d(); for (const a of after) await a(); return device.queue.onSubmittedWorkDone(); })));
+(window.__hf ??= {}).buildReady = { ...(window.__hf.buildReady || {}), webgpu: ready }; window.__timelines = window.__timelines || {};
+</script></body></html>

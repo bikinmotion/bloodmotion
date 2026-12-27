@@ -290,6 +290,7 @@ text-raised 0.996016
 text-scaled 0.999973
 text-snap-scaled 0.999999
 text-stroke-shadow 0.999341
+textures-of-see-through-pictures 0.999967
 thin-lines-in-a-tilted-filter 0.997393
 tight-lines 0.999929
 tiles-in-scaled-group 0.999017
@@ -298,6 +299,7 @@ timeline-that-goes-back-in-a-longer-film 1.000000
 timeline-that-repeats-in-a-longer-film 1.000000
 timelines-in-a-list 1.000000
 timelines-of-inner-compositions 1.000000
+timers-while-a-frame-waits 0.999996
 trivial-3d 0.999908
 turned-cards-at-full-size 0.999018
 turned-letters-on-the-move 0.999672
@@ -313,13 +315,21 @@ variables-in-texts 0.999945
 video-graded 0.999984
 video-turned-and-clear 0.999553
 videos-of-scenes-that-are-over 1.000000
+webgl-calls-with-mistakes 0.999997
 webgl-clears 1.000000
 webgl-effects 0.999997
 webgl-features 0.999933
 webgl-materials 0.999952
+webgl-parts-of-a-picture 1.000000
 webgl-pictures-and-shapes 0.999998
+webgpu-answers 0.999445
+webgpu-canvases 0.999423
+webgpu-reckoning 0.999972
+webgpu-shapes 1.000000
+webgpu-textures 0.999986
 what-a-box-holds 1.000000
 which-3d-has-a-layer 0.999928
+words-of-an-address 0.999907
 wrap-pretty 0.991481
 writing-mode 0.998668
 written-handlers 0.999907

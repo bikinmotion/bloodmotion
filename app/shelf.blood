@@ -13,9 +13,14 @@ struct Part { at: u64, n: u64, kept: Option<u64> }
 /// Frames in the shortest piece worth taking from the shelf, unless the film ends there: every piece starts with a whole picture, and those are large.
 priv const SHORT: u64 = 12
 
-/// Where films leave their pieces. Nowhere when that is turned off.
-fn shelf_home(o: Order) -> str needs { std.sys.Env } { if o.cache { cache_home() } else { "" } }
-fn cache_home() -> str needs { std.sys.Env } {
+/// Where films leave their pieces. Nowhere when that is turned off, or where nothing can be written, as for a user without a home.
+fn shelf_home(o: Order) -> str needs { std.sys.Fs, std.sys.Env } { if o.cache { cache_home() } else { "" } }
+fn cache_home() -> str needs { std.sys.Fs, std.sys.Env } {
+    let dir = cache_named()
+    if dir != "" { let _ = (try std.sys.Fs.make_dir_all(dir)).ok() }
+    if dir != "" && (try std.sys.Fs.write("$dir/.open", [])).ok() is .Some(_) { dir } else { "" }
+}
+priv fn cache_named() -> str needs { std.sys.Env } {
     let own = std.sys.Env.var("BLOODMOTION_CACHE") ?? ""
     if own == "off" { return "" }
     if own != "" { return own }

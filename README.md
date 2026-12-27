@@ -2,7 +2,7 @@
 
 # bloodmotion: HTML to video without a browser
 
-**Render HTML, CSS, SVG, canvas, WebGL and GSAP animations to MP4, WebM, MOV or GIF from the command line. No Chrome, no Puppeteer, no GPU.**
+**Render HTML, CSS, SVG, canvas, WebGL and GSAP animations to MP4, WebM, MOV or GIF from the command line. No Chrome, no Puppeteer, no GPU needed.**
 
 [![CI](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/bikinmotion/bloodmotion?color=e5431f)](https://github.com/bikinmotion/bloodmotion/releases/latest)
@@ -43,9 +43,9 @@ irm https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.
 
 You also need [ffmpeg](https://ffmpeg.org): `sudo apt install ffmpeg` or `brew install ffmpeg`. On Fedora take the one from [RPM Fusion](https://rpmfusion.org), because Fedora's own cannot write H.264 above draft quality. It reads video files and encodes everything above draft quality. `bloodmotion doctor` says whether anything is missing.
 
-The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.3.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
+The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.4.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
 
-What does not work yet: pages with WebGL on macOS, Macs with an Intel processor, and a Windows program without WSL2.
+What does not work yet: pages with WebGL on macOS, pages with WebGPU anywhere but on Linux with x86-64, Macs with an Intel processor, and a Windows program without WSL2.
 
 ## Your first film
 
@@ -139,11 +139,15 @@ Yes. It reads the same pages and takes the same command line words for `render`,
 
 ### Which animations can it render?
 
-CSS animations, GSAP, Lottie, Anime.js, SVG with filters, canvas 2D, WebGL and WebGL2, and `<video>` clips. WebGL does not work on macOS yet.
+CSS animations, GSAP, Lottie, Anime.js, SVG with filters, canvas 2D, WebGL and WebGL2, WebGPU, also through three.js, and `<video>` clips. WebGL does not work on macOS yet, and WebGPU only on Linux with x86-64.
 
 ### Does it need a GPU?
 
-No. All numbers on this page were measured without one.
+No. All numbers on this page were measured without one, except these: on Linux with x86-64, a graphics card draws WebGL when there is one. 39 public WebGL pages of HyperFrames' catalog then took 38 seconds in place of 288, each as fast as before or up to 32 times as fast, but for five very short ones that lost up to 0.2 seconds (drafts, Ryzen 9 9950X with 15 cores, RTX 5070 Ti, 2026-12-27). Four pages with heavy shaders make up most of that. Pages without WebGL and WebGPU gain nothing.
+
+WebGPU is made for a card, and without one the processor draws the pages that say they need it (`data-requires-webgpu`). 39 pages of the catalog took 37 seconds with an RTX 4070 Ti SUPER and 157 seconds with the processor beside it, an i7-14700 (drafts, nearly all of them 2 seconds long, 2026-12-27). HyperFrames needed 39 seconds for eight of them on the same card, and bloodmotion 7.
+
+Shaders give the same numbers on the card as on the processor, bit for bit. What remains are fine differences at edges, and film grain gets another pattern. `bloodmotion doctor` says whether your card is used, and `--no-browser-gpu` leaves it out. On a bare Ubuntu server the driver of NVIDIA also needs `apt install libegl1 libxext6`.
 
 ### Can I use it for commercial work?
 
@@ -184,6 +188,7 @@ Everything is written in [Blood](https://github.com/anomalyco/blood): the HTML a
     tools/alike <old program> <page>   # do two programs draw the same pixels, and how fast?
     tools/encoder <page> # the encoder of drafts against x264: time, size and looks
     tools/exact          # does every decoder see the pictures the encoder reckoned with?
+    tools/card           # does WebGL come out the same through the process that holds a graphics card?
     tools/steady <page>  # does a frame have the same pixels when nothing is kept from the ones before?
     tools/found          # check over the 70 productions
     tools/package        # dist/bloodmotion/, the folder to ship

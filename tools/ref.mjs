@@ -36,7 +36,9 @@ const faces = name => {
 };
 const dressed = async html => (await injectDeterministicFontFaces(normalizeSystemFontPrimaryFamilies(html), { fetchImpl: async () => new Response('', { status: 404 }), allowSystemFontCapture: false, logger: quiet }))
   .replace(/(<style data-hyperframes-deterministic-fonts[^>]*>)([\s\S]*?)<\/style>/, (all, tag, css) => tag + [...new Set([...css.matchAll(/font-family: "([^"]*)"/g)].map(m => m[1]))].map(n => faces(n) ?? '').join('\n') + '</style>');
-const b = await puppeteer.launch({ executablePath: process.env.CHROME, headless: 'shell', protocolTimeout: 60000, args: [...buildChromeArgs({ width: 1080, height: 1920, captureMode: 'screenshot' }, { browserGpuMode: 'software' }).filter(a => !a.startsWith('--window-size')), '--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files'] });
+// A page that says it needs WebGPU gets it on SwiftShader, as from HyperFrames with PRODUCER_ALLOW_SOFTWARE_WEBGPU.
+const requiresWebGpu = jobs.some(([, file]) => fs.readFileSync(file, 'utf8').includes('data-requires-webgpu'));
+const b = await puppeteer.launch({ executablePath: process.env.CHROME, headless: 'shell', protocolTimeout: 60000, args: [...buildChromeArgs({ width: 1080, height: 1920, captureMode: 'screenshot', requiresWebGpu }, { browserGpuMode: 'software', allowSoftwareWebGpu: true }).filter(a => !a.startsWith('--window-size')), '--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files'] });
 for (const [name, file, out, when, clock] of jobs) {
   const at = when && when !== '-' ? when : '';
   const dir = path.dirname(file), page = `${out}/${name}.html`;

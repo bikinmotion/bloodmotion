@@ -88,6 +88,7 @@ fn Page.of(base: str, vw: f32, vh: f32, move fonts: Fonts) -> Page {
 pub fn Page.leave(mut p: Page) needs { kilat.media.Pipe, kilat.gl.Gl } {
     for n in p.films.keys() { if p.films.remove(n) is .Some(c) { c.close() } }
     for n in p.canvases.keys() { kilat.gl.drop(n) }
+    kilat.gl.Gl.gpu_drop()
 }
 /// Ends the programs that read videos. They start again when a picture is wanted.
 pub fn Page.hush(mut p: Page) needs { kilat.media.Pipe } { for n in p.films.keys() { if p.films.remove(n) is .Some(c) { c.close(); p.films.insert(n, c) } } }
@@ -137,8 +138,8 @@ pub fn Page.aim(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.task
     p.paint.turn += 1
     p.said = 0.0
     p.call("__kilat.frame($t)", "frame")
-    let k: u64 = 0
-    while p.said != 0.0 && k < 1000 { p.call("__kilat.present()", "present"); k += 1 }
+    let (idle, turns): (u64, u64) = (0, 0)
+    while p.said != 0.0 && idle < 1000 && turns < 100000 { p.call("__kilat.present()", "present"); turns += 1; idle = if p.said == 2.0 { 0 } else { idle + 1 } }
     if p.said != 0.0 { p.log.push("frame: something this page waits for at $t s never came") }
     p.paint.settle_shown()
     p.steps()
@@ -919,7 +920,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             let got = p.files.read(name)
             // Without the web, the project's own copy of GSAP does.
             if got is .None { if is_web(name) && name.contains("gsap") { got = p.files.read(p.files.nearby(name)) } }
-            if got is .Some(b) { kilat.js.Vm.reply_str(std.text.from_utf8(b) ?? "") } else { kilat.js.Vm.reply_null() }
+            if got is .Some(b) { kilat.gl.Gl.soon(b); kilat.js.Vm.reply_str(std.text.from_utf8(b) ?? "") } else { kilat.js.Vm.reply_null() }
         }
         38 => { let v = p.pixels(n, kilat.js.num(2).to_i32(), kilat.js.num(3).to_i32(), kilat.js.num(4).to_u32(), kilat.js.num(5).to_u32()); kilat.js.Vm.reply_bytes(v) }
         39 => { let b = kilat.js.bytes(2); p.put_pixels(n, b, kilat.js.num(3).to_u32(), kilat.js.num(4).to_u32(), kilat.js.num(5).to_i32(), kilat.js.num(6).to_i32(), kilat.js.num(7).to_u32(), kilat.js.num(8).to_u32(), kilat.js.num(9).to_u32(), kilat.js.num(10).to_u32()) }
@@ -929,6 +930,9 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         45 => kilat.js.Vm.reply_num(p.film(n, kilat.js.num(2), kilat.js.num(3), kilat.js.num(4).to_i64()))
         46 => p.webgl(n)
         47 => kilat.js.Vm.reply_str(kilat.gl.WEBGL)
+        70 => p.webgpu(n)
+        71 => kilat.js.Vm.reply_str(kilat.gl.WEBGPU)
+        72 => p.bare(n)
         48 => kilat.js.Vm.reply_str(if kilat.js.Vm.argc() > 1 { QUEUE } else { GRADING })
         49 => { if p.files.read(kilat.js.text(1)) is .Some(b) { kilat.js.Vm.reply_bytes(b) } else { kilat.js.Vm.reply_null() } }
         50 => { let b = kilat.js.bytes(2); p.files.made.insert(kilat.js.text(1), move b) }
