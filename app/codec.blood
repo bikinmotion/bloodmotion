@@ -24,6 +24,97 @@ fn Order.piece_ext(o: Order) -> str { let n = o.piece_name(); if n == "" { "" } 
 fn Order.piece_len(o: Order, s: Shape) -> u64 { let g = o.key_frames(s); if g == 0 { PIECE } else if g >= PIECE { g } else { g * (PIECE / g) } }
 fn Order.key_frames(o: Order, s: Shape) -> u64 { if o.key_every <= 0.0 { 0 } else { std.f64.max(1.0, std.f64.round((s.num.to_f64() / s.den.to_f64()) * o.key_every)).to_u64() } }
 
+/// Active hardware encoder backend for H.264/H.265 above draft, or "" for software.
+/// VAAPI and QSV fall back to software when 4:4:4 chroma is requested.
+fn Order.hw_backend(o: Order, s: Shape) -> str {
+    if o.codec != "h264" && o.codec != "h265" { return "" }
+    if o.own(s) || o.hw == "" || o.hw == "none" || o.hw == "auto" { return "" }
+    if o.chroma == "444" && (o.hw == "vaapi" || o.hw == "qsv") { return "" }
+    o.hw.clone()
+}
+/// Calibrated CQ/QP quality for hardware presets when --crf is not given explicitly.
+fn Order.hw_quality_of(o: Order, backend: str) -> i64 {
+    let q = o.crf_of()
+    if o.crf >= 0 { return q }
+    let bump: i64 = if backend == "nvenc" && o.codec == "h264" { 3 } else if backend == "vaapi" { 4 } else if backend == "qsv" { 3 } else { 0 }
+    if q + bump > 51 { 51 } else { q + bump }
+}
+/// Extra input arguments required before `-i` for a hardware encoder.
+fn Order.hw_input_prefix(o: Order, s: Shape) -> str {
+    if o.hw_backend(s) == "vaapi" { "-init_hw_device vaapi=va:${kilat.media.quoted(o.vaapi_dev)} -filter_hw_device va " } else { "" }
+}
+/// Applies hardware encoder environment variables without probing any GPU device.
+pub fn apply_hw_env(o0: Order) -> Order needs { std.sys.Env } {
+    let o = o0.clone()
+    let dev = (std.sys.Env.var("BM_VAAPI_DEVICE") ?? "").trim().clone()
+    if dev != "" { o.vaapi_dev = dev }
+    let slots = (std.sys.Env.var("BM_HW_SLOTS") ?? "").trim().clone()
+    if slots != "" { if (try std.text.parse_u64(slots)).ok() is .Some(n) { o.hw_slots = n } }
+    if o.hw == "" {
+        let env_hw = kilat.dom.lower((std.sys.Env.var("BM_HW_ENCODER") ?? "").trim().clone())
+        if " auto nvenc vaapi qsv none ".contains(" $env_hw ") { o.hw = env_hw }
+    }
+    o
+}
+/// Resolves hardware encoder once in the parent render process and fails fast on explicit unavailable requests.
+pub fn resolve_hw(o0: Order) -> Order needs { std.sys.Fs, std.sys.Env, kilat.media.Pipe } fails { Wrong } {
+    let o = apply_hw_env(o0)
+    if o.hw == "auto" {
+        o.hw = detect_hw(o.codec, o.vaapi_dev)
+    } else if o.hw == "none" {
+        o.hw = ""
+    } else if o.hw == "nvenc" || o.hw == "vaapi" || o.hw == "qsv" {
+        let draft_native = o.native && o.codec == "h264" && o.chroma == "420" && step_of(o.quality) == 0 && !o.in_one_go() && o.key_every <= 0.0
+        let sw_444 = o.chroma == "444" && (o.hw == "vaapi" || o.hw == "qsv")
+        if (o.codec == "h264" || o.codec == "h265") && !draft_native && !sw_444 {
+            let ok = if o.hw == "vaapi" { vaapi_can_encode(o.codec, o.vaapi_dev) } else { probe_hw_encoder(o.hw, o.codec, o.vaapi_dev) }
+            if !ok { fail Wrong { title: "Hardware encoder unavailable", hint: "--hw-encoder ${o.hw} cannot encode ${o.codec} on this host. Run bloodmotion doctor or use --hw-encoder auto|none." } }
+        }
+    }
+    o
+}
+/// Pure parser for `vainfo` output: true when the codec profile exposes `VAEntrypointEncSlice` (or `EncSliceLP`).
+pub fn vaapi_info_supports(info: str, codec: str) -> bool {
+    let want = if codec == "h265" { "VAProfileHEVC" } else { "VAProfileH264" }
+    for line in info.split("\n") {
+        if line.contains(want) && line.contains("VAEntrypointEncSlice") { return true }
+    }
+    false
+}
+/// Runs a 1-frame null encode with ffmpeg to verify that a hardware backend can actually initialize on this host.
+pub fn probe_hw_encoder(backend: str, codec: str, vaapi_dev: str) -> bool needs { kilat.media.Pipe } {
+    let c = if codec == "h265" { "hevc" } else { "h264" }
+    let cmd = match backend {
+        "nvenc" => "ffmpeg -v error -nostdin -f lavfi -i color=c=black:s=128x128:r=1:d=1 -frames:v 1 -c:v ${c}_nvenc -pix_fmt yuv420p -f null - >/dev/null 2>&1 && echo ok",
+        "vaapi" => "ffmpeg -v error -nostdin -init_hw_device vaapi=va:${kilat.media.quoted(vaapi_dev)} -filter_hw_device va -f lavfi -i color=c=black:s=128x128:r=1:d=1 -frames:v 1 -vf format=nv12,hwupload -c:v ${c}_vaapi -f null - >/dev/null 2>&1 && echo ok",
+        "qsv" => "ffmpeg -v error -nostdin -f lavfi -i color=c=black:s=128x128:r=1:d=1 -frames:v 1 -c:v ${c}_qsv -pix_fmt nv12 -f null - >/dev/null 2>&1 && echo ok",
+        _ => ""
+    }
+    if cmd == "" { return false }
+    kilat.media.output(cmd).trim() == "ok"
+}
+/// Checks whether `vaapi_dev` exposes a usable VAAPI encode entrypoint for `codec` ("h264" or "h265").
+pub fn vaapi_can_encode(codec: str, vaapi_dev: str) -> bool needs { std.sys.Fs, kilat.media.Pipe } {
+    if !((try std.sys.Fs.exists(vaapi_dev)).ok() ?? false) { return false }
+    if kilat.media.output("command -v vainfo 2>/dev/null").trim() != "" {
+        let info = kilat.media.output("vainfo --display drm --device ${kilat.media.quoted(vaapi_dev)} 2>/dev/null")
+        if !vaapi_info_supports(info, codec) { return false }
+    }
+    probe_hw_encoder("vaapi", codec, vaapi_dev)
+}
+/// Detects the first usable hardware encoder on Linux: NVENC, then VAAPI, then QSV.
+pub fn detect_hw(codec: str, vaapi_dev: str) -> str needs { std.sys.Fs, kilat.media.Pipe } {
+    if kilat.media.output("uname -s").trim() == "Darwin" { return "" }
+    let has = kilat.media.output("ffmpeg -v error -hide_banner -encoders 2>/dev/null")
+    let c = if codec == "h265" { "hevc" } else { "h264" }
+    let has_nv = ((try std.sys.Fs.exists("/dev/nvidia0")).ok() ?? false) || ((try std.sys.Fs.exists("/dev/dxg")).ok() ?? false)
+    if has_nv && has.contains(" ${c}_nvenc ") && probe_hw_encoder("nvenc", codec, vaapi_dev) { return "nvenc" }
+    let has_dri = (try std.sys.Fs.exists(vaapi_dev)).ok() ?? false
+    if has_dri && has.contains(" ${c}_vaapi ") && vaapi_can_encode(codec, vaapi_dev) { return "vaapi" }
+    if has_dri && has.contains(" ${c}_qsv ") && probe_hw_encoder("qsv", codec, vaapi_dev) { return "qsv" }
+    ""
+}
+
 /// The encoder and its settings.
 fn Order.encoder(o: Order, s: Shape, threads: str) -> str {
     if o.own(s) { return "own ${o.crf_of()}" }
@@ -32,14 +123,42 @@ fn Order.encoder(o: Order, s: Shape, threads: str) -> str {
     let how = if o.rate != "" { "-b:v ${kilat.media.quoted(o.rate)}" } else { "-crf ${o.crf_of()}" }
     let cap = if o.cap == "" { "" } else { let c = bits_of(o.cap); " -maxrate ${c.to_u64()} -bufsize ${(if o.buffer == "" { c * 2.0 } else { bits_of(o.buffer) }).to_u64()}" }
     if o.codec == "h264" || o.codec == "h265" {
+        let hw = o.hw_backend(s)
+        let tag = if o.codec == "h265" { " -tag:v hvc1" } else { "" }
+        let base_vf = "scale=in_color_matrix=bt601:in_range=pc:flags=neighbor+accurate_rnd,format=gbrp,$TO_709${if o.chroma == "444" { "" } else { ",pad=ceil(iw/2)*2:ceil(ih/2)*2" }}"
+        if hw == "nvenc" {
+            let name = if o.codec == "h264" { "h264_nvenc" } else { "hevc_nvenc" }
+            let preset = match step { 0 => "p1", 2 => "p6", _ => "p4" }
+            let rc = if o.rate != "" { "-rc vbr -b:v ${kilat.media.quoted(o.rate)}" } else { "-rc vbr -cq ${o.hw_quality_of("nvenc")} -b:v 0" }
+            let keys = if g > 0 { " -g $g -forced-idr 1 -force_key_frames 'expr:eq(mod(n,$g),0)'" } else { " -g 250 -forced-idr 1" }
+            let pix = if o.chroma == "444" { "yuv444p" } else { "yuv420p" }
+            let prof = if o.chroma == "444" { if o.codec == "h264" { " -profile:v high444p" } else { " -profile:v rext" } } else { "" }
+            let filter = if o.planar(s) { "" } else { " -vf '$base_vf'" }
+            return "$TAGS -c:v $name -preset $preset $rc$cap$keys -bf 0$prof$filter -pix_fmt $pix$tag"
+        }
+        if hw == "vaapi" {
+            let name = if o.codec == "h264" { "h264_vaapi" } else { "hevc_vaapi" }
+            let rc = if o.rate != "" { "-rc_mode VBR -b:v ${kilat.media.quoted(o.rate)}" } else { "-rc_mode CQP -qp ${o.hw_quality_of("vaapi")}" }
+            let keys = if g > 0 { " -g $g -force_key_frames 'expr:eq(mod(n,$g),0)'" } else { " -g 250" }
+            let filter = if o.planar(s) { " -vf 'format=nv12,hwupload'" } else { " -vf '$base_vf,format=nv12,hwupload'" }
+            return "$TAGS -c:v $name $rc$cap$keys -bf 0$filter$tag"
+        }
+        if hw == "qsv" {
+            let name = if o.codec == "h264" { "h264_qsv" } else { "hevc_qsv" }
+            let preset = match step { 0 => "veryfast", 2 => "slower", _ => "medium" }
+            let rc = if o.rate != "" { "-b:v ${kilat.media.quoted(o.rate)}" } else { "-global_quality ${o.hw_quality_of("qsv")}" }
+            let keys = if g > 0 { " -g $g -force_key_frames 'expr:eq(mod(n,$g),0)'" } else { " -g 250" }
+            let filter = if o.planar(s) { "" } else { " -vf '$base_vf'" }
+            return "$TAGS -c:v $name -preset $preset $rc$cap$keys -bf 0$filter -pix_fmt nv12$tag"
+        }
         let (name, flag) = if o.codec == "h264" { ("libx264", "-x264-params") } else { ("libx265", "-x265-params") }
         let preset = if o.codec == "h264" { match step { 0 => "ultrafast", 2 => "fast", _ => "faster" } } else { match step { 1 => "medium", _ => "fast" } }
         let looks = if preset == "ultrafast" { "aq-mode=3" } else { "aq-mode=3:aq-strength=0.8:deblock=1,1" }
         let keys = if g > 0 { " -force_key_frames 'expr:eq(mod(n,$g),0)'" } else if threads != "" && o.codec == "h264" { " -g 250" } else { "" }
         let more = if o.codec == "h265" { "${if threads == "" { "" } else { ":pools=$threads:frame-threads=1" }}:log-level=error:repeat-headers=1${if g > 0 { ":open-gop=0" } else { "" }}" } else if g > 0 { ":open-gop=0:repeat-headers=1" } else { "" }
         let pix = if o.chroma == "444" { "yuv444p" } else { "yuv420p" }
-        let filter = if o.planar(s) { "" } else { " -vf 'scale=in_color_matrix=bt601:in_range=pc:flags=neighbor+accurate_rnd,format=gbrp,$TO_709${if o.chroma == "444" { "" } else { ",pad=ceil(iw/2)*2:ceil(ih/2)*2" }}'" }
-        return "$TAGS -c:v $name${if threads == "" { "" } else { " -threads $threads" }} -preset $preset $how$cap$keys -bf 0 $flag $looks:$PARAMS$more$filter -pix_fmt $pix${if o.codec == "h265" { " -tag:v hvc1" } else { "" }}"
+        let filter = if o.planar(s) { "" } else { " -vf '$base_vf'" }
+        return "$TAGS -c:v $name${if threads == "" { "" } else { " -threads $threads" }} -preset $preset $how$cap$keys -bf 0 $flag $looks:$PARAMS$more$filter -pix_fmt $pix$tag"
     }
     if o.codec == "vp9" {
         let rate = if o.rate == "" { "0" } else { kilat.media.quoted(o.rate) }
@@ -57,7 +176,14 @@ fn Order.piece_command(o: Order, s: Shape, dir: str, at: u64) -> str {
     let to = kilat.media.quoted("$dir/${o.piece_name()}")
     if o.in_one_go() { return "ffmpeg -v error -nostdin $from ${if o.planar(s) { "-c:v libx264 -threads 1 -preset ultrafast -qp 0 -pix_fmt yuv420p $TAGS" } else { "-c:v ffv1 -level 3 -g 1 -threads 1 -pix_fmt bgra" }} -y $to" }
     let kind = match o.codec { "h264" => "-f h264 ", "h265" => "-f hevc ", _ => "" }
-    "ffmpeg -v error -nostdin $from ${o.encoder(s, "1")} $kind-y $to"
+    let hw_in = o.hw_input_prefix(s)
+    let cmd = "ffmpeg -v error -nostdin $hw_in$from ${o.encoder(s, "1")} $kind-y $to"
+    // Consumer GPUs cap concurrent NVENC sessions; serialize pieces across bounded lock slots.
+    if o.hw_backend(s) == "nvenc" && o.hw_slots > 0 && o.work != "" {
+        let slot = (at / std.num.max(1u64, s.len)) % o.hw_slots
+        return "flock ${kilat.media.quoted("${o.work}/hwslot.$slot.lock")} $cmd"
+    }
+    cmd
 }
 
 /// The command that makes the film of its pieces, run in the working folder. `list` has the pieces in order, `tail` the sound.
@@ -66,18 +192,68 @@ fn Order.join_command(o: Order, s: Shape, list: Vec<str>, sound: bool, to: str) 
     let into = kilat.media.quoted(to)
     let heard = if !sound { "" } else if o.format == "webm" { " -c:a libopus -b:a 128k" } else { " -c:a copy" }
     let tail = if sound { " -i a.m4a -map 0:v -map 1:a" } else { "" }
-    let pieces = "printf \"file '%s'\\n\" ${std.text.join(list, " ")} > list.txt && ffmpeg -v error -nostdin -f concat -safe 0 -r $rate -i list.txt"
+    let qlist: Vec<str> = []
+    for x in list { qlist.push(kilat.media.quoted(x.clone())) }
+    let joined = std.text.join(qlist, " ")
+    let pieces = "printf \"file '%s'\\n\" $joined > list.txt && ffmpeg -v error -nostdin -f concat -safe 0 -r $rate -i list.txt"
     if o.codec == "gif" {
         let first = "fps=$rate,palettegen=stats_mode=diff:reserve_transparent=1"
         let then = "fps=$rate [x]; [x][1:v] paletteuse=dither=sierra2_4a:alpha_threshold=128"
         return "$pieces -vf '$first' -y palette.png 2>&1 && ffmpeg -v error -nostdin -f concat -safe 0 -r $rate -i list.txt -i palette.png -lavfi '$then' -c:v gif -loop ${o.loops} -y $into 2>&1"
     }
-    if o.in_one_go() { return "$pieces$tail ${o.encoder(s, "")}$heard${if o.format == "mp4" { " -video_track_timescale 90000 -movflags +faststart" } else { "" }} -y $into 2>&1" }
+    if o.in_one_go() {
+        let hw_in = o.hw_input_prefix(s)
+        let one_go_pieces = if hw_in == "" { pieces.clone() } else { "printf \"file '%s'\\n\" $joined > list.txt && ffmpeg -v error -nostdin $hw_in-f concat -safe 0 -r $rate -i list.txt" }
+        return "$one_go_pieces$tail ${o.encoder(s, "")}$heard${if o.format == "mp4" { " -video_track_timescale 90000 -movflags +faststart" } else { "" }} -y $into 2>&1"
+    }
     if o.codec == "h264" || o.codec == "h265" {
         let kind = if o.codec == "h264" { "h264" } else { "hevc" }
-        return "cat ${std.text.join(list, " ")} | ffmpeg -v error -nostdin -r $rate -f $kind -i -$tail -c copy${if o.codec == "h265" { " -tag:v hvc1" } else { "" }} -video_track_timescale 90000 -movflags +faststart -f mp4 -y $into 2>&1"
+        return "cat $joined | ffmpeg -v error -nostdin -r $rate -f $kind -i -$tail -c copy${if o.codec == "h265" { " -tag:v hvc1" } else { "" }} -video_track_timescale 90000 -movflags +faststart -f mp4 -y $into 2>&1"
     }
     // Pieces in a container carry rounded times. The number of the picture gives the exact one.
     let step = "${s.den}/(${s.num}*TB)"
     "$pieces$tail -c:v copy$heard -bsf:v 'setts=pts=N*$step:dts=N*$step:duration=$step'${if o.codec == "vp9" { " -metadata:s:v:0 alpha_mode=1" } else { "" }} -y $into 2>&1"
+}
+
+test "hardware encoders above draft" {
+    let s = Shape { w: 1920, h: 1080, num: 30, den: 1, frames: 180, len: 60 }
+    // Draft H.264 keeps the native Blood encoder even when hw is set.
+    let draft = Order { codec: "h264", quality: "draft", hw: "nvenc" }
+    assert draft.own(s)
+    assert draft.encoder(s, "1") == "own 28"
+    // NVENC standard H.264 applies +3 CQ calibration for presets; explicit --crf is preserved.
+    let nv = Order { codec: "h264", quality: "standard", hw: "nvenc", work: "/tmp/w", hw_slots: 3 }
+    let enc_nv = nv.encoder(s, "1")
+    assert enc_nv.contains("-c:v h264_nvenc") && enc_nv.contains("-preset p4") && enc_nv.contains("-cq 21") && enc_nv.contains("-bf 0") && enc_nv.contains("-forced-idr 1")
+    assert nv.piece_command(s, "/tmp/w/p0", 60).starts_with("flock '/tmp/w/hwslot.1.lock' ffmpeg ")
+    let nv_exp = Order { codec: "h264", quality: "standard", crf: 20, hw: "nvenc" }
+    assert nv_exp.encoder(s, "1").contains("-cq 20")
+    let nv265 = Order { codec: "h265", quality: "high", hw: "nvenc", chroma: "444" }
+    let enc_nv265 = nv265.encoder(s, "1")
+    assert enc_nv265.contains("-c:v hevc_nvenc") && enc_nv265.contains("-preset p6") && enc_nv265.contains("-cq 15") && enc_nv265.contains("-profile:v rext") && enc_nv265.contains("-tag:v hvc1")
+    // VAAPI includes hardware device init, +4 QP calibration, nv12 hwupload, and software fallback on 4:4:4.
+    let va = Order { codec: "h264", quality: "standard", hw: "vaapi", vaapi_dev: "/dev/dri/renderD128" }
+    let enc_va = va.encoder(s, "1")
+    assert enc_va.contains("-c:v h264_vaapi") && enc_va.contains("-rc_mode CQP -qp 22") && enc_va.contains("format=nv12,hwupload")
+    assert va.piece_command(s, "/tmp/p0", 0).contains("-init_hw_device vaapi=va:'/dev/dri/renderD128' -filter_hw_device va ")
+    let va444 = Order { codec: "h264", quality: "standard", hw: "vaapi", chroma: "444" }
+    assert va444.encoder(s, "1").contains("-c:v libx264")
+    // QSV uses +3 global_quality calibration, nv12, and falls back to software on 4:4:4.
+    let qsv = Order { codec: "h265", quality: "high", hw: "qsv" }
+    let enc_qsv = qsv.encoder(s, "1")
+    assert enc_qsv.contains("-c:v hevc_qsv") && enc_qsv.contains("-preset slower") && enc_qsv.contains("-global_quality 18") && enc_qsv.contains("-pix_fmt nv12")
+    let qsv444 = Order { codec: "h264", quality: "standard", hw: "qsv", chroma: "444" }
+    assert qsv444.encoder(s, "1").contains("-c:v libx264")
+    // Join command quotes each piece path individually.
+    let joined = nv.join_command(s, ["p0/v.264", "p 1/v.264"], false, "film.mp4")
+    assert joined.contains("'p0/v.264' 'p 1/v.264'")
+    let one_go = Order { codec: "h264", quality: "standard", rate: "8M", hw: "vaapi", vaapi_dev: "/dev/dri/renderD128" }
+    assert one_go.join_command(s, ["p0/v.mkv", "p 1/v.mkv"], false, "film.mp4").contains("'p0/v.mkv' 'p 1/v.mkv'")
+    // VAAPI entrypoint parser rejects decode-only (VLD) drivers and accepts EncSlice / EncSliceLP.
+    let vld_only = "      VAProfileH264Main : VAEntrypointVLD\n      VAProfileH264High : VAEntrypointVLD\n"
+    assert !vaapi_info_supports(vld_only, "h264")
+    assert !vaapi_info_supports(vld_only, "h265")
+    let with_enc = "      VAProfileH264High : VAEntrypointEncSlice\n      VAProfileHEVCMain : VAEntrypointEncSliceLP\n"
+    assert vaapi_info_supports(with_enc, "h264")
+    assert vaapi_info_supports(with_enc, "h265")
 }

@@ -2,10 +2,10 @@
 namespace kilat.app
 
 /// Words with a value, words without one, and both kinds of words that only make sense for a browser. A word with `no-` in front turns one without a value off.
-priv const TAKES: str = " composition output out output-dir fps quality format start end crf video-bitrate max-bitrate buffer-size keyframe-interval chroma-subsampling prores-profile resolution variables variables-file batch batch-concurrency gif-loop workers vp9-cpu-used page-motion-blur codec work seat crew at range samples tolerance frames max-frames timeout most "
-priv const PLAIN: str = " strict strict-all contrast lint-verbose strict-variables quiet json batch-fail-fast first keep-sound review keep no-end full verbose cache "
+priv const TAKES: str = " composition output out output-dir fps quality format start end crf video-bitrate max-bitrate buffer-size keyframe-interval chroma-subsampling prores-profile resolution variables variables-file batch batch-concurrency gif-loop workers vp9-cpu-used page-motion-blur codec hw-encoder work seat crew at range samples tolerance frames max-frames timeout most "
+priv const PLAIN: str = " strict strict-all contrast lint-verbose strict-variables quiet json batch-fail-fast first keep-sound review keep no-end full verbose cache gpu "
 priv const IDLE_TAKES: str = " skill video-frame-format browser-timeout protocol-timeout player-ready-timeout frames-cache-dir max-concurrent-renders hls-segment-seconds port budget max-issues max-transition-samples safe-zone layout frame-check "
-priv const IDLE_PLAIN: str = " docker sdr gpu browser-gpu debug faces craft collapse-static snapshots include-unmounted at-transitions proxy end prepare-media best-effort wait include-outside-files refuse-outside-files resume keep-segments low-memory-mode experimental-fast-capture page-side-compositing "
+priv const IDLE_PLAIN: str = " docker sdr browser-gpu debug faces craft collapse-static snapshots include-unmounted at-transitions proxy end prepare-media best-effort wait include-outside-files refuse-outside-files resume keep-segments low-memory-mode experimental-fast-capture page-side-compositing "
 
 /// What the user asked for. Numbers below zero and empty texts mean that nothing was said.
 pub struct Order {
@@ -17,6 +17,8 @@ pub struct Order {
     strict: bool = false, strict_vars: bool = false, quiet: bool = false, json: bool = false, jobs: u64 = 0, work: str = "", first: bool = false, seat: u64 = 0, crew: u64 = 0, most: u64 = 0, cache: bool = true, keep: bool = false
     /// Pictures go through the encoder of this program and not through x264. `BM_ENCODER=x264` forbids it.
     native: bool = true
+    /// Hardware encoder backend for qualities above draft: "", "none", "auto", "nvenc", "vaapi", or "qsv".
+    hw: str = "", vaapi_dev: str = "/dev/dri/renderD128", hw_slots: u64 = 3
     at: str = "", range: str = "", samples: str = "", frames: str = "", tolerance: str = "", vars_file: bool = false, contrast: bool = true, lint: bool = false, review: bool = false, keep_names: bool = false, no_end: bool = false, idle: Vec<str> = []
 }
 
@@ -122,6 +124,7 @@ pub fn order(args: Vec<str>) -> Order needs { std.sys.Fs, std.sys.Env, kilat.med
                 "chroma-subsampling" => { if v != "420" && v != "444" { fail got(v, "Invalid chroma-subsampling", "Must be 420 or 444.") }; o.chroma = v }
                 "prores-profile" => { if !" 4444 hq 422 lt proxy ".contains(" $v ") { fail got(v, "Invalid prores-profile", "Must be one of 4444, hq, 422, lt, proxy.") }; o.prores = "=$v" }
                 "codec" => { if v != "h264" && v != "h265" { fail got(v, "Invalid codec", "Must be h264 or h265.") }; o.codec = v }
+                "hw-encoder" => { let low = kilat.dom.lower(v); if !" auto nvenc vaapi qsv none ".contains(" $low ") { fail got(v, "Invalid hw-encoder", "Must be auto, nvenc, vaapi, qsv, or none.") }; o.hw = low }
                 "resolution" => { o.size = kilat.dom.lower(v); if canvas_of(o.size) is .None { fail got(v, "Invalid resolution", "Must be one of: landscape, portrait, square, each also with -4k, -1440p, -720p or -480p (or aliases 1080p, hd, 4k, uhd, 1440p, qhd, 720p, 480p).") } }
                 "variables" => { var_text = v; has_vars = true }
                 "variables-file" => { var_file = v; has_file = true }
@@ -164,6 +167,7 @@ pub fn order(args: Vec<str>) -> Order needs { std.sys.Fs, std.sys.Env, kilat.med
             "review" => { o.review = on }
             "contrast" => { o.contrast = on }
             "lint-verbose" => { o.lint = on }
+            "gpu" => { o.hw = if on { "auto" } else { "none" } }
             _ => {}
         }
     }

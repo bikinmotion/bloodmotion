@@ -26,6 +26,27 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
     let more: Vec<str> = []
     for x in ["libx265", "libvpx-vp9", "libopus", "prores_ks", "gif", "png", "mjpeg"] { if !has.contains(" $x ") { more.push(x.clone()) } }
     v.push(Fact { name: "Other encoders", ok: more.len() == 0, detail: if more.len() == 0 { "H.265, VP9, Opus, ProRes, GIF, PNG, JPEG" } else { "ffmpeg has no ${std.text.join(more, ", ")}" }, hint: "Only needed for --codec h265, --format webm, mov, gif, png-sequence and for snapshot.", optional: true })
+    let hw_have: Vec<str> = []
+    for x in ["h264_nvenc", "hevc_nvenc", "h264_vaapi", "hevc_vaapi", "h264_qsv", "hevc_qsv"] { if has.contains(" $x ") { hw_have.push(x.clone()) } }
+    let has_nv_dev = !mac && (((try std.sys.Fs.exists("/dev/nvidia0")).ok() ?? false) || ((try std.sys.Fs.exists("/dev/dxg")).ok() ?? false))
+    let nv_enc = if has_nv_dev && (has.contains(" h264_nvenc ") || has.contains(" hevc_nvenc ")) { probe_hw_encoder("nvenc", "h264", "") || probe_hw_encoder("nvenc", "h265", "") } else { false }
+    let raw_dev = (std.sys.Env.var("BM_VAAPI_DEVICE") ?? "").trim().clone()
+    let va_dev = if raw_dev != "" { raw_dev } else { "/dev/dri/renderD128" }
+    let has_dri_dev = !mac && ((try std.sys.Fs.exists(va_dev)).ok() ?? false)
+    let va_enc = if has_dri_dev { vaapi_can_encode("h264", va_dev) || vaapi_can_encode("h265", va_dev) } else { false }
+    let qsv_enc = if has_dri_dev && (has.contains(" h264_qsv ") || has.contains(" hevc_qsv ")) { probe_hw_encoder("qsv", "h264", va_dev) || probe_hw_encoder("qsv", "h265", va_dev) } else { false }
+    let dev_have: Vec<str> = []
+    if !mac {
+        for d in ["/dev/nvidia0", "/dev/dxg"] { if (try std.sys.Fs.exists(d)).ok() ?? false { dev_have.push(if nv_enc { "$d (nvenc ok)" } else { "$d (nvenc unavailable)" }) } }
+        if has_dri_dev {
+            let label = if va_enc && qsv_enc { "$va_dev (vaapi+qsv)" } else if va_enc { "$va_dev (vaapi)" } else if qsv_enc { "$va_dev (qsv)" } else { "$va_dev (decode-only: no encode entrypoint)" }
+            dev_have.push(label)
+        }
+    }
+    let hw_ok = !mac && hw_have.len() > 0 && (nv_enc || va_enc || qsv_enc)
+    let hw_detail = if mac { "not supported on macOS" } else if hw_have.len() == 0 { "none found in ffmpeg" } else if dev_have.len() == 0 { "${std.text.join(hw_have, ", ")} in ffmpeg, no GPU device node" } else { "${std.text.join(hw_have, ", ")} (${std.text.join(dev_have, ", ")})" }
+    let hw_hint = if mac { "Optional. Hardware encoding runs on Linux with NVENC, VAAPI, or QSV." } else if has_dri_dev && !va_enc && !qsv_enc && !nv_enc { "Optional. GPU device has no working encode entrypoint (check i965-va-driver, intel-media-va-driver, LIBVA_DRIVER_NAME, or NVIDIA driver)." } else { "Optional. Needed only for --hw-encoder nvenc|vaapi|qsv or --gpu." }
+    v.push(Fact { name: "Hardware encoders", ok: hw_ok, detail: hw_detail, hint: hw_hint, optional: true })
     let pack = font_pack()
     let there = (try std.sys.Fs.exists("$pack/names.json")).ok() ?? false
     v.push(Fact { name: "Fonts", ok: there, detail: if there { "font pack in $pack" } else { "no font pack at $pack" }, hint: "Keep the folder fonts/ next to the program, or set KILAT_FONTS.", optional: false })

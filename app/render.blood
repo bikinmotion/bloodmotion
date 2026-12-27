@@ -40,7 +40,7 @@ pub fn render(o: Order, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys
     if wrong is .Some(w) { fail w.clone() }
 }
 fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
-    let o = o0.clone()
+    let o = resolve_hw(o0)?
     if o.codec == "png-sequence" { std.sys.Fs.make_dir_all("$work/frames")? }
     let words: str = ""
     let skip = false
@@ -48,10 +48,11 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
         // Variables go through a file: standard input can be read once, and the text may be long.
         let a = args[i].clone()
         if skip { skip = false; continue }
-        if a == "--variables" || a == "--variables-file" { skip = true; continue }
-        if a.starts_with("--variables=") || a.starts_with("--variables-file=") { continue }
+        if a == "--variables" || a == "--variables-file" || a == "--hw-encoder" { skip = true; continue }
+        if a.starts_with("--variables=") || a.starts_with("--variables-file=") || a.starts_with("--hw-encoder=") || a == "--gpu" || a == "--no-gpu" { continue }
         words = "$words ${kilat.media.quoted(a)}"
     }
+    words = "$words --hw-encoder ${if o.hw == "" { "none" } else { o.hw.clone() }}"
     if o.vars != "" { let b: Vec<u8> = []; for i in 0..o.vars.len() { b.push(o.vars.byte(i)) }; std.sys.Fs.write("$work/vars.json", b)?; words = "$words --variables-file ${kilat.media.quoted("$work/vars.json")}" }
     let home = shelf_home(o)
     let makers = if home == "" { "" } else { makers() }

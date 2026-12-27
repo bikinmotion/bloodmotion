@@ -14,7 +14,8 @@
 | `--start`, `--end`, `--crf`, `--video-bitrate`, `--max-bitrate`, `--buffer-size`, `--keyframe-interval`, `--chroma-subsampling`, `--prores-profile`, `--gif-loop` | yes, tested except `--buffer-size` and `--gif-loop` |
 | `--variables`, `--variables-file`, `--strict-variables`, `--batch`, `--batch-concurrency`, `--batch-fail-fast` | yes, tested except `--batch-fail-fast` |
 | `--strict`, `--quiet`, `--json`, `-w`/`--workers` | yes, tested. `--strict` here also stops at anything the engine does not support |
-| `--docker`, `--browser-gpu`, `--gpu`, `--browser-timeout`, `--proxy` and the like | taken and ignored, with one line on stderr. Tested |
+| `--hw-encoder auto|nvenc|vaapi|qsv|none`, `--gpu` / `--no-gpu` | selects hardware H.264/H.265 encoding on Linux for qualities above draft (auto-detects NVENC, VAAPI, QSV once in parent; fails fast when an explicit backend is unavailable; falls back to software on 4:4:4 for VAAPI/QSV; calibrates preset CQ/QP offsets unless `--crf` is explicit) |
+| `--docker`, `--browser-gpu`, `--browser-timeout`, `--proxy` and the like | taken and ignored, with one line on stderr. Tested |
 
 Only here: a film leaves its pieces in `~/.cache/bloodmotion`, and the next film takes the ones that show the same frames. After a change only the pieces around it are drawn and encoded again. `--no-cache` leaves nothing and takes nothing, `BLOODMOTION_CACHE` names another folder or says `off`. The folder keeps to 1 GB, or to a fifth of the free disk where that is less. `tools/again` tries all of that.
 
