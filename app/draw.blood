@@ -160,12 +160,13 @@ fn shots_in(parts: [Part]) -> Vec<Shot> {
 /// How the processes share these frames.
 fn Stage.sharing(s: Stage, o: Order, f: Shape, shots: [Shot]) -> Rota needs { std.sys.Fs, kilat.js.Vm } fails { std.sys.IoError } {
     let size = f.w.to_f64() * f.h.to_f64()
-    let know = alike(shots.len(), size * DRAW_US, place_of(o.seat, o.jobs, shots.len()))
+    let know = alike(shots.len(), size * DRAW_US, .None)
     know.hand = size * HAND_US
     for i in 0..shots.len() {
         know.start[i] = i == 0 || shots[i - 1].part != shots[i].part
         know.early[i] = s.early[shots[i].at]
     }
+    know.place = place_in_pieces(o.seat, o.jobs, know.start)
     Rota.new("${o.work}/shots", know)?
 }
 /// Whether a new copy would be of use.
@@ -216,6 +217,14 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
                 let short = tight(o.seat + 1, o.most)
                 if short && !s.stopped { s.page.paint.raster.slim() }
                 s.stopped = short
+                if short && choked(o.seat + 1, o.most) {
+                    // The pieces it began are lost. Whoever begins one again finds the frames that others have drawn for it in the meantime.
+                    for q in own {
+                        for t in q.to { let _ = t.close() }
+                        rota.give_back(q.end - plan.parts[q.part].n, q.next)
+                    }
+                    break
+                }
             }
             if s.stopped { for q in own { if got is .None { got = rota.within(q.next, q.end) } } } else { got = rota.next() }
             if got is .None && s.alone { got = rota.within(0, shots.len()) }
