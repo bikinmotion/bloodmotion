@@ -1,4 +1,5 @@
 gap-shader-derivatives 1.000000
+webgl-between-the-pixels-of-a-texture 0.407433
 webgl-effects 0.998980
 webgl-features 0.994208
 webgl-materials 0.998623

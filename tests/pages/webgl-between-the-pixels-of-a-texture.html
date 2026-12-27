@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- at 0 -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0}#root{position:relative;width:560px;height:320px;background:#ece7dc}canvas{position:absolute;left:20px;top:20px}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="560" data-height="320"><canvas id="c" width="520" height="280"></canvas></div>
+<script>
+// What a smoothed texture gives between two of its pixels, 1024 times as strong, so that its last steps show. Above: 8 bits, 8 bits with levels, 8 bits in sRGB, one channel.
+// Below: 5, 6 and 5 bits, half floats, layers, and a texture that repeats.
+const c = document.getElementById('c'), g = c.getContext('webgl2', { antialias: false }), T = g.TEXTURE_2D, A = g.TEXTURE_2D_ARRAY;
+const shader = (k, s) => { const x = g.createShader(k); g.shaderSource(x, s); g.compileShader(x); return x; };
+const program = (kind, at) => { const p = g.createProgram(); g.attachShader(p, shader(g.VERTEX_SHADER, '#version 300 es\nout vec2 t;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1);t=p;gl_Position=vec4(p*2.-1.,0.,1.);}'));
+  g.attachShader(p, shader(g.FRAGMENT_SHADER, `#version 300 es\nprecision highp float;precision highp sampler2DArray;uniform ${kind} s;in vec2 t;out vec4 o;void main(){vec3 v=texture(s,${at}).rgb;o=vec4(abs(fract(v*1024.)*2.-1.),1.);}`)); g.linkProgram(p); return p; };
+const flat = program('sampler2D', 't*.9+.05'), far = program('sampler2D', 't*2.+.05'), deep = program('sampler2DArray', 'vec3(t*.9+.05,1.)');
+const bytes = (n, k) => Uint8Array.from({ length: n * k }, (_, i) => 96 + (i * 37 + (i >> 3) * 11) % 9), set = (t, k, v) => g.texParameteri(t, g['TEXTURE_' + k], v);
+let i = 0; const show = (p, t, min = g.LINEAR) => { set(t, 'MIN_FILTER', min); set(t, 'MAG_FILTER', g.LINEAR); g.useProgram(p); g.viewport(i % 4 * 130, 145 - (i >> 2) * 145, 125, 135); i++; g.drawArrays(g.TRIANGLE_STRIP, 0, 4); };
+const next = t => g.bindTexture(t, g.createTexture()), n = 4; g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
+next(T); g.texImage2D(T, 0, g.RGBA8, n, n, 0, g.RGBA, g.UNSIGNED_BYTE, bytes(n * n, 4)); show(flat, T);
+next(T); g.texImage2D(T, 0, g.RGBA8, 256, 256, 0, g.RGBA, g.UNSIGNED_BYTE, bytes(65536, 4).map((v, i) => v + ((i >> 2 & 255) >> 5) + (i >> 15))); g.generateMipmap(T); show(flat, T, g.LINEAR_MIPMAP_LINEAR);
+next(T); g.texImage2D(T, 0, g.SRGB8_ALPHA8, n, n, 0, g.RGBA, g.UNSIGNED_BYTE, bytes(n * n, 4)); show(flat, T);
+next(T); g.texImage2D(T, 0, g.R8, n, n, 0, g.RED, g.UNSIGNED_BYTE, bytes(n * n, 1)); show(flat, T);
+next(T); g.texImage2D(T, 0, g.RGB565, n, n, 0, g.RGB, g.UNSIGNED_SHORT_5_6_5, Uint16Array.from({ length: 16 }, (_, i) => 0x6b2d + i * 7 % 3 + (i % 2 << 5) + (i % 3 << 11))); show(flat, T);
+next(T); g.texImage2D(T, 0, g.RGBA16F, n, n, 0, g.RGBA, g.FLOAT, Float32Array.from({ length: 64 }, (_, i) => .4 + (i * 37 % 9) / 255)); show(flat, T);
+next(A); g.texImage3D(A, 0, g.RGBA8, n, n, 2, 0, g.RGBA, g.UNSIGNED_BYTE, bytes(n * n * 2, 4)); show(deep, A);
+next(T); g.texImage2D(T, 0, g.RGBA8, n, n, 0, g.RGBA, g.UNSIGNED_BYTE, bytes(n * n, 4)); show(far, T);
+window.__timelines = { main: { duration: () => 1, seek() {}, pause() {}, time: () => 0 } };
+</script></body></html>
