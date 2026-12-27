@@ -329,6 +329,8 @@ priv fn after_soft(t: str, byte: u64) -> bool { byte >= 2 && t.byte(byte - 1) ==
 pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at: Spot, w: f32, narrow: bool, probe: bool) -> Spot {
     let x: f32 = 0.0
     let solid: f32 = 0.0
+    // How far the line goes with the spaces that hang over its end. Before a break of the text's own they count as far as there is room.
+    let loose: f32 = 0.0
     let good: Option<Spot> = .None
     let begun = false
     let room = w + 0.02
@@ -358,19 +360,22 @@ pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at
                 while g < list.len() {
                     let byte = list[g].at.to_u64()
                     let c = bx.text.byte(byte)
-                    if c == '\n' && st.inh.breaks { return Spot { item: i, glyph: g, w: solid } }
+                    if c == '\n' && st.inh.breaks { return Spot { item: i, glyph: g, w: most(solid, least(loose, room)) } }
                     let starts = g == 0 || list[g - 1].at != list[g].at
-                    if begun && starts && (if g == 0 { soft } else { st.inh.wrap }) && bx.breaks[byte] && !(after_soft(bx.text, byte) && good is .Some(_) && x + l.hyphen_width(f, it.box) > room) { good = .Some(if g == 0 && front is .Some(q) { Spot { item: q.0, glyph: 0, w: q.1 } } else { Spot { item: i, glyph: g, w: solid } }) }
+                    // With `break-spaces` a line may end after each of them.
+                    let parted = g > 0 && !st.inh.collapse && !st.inh.hangs && bx.text.byte(list[g - 1].at.to_u64()) == ' '
+                    if begun && starts && (if g == 0 { soft } else { st.inh.wrap }) && (bx.breaks[byte] || parted) && !(after_soft(bx.text, byte) && good is .Some(_) && x + l.hyphen_width(f, it.box) > room) { good = .Some(if g == 0 && front is .Some(q) { Spot { item: q.0, glyph: 0, w: q.1 } } else { Spot { item: i, glyph: g, w: solid } }) }
                     let space = c == ' ' && st.inh.collapse
                     if !begun && space { g += 1; continue }
                     let nx = x + list[g].adv
-                    if !space && nx > room && begun {
+                    let hangs = c == ' ' && st.inh.hangs
+                    if !space && !hangs && nx > room && begun {
                         if good is .Some(p) { return p }
                         if st.inh.anywhere && starts && st.inh.wrap { return Spot { item: i, glyph: g, w: solid } }
                     }
                     x = nx
                     begun = true
-                    if !space { solid = x }
+                    if hangs { loose = x } else if !space { solid = x }
                     g += 1
                 }
                 if list.len() > 0 { soft = st.inh.wrap; front = .None }
@@ -393,7 +398,7 @@ pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at
                 let up = l.boxes[it.box.to_u64()].parent
                 soft = up == NONE || s[l.boxes[up.to_u64()].style.to_u64()].inh.wrap
             }
-            4 | 7 => return Spot { item: i, glyph: 0, w: solid }
+            4 | 7 => return Spot { item: i, glyph: 0, w: most(solid, least(loose, room)) }
             6 => if probe {
                 if begun { good = .Some(Spot { item: i, glyph: 0, w: solid }) }
                 let nx = x + l.atomic_width(it.box, probe, narrow)
@@ -406,7 +411,7 @@ pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at
         }
         i += 1
     }
-    Spot { item: items.len(), glyph: 0, w: solid }
+    Spot { item: items.len(), glyph: 0, w: most(solid, least(loose, room)) }
 }
 
 /// Lines needed at a width, the widest of them, and whether every one fits.
@@ -654,7 +659,9 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
         x -= hang
         hang = 0.0
     }
-    let used = x - hang
+    // Kept spaces stay in their line and hang over its end. Before a break of the text's own only those do that have no room.
+    let (loose, blanks) = if hang == 0.0 { hanging(l, f, s, frags) } else { (0.0f32, 0u32) }
+    let used = x - hang - if last { std.f32.clamp(x - w, 0.0, loose) } else { loose }
     let h = up + down
     let base = y + up
     if cut || (st.ellipsis && st.clip_x && used > w + 0.5) { cut_line(l, f, s, mut frags, l.boxes[me].dots, w, b); used = least(w, used) }
@@ -691,6 +698,7 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
     let extra: f32 = 0.0
     if align == .Stretch && !last && free > 0.0 {
         for fr in frags { if fr.kind == 0 { spaces += l.spaces_in(f, fr) } }
+        spaces -= blanks
         if spaces > 0 { extra = free / spaces.to_f32() }
     }
     let grown: f32 = 0.0
@@ -742,12 +750,27 @@ pub fn Layout.spaces_in(l: Layout, f: Fonts, fr: Frag) -> u32 {
     c
 }
 
-/// The width of the collapsible space at the end of a line.
 priv fn Layout.hyphen_width(l: Layout, f: Fonts, b: u32) -> f32 {
     let k = b
     while k != NONE && !l.boxes[k.to_u64()].inline_ctx { k = l.boxes[k.to_u64()].parent }
     if k == NONE || l.boxes[k.to_u64()].hyphen == NONE { 0.0 } else { f.shaped[l.boxes[k.to_u64()].hyphen.to_u64()].width }
 }
+/// The kept spaces at the end of a line: how wide those are that may hang over it, and how many there are. None of them grows when the line is made as long as the others.
+priv fn hanging(l: Layout, f: Fonts, s: Vec<Style>, frags: Vec<Frag>) -> (f32, u32) {
+    let (wide, n): (f32, u32) = (0.0, 0)
+    for j in 0..frags.len() {
+        let fr = frags[frags.len() - 1 - j]
+        if fr.kind == 2 { continue }
+        let bx = l.boxes[fr.box.to_u64()]
+        if fr.kind != 0 || s[bx.style.to_u64()].inh.collapse { break }
+        let list = f.shaped[bx.shaped.to_u64()].list
+        let g = fr.to.to_u64()
+        while g > fr.from.to_u64() && bx.text.byte(list[g - 1].at.to_u64()) == ' ' { g -= 1; n += 1; if s[bx.style.to_u64()].inh.hangs { wide += list[g].adv } }
+        if g > fr.from.to_u64() { break }
+    }
+    (wide, n)
+}
+/// The width of the collapsible space at the end of a line.
 priv fn trailing(l: Layout, f: Fonts, s: Vec<Style>, frags: Vec<Frag>) -> f32 {
     let k = frags.len()
     while k > 0 {

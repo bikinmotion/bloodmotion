@@ -53,6 +53,8 @@ pub struct Inh {
     pub collapse: bool = true
     pub wrap: bool = true
     pub breaks: bool = false
+    /// Kept spaces hang over the end of a line, as with `pre-wrap`. With `break-spaces` they take room and may begin the next one.
+    pub hangs: bool = false
     /// 0 plain, 1 balance, 2 pretty.
     pub balance: u8 = 0
     /// 0 normal, 1 break-all, 2 keep-all.
@@ -1268,14 +1270,14 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
         "text-align" => t.align = match s { "left" => .Left, "right" => .Right, "center" | "-webkit-center" => .Center, "end" => .End, "justify" => .Stretch, _ => .Start }
         "text-transform" => t.case = match s { "uppercase" => 1, "lowercase" => 2, "capitalize" => 3, _ => 0 }
         "text-indent" => t.indent = len_or(s, u, z)
-        "white-space" => match s {
+        "white-space" => { t.hangs = s == "pre-wrap"; match s {
             "nowrap" => { t.collapse = true; t.wrap = false; t.breaks = false }
             "pre" => { t.collapse = false; t.wrap = false; t.breaks = true }
             "pre-wrap" | "break-spaces" => { t.collapse = false; t.wrap = true; t.breaks = true }
             "pre-line" => { t.collapse = true; t.wrap = true; t.breaks = true }
             _ => { t.collapse = true; t.wrap = true; t.breaks = false }
-        }
-        "white-space-collapse" => { t.collapse = s.starts_with("collapse") || s == "preserve-breaks"; t.breaks = s.starts_with("preserve") }
+        } }
+        "white-space-collapse" => { t.collapse = s.starts_with("collapse") || s == "preserve-breaks"; t.breaks = s.starts_with("preserve") || s == "break-spaces"; t.hangs = s == "preserve" }
         "text-wrap" | "text-wrap-mode" | "text-wrap-style" => for w in words(s) { match w { "nowrap" => t.wrap = false, "balance" => { t.balance = 1; if prop == "text-wrap" { t.wrap = true } }, "pretty" => t.balance = 2, _ => { t.wrap = true; t.balance = 0 } } }
         "word-break" => { t.word_break = match s { "break-all" => 1, "keep-all" => 2, _ => 0 }; if s == "break-word" { t.anywhere = true } }
         "overflow-wrap" | "word-wrap" => t.anywhere = s != "normal"
@@ -1368,7 +1370,7 @@ pub fn take(mut st: Style, from: Style, prop: str) {
         "text-align-last" => st.inh.align_last = from.inh.align_last
         "text-shadow" => st.inh.shadows = from.inh.shadows.clone()
         "-webkit-text-stroke" => { st.inh.stroke_w = from.inh.stroke_w; st.inh.stroke_c = from.inh.stroke_c }
-        "white-space" => { st.inh.collapse = from.inh.collapse; st.inh.wrap = from.inh.wrap; st.inh.breaks = from.inh.breaks }
+        "white-space" => { st.inh.collapse = from.inh.collapse; st.inh.wrap = from.inh.wrap; st.inh.breaks = from.inh.breaks; st.inh.hangs = from.inh.hangs }
         "fill" => st.inh.fill = from.inh.fill.clone()
         "stroke" => st.inh.stroke = from.inh.stroke.clone()
         "visibility" => st.inh.visible = from.inh.visible
