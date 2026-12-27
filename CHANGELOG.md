@@ -3,6 +3,11 @@
 ## Unreleased
 
 - **WebGL on a graphics card**, on Linux with x86-64. A card is used by itself when it works out shaders like the processor, bit for bit. All six cards of NVIDIA that were tried do, from the GTX 1060 to the RTX 5070 Ti. 39 public WebGL pages took 38 seconds in place of 288. `--browser-gpu`, `--no-browser-gpu` and `--docker` mean what they mean in HyperFrames, and `doctor` tells about the card. When a card gives up in the middle, the film is made anew without it.
+- **WebGPU**, on Linux with x86-64, also for three.js. It runs on Dawn, the library that Chrome has for it, which is part of the download. The 36 shader pages of HyperFrames' catalog come out with the same bytes as in HyperFrames, on a graphics card and without one. Without a card the processor draws pages that have `data-requires-webgpu` on their root, which takes longer. `doctor` says who draws.
+- Textures made of see-through pictures, and of an `ImageBitmap`, have the colors that they have in Chrome.
+- A page that waits for a timer in the middle of a frame gets it, instead of losing the frame.
+- `URLSearchParams` is complete, and a change of `searchParams` changes the address it belongs to.
+- `check` names canvases that draw the elements inside them (`drawElementImage`), which this program cannot do yet.
 
 ## 0.3.0
 
@@ -19,10 +24,6 @@
 - **Shadows and blurs on things that turn** are drawn faster. A film of eight turning cards with shadows takes about a sixth less time.
 - **All pieces of a film begin at once.** A film of 15 seconds takes up to 9 % less time, as no encoder starts late.
 - **One drawing process per real core** on Linux machines with eight cores or more and two threads per core. Memory is the limit there, and more processes only waited for it. `--workers` still sets any number.
-- Textures made of see-through pictures, and of an `ImageBitmap`, have the colors that they have in Chrome.
-- A page that waits for a timer in the middle of a frame gets it, instead of losing the frame.
-- `URLSearchParams` is complete, and a change of `searchParams` changes the address it belongs to.
-- `check` names canvases that draw the elements inside them (`drawElementImage`), which this program cannot do yet.
 
 ## 0.2.1
 

@@ -40,7 +40,10 @@ pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
         s.early = s.decoding(shape)
         s.page.hush()
         let whole = kilat.gl.splits()
-        if kilat.gl.carded() { o.crew = std.num.min(o.crew, ON_CARD); o.jobs = o.crew }
+        let (crew, most) = crowd(o.crew, o.most)
+        if crew < o.crew { o.jobs = crew }
+        o.crew = crew
+        o.most = most
         let w = Wake.of(o.crew, o.most)
         let seat = kilat.js.Vm.split(o.crew.to_i32(), if whole { 0 } else { 1 })
         if seat == 0 {

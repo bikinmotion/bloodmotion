@@ -57,4 +57,4 @@ window.__timelines = { main: tl };
 | A part of the film | `--start 1 --end 3` |
 | One page, many films | `--variables '{"title":"Hello"}'`, or `--batch rows.json -o 'out/{name}.mp4'` |
 
-On macOS pages with WebGL are not drawn yet. On Windows the command runs inside WSL2: give it relative paths.
+On macOS pages with WebGL are not drawn yet, and pages with WebGPU only on Linux with x86-64. A page with WebGPU needs `data-requires-webgpu` on its root to be drawn on a machine without a graphics card, and that takes longer. On Windows the command runs inside WSL2: give it relative paths.

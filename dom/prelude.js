@@ -6,11 +6,11 @@ const G = globalThis, R = G.__host; delete G.__host;
 const SET = G.__kilat_set || {}; delete G.__kilat_set;
 const MAKE=1, TEXT=2, INSERT=3, DETACH=4, ATTR=5, SETATTR=6, DROPATTR=7, KIND=8, LINK=9, GETTEXT=10, SETTEXT=11, HTML=12, SETHTML=13, OUTER=14, SELECT=15, MATCHES=16,
   SETSTYLE=17, GETSTYLE=18, CSSTEXT=19, COMPUTED=20, RECT=21, SIZES=22, CLONE=23, BYID=24, ATTRS=25, BBOX=26, LENGTH=27, POINT=28, CTM=29, CANVAS=30, DRAW=31, MEASURE=32, LOG=33,
-  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, BARE=72, FILE=90;
+  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, WEBGPU=70, WEBGPU_JS=71, BARE=72, FILE=90;
 // Many scripts ask the same things over and over. An answer holds until a call that may change it: `world` counts all of those, `shape` the ones that move
 // nodes or texts, and `marks` those and changes of attributes that a kept selector names.
-const CALM = new Uint8Array(96); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT, BARE]) CALM[k] = 1;
-for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, KEEPBYTES, MOTION, KEYS, SCROLLTO]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
+const CALM = new Uint8Array(96); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT, WEBGPU_JS, BARE]) CALM[k] = 1;
+for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, WEBGPU, KEEPBYTES, MOTION, KEYS, SCROLLTO]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
 let world = 0, shape = 0, marks = 0; const named = new Set(['id', 'data-start', 'data-duration', 'data-end', 'data-playback-start', 'data-media-start', 'data-playback-rate']), seen = new Map();
 // Time alone changes what is computed (`world`), but neither the tree (`shape`) nor what selectors find (`marks`).
 const anew = () => { world++; shape++; marks++; };
@@ -821,6 +821,7 @@ class HTMLCanvasElement extends HTMLElement {
     if (this._ctx) return this._kind === k || (this._kind === 'webgl' && k === 'experimental-webgl') ? this._ctx : null;
     if (k === '2d') { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = attrs && attrs.alpha !== undefined && !attrs.alpha ? new SolidContext2D(this) : new CanvasRenderingContext2D(this); }
     if (/^(webgl2?|experimental-webgl)$/.test(k)) { H(CANVAS, this._id, this.width, this.height); const x = webgl().make(this, k, attrs); if (x) { this._kind = k === 'webgl2' ? k : 'webgl'; canvases.push(this); this._ctx = x; } return x; }
+    if (k === 'webgpu' && G.navigator.gpu) { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = webgpu().make(this); }
     return null;
   }
   toDataURL(t) { return this.width && this.height ? 'data:image/png;base64,' + btoa(latin(pngOf(this, t))) : 'data:,'; } toBlob(f, t) { const b = new Blob([pngOf(this, t)], { type: t === 'image/jpeg' ? t : 'image/png' }); later(() => f(b), 0, false, []); } transferControlToOffscreen() { Object.setPrototypeOf(this, OffscreenCanvas.prototype); return this; }
@@ -830,6 +831,14 @@ const canvases = [];
 let gl = null;
 const webgl = () => { if (!gl) { gl = __run(H(WEBGL_JS), 'webgl.js')((id, ...a) => H(WEBGL, id, ...a), bareOf); for (const n in gl.classes) Object.defineProperty(G, n, { value: gl.classes[n], writable: true, configurable: true }); } return gl; };
 for (const n of ['WebGLRenderingContext', 'WebGL2RenderingContext']) Object.defineProperty(G, n, { get: () => webgl().classes[n], set(v) { Object.defineProperty(G, n, { value: v, writable: true, configurable: true }); }, configurable: true });
+// So is WebGPU, where this program has it.
+let gpu = null; const GPU_NAMES = ' Adapter AdapterInfo BindGroup BindGroupLayout Buffer BufferUsage CanvasContext ColorWrite CommandBuffer CommandEncoder CompilationInfo CompilationMessage ComputePassEncoder ComputePipeline Device DeviceLostInfo Error ExternalTexture InternalError MapMode OutOfMemoryError PipelineError PipelineLayout QuerySet Queue RenderBundle RenderBundleEncoder RenderPassEncoder RenderPipeline Sampler ShaderModule ShaderStage SupportedFeatures SupportedLimits Texture TextureUsage TextureView UncapturedErrorEvent ValidationError';
+const webgpu = () => gpu ??= __run(H(WEBGPU_JS), 'webgpu.js')((id, ...a) => H(WEBGPU, id, ...a), { EventTarget, Event, DOMException, ImageData, TextEncoder, bareOf, warn: m => G.console.warn(m), must: () => !!document.querySelector('[data-composition-id][data-requires-webgpu], [data-hf-inner-root][data-requires-webgpu]') });
+const offerWebGPU = () => {
+  if (!H(WEBGPU, 0, 0)) return;
+  for (const n of [...GPU_NAMES.split(' ').map(n => 'GPU' + n), 'WGSLLanguageFeatures']) Object.defineProperty(G, n, { get: () => webgpu().classes[n], set(v) { Object.defineProperty(G, n, { value: v, writable: true, configurable: true }); }, configurable: true });
+  Object.defineProperty(G.navigator, 'gpu', { get: () => webgpu().gpu, configurable: true, enumerable: true });
+};
 class OffscreenCanvas extends HTMLCanvasElement { constructor(w, h) { const c = document.createElement('canvas'); Object.setPrototypeOf(c, OffscreenCanvas.prototype); c.width = w; c.height = h; return c; }
   transferToImageBitmap() { const b = bitmapOf(this, 0, 0, this.width, this.height, this.width, this.height); if (this._kind === '2d') this._ctx.reset(); return b; } convertToBlob(o = {}) { return Promise.resolve(new Blob([pngOf(this, o.type)], { type: o.type === 'image/jpeg' ? o.type : 'image/png' })); } }
 // A picture that no longer changes. Inside it is a canvas of its own.
@@ -860,7 +869,7 @@ const makeBitmap = (s, a) => {
 // The pixels of a canvas as a PNG file without compression.
 let crcs = null;
 const pngOf = (c, type) => {
-  const w = c.width, h = c.height, src = c._ctx && !c._ctx._flush ? bitmapOf(c, 0, 0, w, h, w, h)._bitmap : c, px = (src._ctx || src.getContext('2d')).getImageData(0, 0, w, h).data, raw = new Uint8Array((w * 4 + 1) * h);
+  const w = c.width, h = c.height, src = c._ctx && c._kind !== '2d' ? bitmapOf(c, 0, 0, w, h, w, h)._bitmap : c, px = (src._ctx || src.getContext('2d')).getImageData(0, 0, w, h).data, raw = new Uint8Array((w * 4 + 1) * h);
   for (let y = 0; y < h; y++) raw.set(px.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
   if (type === 'image/jpeg') for (let y = 0, i = 0; y < h; y++) { i++; for (let x = 0; x < w; x++, i += 4) { const a = raw[i + 3] / 255; raw[i] *= a; raw[i + 1] *= a; raw[i + 2] *= a; raw[i + 3] = 255; } }
   if (!crcs) { crcs = new Uint32Array(256); for (let n = 0; n < 256; n++) { let k = n; for (let i = 0; i < 8; i++) k = k & 1 ? 0xedb88320 ^ k >>> 1 : k >>> 1; crcs[n] = k >>> 0; } }
@@ -1509,6 +1518,7 @@ def(G, {
   DOMParser: class { parseFromString(s) { const f = wrap(H(PARSE, s, /svg/.test(s.slice(0, 200)) ? 0 : 0)); return Object.assign(f, { get documentElement() { return f.firstElementChild; }, get body() { return f; } }); } }, XMLSerializer: class { serializeToString(n) { return asXml(n, null); } },
 });
 def(G, { performance: {} });
+offerWebGPU();
 def(G.performance, { now: () => filmNow, mark() {}, measure() {}, getEntriesByType: () => [], getEntriesByName: () => [], timeOrigin: 0 });
 def(G, { console: { log: (...a) => H(LOG, show(a)), info: (...a) => H(LOG, show(a)), warn: (...a) => H(LOG, show(a)), error: (...a) => H(LOG, 'error: ' + show(a)), debug() {}, trace() {}, table() {}, group() {}, groupEnd() {}, groupCollapsed() {}, time() {}, timeEnd() {}, count() {}, assert(ok, ...a) { if (!ok) H(LOG, 'assert: ' + show(a)); }, dir() {} } });
 for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) def(G, { [k]: EventTarget.prototype[k].bind(G) });

@@ -8,8 +8,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         if args.len() == 0 { std.sys.Stdio.eprintln(USAGE); std.sys.Process.exit(2u8) }
         if args[0] == "--help" || args[0] == "-h" || args[0] == "help" { say(USAGE); return }
         if args[0] == "doctor" { let ok = doctor(has_word(args, "json")); std.sys.Process.exit(if ok { 0u8 } else { 1u8 }) }
-        // The process that holds the graphics card for the pages of a film. They start it themselves (`gl/card.c`).
-        if args[0] == "hold" { let wish = if args.len() > 1 { args[1].clone() } else { "0" }; std.sys.Process.exit(kilat.gl.Gl.hold((std.num.parse_f64(wish) ?? 0.0).to_i32()).to_u8()) }
+        // The process that holds the graphics card, or WebGPU, for the pages of a film. They start it themselves (`gl/card.c`).
+        if args[0] == "hold" { let wish = if args.len() > 1 { args[1].clone() } else { "0" }; std.sys.Process.exit(kilat.gl.Gl.hold((std.num.parse_f64(wish) ?? 0.0).to_i32(), if args.len() > 2 && args[2] == "gpu" { 1i32 } else { 0i32 }).to_u8()) }
         if args[0] == "--version" || args[0] == "version" { say("bloodmotion $VERSION"); return }
         if args[0] == "render" || args[0] == "piece" || args[0] == "check" || args[0] == "snapshot" {
             let json = has_word(args, "json")

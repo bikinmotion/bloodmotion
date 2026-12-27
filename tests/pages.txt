@@ -320,6 +320,11 @@ webgl-effects 0.999997
 webgl-features 0.999933
 webgl-materials 0.999952
 webgl-pictures-and-shapes 0.999998
+webgpu-answers 0.999445
+webgpu-canvases 0.999423
+webgpu-reckoning 0.999972
+webgpu-shapes 1.000000
+webgpu-textures 0.999986
 what-a-box-holds 1.000000
 which-3d-has-a-layer 0.999928
 words-of-an-address 0.999907

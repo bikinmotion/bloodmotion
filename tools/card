@@ -1,6 +1,6 @@
 #!/bin/bash
 # card: whether WebGL comes out the same when another process draws it, as it does on a graphics card, and whether a film survives that this process dies. The process has the software driver here, so no
-# card is needed, and every shader passes gl/exact on its way. Where there is a card, its pictures of the WebGL pages are compared with Chrome's too.
+# card is needed, and every shader passes gl/exact on its way. WebGPU always has such a process. Where there is a card, its pictures of both kinds of pages are compared with Chrome's too.
 . "$(dirname "$0")/env.sh"; cd "$TOP"; export APP=${APP:-$TOP/out/bloodmotion}
 [ -f gl/driver/card/exact.json ] && [ "$(uname -sm)" = "Linux x86_64" ] || { echo "Chrome's WebGL driver is only there for Linux on x86-64"; exit 0; }
 export T=$(mktemp -d /tmp/bm-card-XXXXXX); trap 'rm -rf "$T"' EXIT; bad=0
@@ -19,11 +19,17 @@ alone() { sleep .3; [ -z "$(mine)" ] && [ -z "$(find "$T" -maxdepth 1 -type d -n
 f=webgl-pictures-and-shapes
 film $f off; film $f soft; cmp -s "$T/$f.off.mp4" "$T/$f.soft.mp4"; say $? "a film has the same bytes"
 alone; say $? "nothing stays behind"
-# The holder dies while the film is drawn.
-f=webgl-clears; film $f off; film $f soft .hurt & until compgen -G "$T/$f.soft.hurt.mp4.*/draw" > /dev/null || ! kill -0 $! 2>/dev/null; do sleep .02; done
-kill -9 $(mine 3); wait $!
+# hurt <page> <wish> <words of the holder>: the holder dies while the film is drawn.
+hurt() {
+  film $1 $2 .hurt & until compgen -G "$T/$1.$2.hurt.mp4.*/draw" > /dev/null || ! kill -0 $! 2>/dev/null; do sleep .02; done
+  kill -9 $(mine "$3$"); wait $!
+}
+f=webgl-clears; film $f off; hurt $f soft 3
 grep -q "gave up" "$T/$f.soft.hurt.err" && cmp -s "$T/$f.off.mp4" "$T/$f.soft.hurt.mp4"; say $? "a film is made anew when the card gives up: $(head -c 200 "$T/$f.soft.hurt.err" | tr '\n' ' ')"
 alone; say $? "nothing stays behind after that"
+# Without a card there is nothing else that could draw WebGPU, so there the film has to end with a word about it.
+g=webgpu-shapes; film $g off; hurt $g off "0 gpu" && r=1 || r=0; [ $r = 0 ] && [ -s "$T/$g.off.mp4" ] && [ ! -e "$T/$g.off.hurt.mp4" ] && grep -q "could not go on with drawing WebGPU" "$T/$g.off.hurt.err"; say $? "a film with WebGPU ends when its process does: $(head -c 100 "$T/$g.off.hurt.err" | tr '\n' ' ')"
+alone; say $? "nothing stays behind after that either"
 # The commands that look at a page share its moments among processes too.
 for c in off soft; do BM_GL_CARD=$c "$APP" snapshot tests/pages/$f.html --at 0,0.5,1,1.5 --no-end -o "$T/snap-$c" > /dev/null 2>&1; BM_GL_CARD=$c "$APP" check tests/pages/$f.html --json > "$T/check-$c" 2>/dev/null; done
 [ -n "$(ls "$T/snap-off" 2>/dev/null)" ] && diff -r "$T/snap-off" "$T/snap-soft" > /dev/null; say $? "snapshot"
@@ -39,6 +45,7 @@ console.log(String(g.getParameter(g.ALIASED_LINE_WIDTH_RANGE)), g.getParameter(g
 H
   for c in off on; do BM_GL_CARD=$c "$APP" "$T/limits.html" --at 0 --sums 2>&1 | grep '^page:' > "$T/limits-$c"; done
   [ "$(wc -l < "$T/limits-off")" = 17 ] && cmp -s "$T/limits-off" "$T/limits-on"; say $? "a page hears the limits of the software driver $(diff "$T/limits-off" "$T/limits-on" | head -4 | tr '\n' ' ')"
-  for p in $pages; do [ ! -f "tests/pages/$p.png" ] || echo "$p"; done | xargs env BM_GL_CARD=on tools/pages > "$T/seen"; ! grep -q "under 0.99" "$T/seen"; say $? "Chrome's pictures: $(tail -1 "$T/seen")"
+  hurt $g on "2 gpu"; grep -q "gave up" "$T/$g.on.hurt.err" && cmp -s "$T/$g.off.mp4" "$T/$g.on.hurt.mp4"; say $? "a film with WebGPU is made anew without the card when that gives up"
+  for p in $pages $(cd tests/pages; ls webgpu-*.html | sed 's/\.html$//'); do [ ! -f "tests/pages/$p.png" ] || echo "$p"; done | sort -u | xargs env BM_GL_CARD=on tools/pages > "$T/seen"; ! grep -q "under 0.99" "$T/seen"; say $? "Chrome's pictures: $(tail -1 "$T/seen")"
 else echo "there is no graphics card here, so nothing was drawn on one"; fi
 exit $bad

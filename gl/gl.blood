@@ -13,9 +13,15 @@ pub extern service Gl {
     fn splits_raw() -> i32 = "kgl_splits"
     fn card_raw(wish: i32, how: i32) = "kgl_card"
     fn soon(text: [u8]) = "kgl_soon"
-    fn hold(wish: i32) -> i32 = "kgl_hold"
-    fn about_raw() -> u64 = "kgl_about"
-    fn carded_raw() -> i32 = "kgl_carded"
+    fn hold(wish: i32, gpu: i32) -> i32 = "kgl_hold"
+    fn about_raw(gpu: i32) -> u64 = "kgl_about"
+    fn drawn_by_raw() -> i32 = "kgl_drawn_by"
+    fn gpu_words_raw() -> u64 = "kgl_gpu_words"
+    /// 1 when this machine may have a graphics card that the page may use.
+    fn gpu_likely() -> i32 = "kgl_gpu_likely"
+    fn gpu_run_raw(calls: [u8], picture: [u8], pw: i32, ph: i32, asks: i32) -> u64 = "kgl_gpu_run"
+    fn gpu_read_raw(id: u32, mut out: [u8], opaque: i32) -> i32 = "kgl_gpu_read"
+    fn gpu_drop() = "kgl_gpu_drop"
 }
 
 /// Whether WebGL may be drawn on a graphics card: never, on one that draws the same pictures, or on any.
@@ -25,14 +31,14 @@ pub const ANY_CARD: i32 = 2
 /// Has to be said before a page opens, or no card is used. `piece`: this process draws for a render, which begins again without the card when that gives up. `splits`: it will split.
 /// `quiet`: nothing is told about the card.
 pub fn card(wish: i32, piece: bool, splits: bool, quiet: bool) needs { Gl } { Gl.card_raw(wish, (if piece { 1i32 } else { 0i32 }) + (if splits { 2i32 } else { 0i32 }) + (if quiet { 4i32 } else { 0i32 })) }
-/// How good the card of this machine is, `good`, `odd` or `none`, and its name.
-pub fn about() -> str needs { Gl } {
-    let buf: Vec<u8> = Vec.filled<u8>(Gl.about_raw(), 0)
+/// How good the card of this machine is for WebGL, `good`, `odd` or `none`, and its name. For WebGPU `odd` is the processor.
+pub fn about(webgpu: bool) -> str needs { Gl } {
+    let buf: Vec<u8> = Vec.filled<u8>(Gl.about_raw(if webgpu { 1i32 } else { 0i32 }), 0)
     Gl.reply_copy(mut buf)
     std.text.from_utf8(buf) ?? ""
 }
-/// Whether the page has shown something that a card drew.
-pub fn carded() -> bool needs { Gl } { Gl.carded_raw() == 1 }
+/// What drew the WebGL and the WebGPU that the page has shown: 0 this process alone, 1 a graphics card, 2 the processor for WebGPU.
+pub fn drawn_by() -> i32 needs { Gl } { Gl.drawn_by_raw() }
 
 /// Gives canvas `id` a drawing buffer of w x h, or the one it has a new size. False when this machine cannot draw WebGL.
 /// `flags`: 1 alpha, 2 depth, 4 stencil, 8 antialias, 16 premultiplied alpha, 32 keep the drawing buffer, 64 WebGL 2.
@@ -58,3 +64,18 @@ pub fn read(id: u32, mut out: Vec<u8>) needs { Gl } { Gl.read_raw(id, mut out) }
 pub fn end(id: u32) needs { Gl } { Gl.end(id) }
 /// Whether WebGL goes on working in the copies of a process that splits.
 pub fn splits() -> bool needs { Gl } { Gl.splits_raw() == 1 }
+
+/// The calls and words of WebGPU, for webgpu.js. Empty where this program has no WebGPU.
+pub fn gpu_words() -> str needs { Gl } {
+    let buf: Vec<u8> = Vec.filled<u8>(Gl.gpu_words_raw(), 0)
+    Gl.reply_copy(mut buf)
+    std.text.from_utf8(buf) ?? ""
+}
+/// Hands over a buffer of WebGPU calls. `asks`: its last call is a question, and this waits for the answer.
+pub fn gpu_run(calls: [u8], picture: [u8], pw: u32, ph: u32, asks: bool) -> Vec<u8> needs { Gl } {
+    let buf: Vec<u8> = Vec.filled<u8>(Gl.gpu_run_raw(calls, picture, pw.to_i32(), ph.to_i32(), if asks { 1i32 } else { 0i32 }), 0)
+    if asks { Gl.reply_copy(mut buf) }
+    buf
+}
+/// What WebGPU drew on canvas `id`, as premultiplied RGBA, top row first. `out` holds w * h * 4 bytes. Gives 0 when there is nothing, 2 when the page made mistakes that it has not asked for.
+pub fn gpu_read(id: u32, mut out: Vec<u8>, opaque: bool) -> i32 needs { Gl } { Gl.gpu_read_raw(id, mut out, if opaque { 1i32 } else { 0i32 }) }

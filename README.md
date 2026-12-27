@@ -45,7 +45,7 @@ You also need [ffmpeg](https://ffmpeg.org): `sudo apt install ffmpeg` or `brew i
 
 The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.3.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
 
-What does not work yet: pages with WebGL on macOS, Macs with an Intel processor, and a Windows program without WSL2.
+What does not work yet: pages with WebGL on macOS, pages with WebGPU anywhere but on Linux with x86-64, Macs with an Intel processor, and a Windows program without WSL2.
 
 ## Your first film
 
@@ -139,11 +139,13 @@ Yes. It reads the same pages and takes the same command line words for `render`,
 
 ### Which animations can it render?
 
-CSS animations, GSAP, Lottie, Anime.js, SVG with filters, canvas 2D, WebGL and WebGL2, and `<video>` clips. WebGL does not work on macOS yet.
+CSS animations, GSAP, Lottie, Anime.js, SVG with filters, canvas 2D, WebGL and WebGL2, WebGPU, also through three.js, and `<video>` clips. WebGL does not work on macOS yet, and WebGPU only on Linux with x86-64.
 
 ### Does it need a GPU?
 
-No. All numbers on this page were measured without one, except these: on Linux with x86-64, a graphics card draws WebGL when there is one. 39 public WebGL pages of HyperFrames' catalog then took 38 seconds in place of 288, each as fast as before or up to 32 times as fast, but for five very short ones that lost up to 0.2 seconds (drafts, Ryzen 9 9950X with 15 cores, RTX 5070 Ti, 2026-12-27). Four pages with heavy shaders make up most of that. Pages without WebGL gain nothing.
+No. All numbers on this page were measured without one, except these: on Linux with x86-64, a graphics card draws WebGL when there is one. 39 public WebGL pages of HyperFrames' catalog then took 38 seconds in place of 288, each as fast as before or up to 32 times as fast, but for five very short ones that lost up to 0.2 seconds (drafts, Ryzen 9 9950X with 15 cores, RTX 5070 Ti, 2026-12-27). Four pages with heavy shaders make up most of that. Pages without WebGL and WebGPU gain nothing.
+
+WebGPU is made for a card, and without one the processor draws the pages that say they need it (`data-requires-webgpu`). 39 pages of the catalog took 37 seconds with an RTX 4070 Ti SUPER and 157 seconds with the processor beside it, an i7-14700 (drafts, nearly all of them 2 seconds long, 2026-12-27). HyperFrames needed 39 seconds for eight of them on the same card, and bloodmotion 7.
 
 Shaders give the same numbers on the card as on the processor, bit for bit. What remains are fine differences at edges, and film grain gets another pattern. `bloodmotion doctor` says whether your card is used, and `--no-browser-gpu` leaves it out. On a bare Ubuntu server the driver of NVIDIA also needs `apt install libegl1 libxext6`.
 

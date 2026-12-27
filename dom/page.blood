@@ -88,6 +88,7 @@ fn Page.of(base: str, vw: f32, vh: f32, move fonts: Fonts) -> Page {
 pub fn Page.leave(mut p: Page) needs { kilat.media.Pipe, kilat.gl.Gl } {
     for n in p.films.keys() { if p.films.remove(n) is .Some(c) { c.close() } }
     for n in p.canvases.keys() { kilat.gl.drop(n) }
+    kilat.gl.Gl.gpu_drop()
 }
 /// Ends the programs that read videos. They start again when a picture is wanted.
 pub fn Page.hush(mut p: Page) needs { kilat.media.Pipe } { for n in p.films.keys() { if p.films.remove(n) is .Some(c) { c.close(); p.films.insert(n, c) } } }
@@ -929,6 +930,8 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         45 => kilat.js.Vm.reply_num(p.film(n, kilat.js.num(2), kilat.js.num(3), kilat.js.num(4).to_i64()))
         46 => p.webgl(n)
         47 => kilat.js.Vm.reply_str(kilat.gl.WEBGL)
+        70 => p.webgpu(n)
+        71 => kilat.js.Vm.reply_str(kilat.gl.WEBGPU)
         72 => p.bare(n)
         48 => kilat.js.Vm.reply_str(if kilat.js.Vm.argc() > 1 { QUEUE } else { GRADING })
         49 => { if p.files.read(kilat.js.text(1)) is .Some(b) { kilat.js.Vm.reply_bytes(b) } else { kilat.js.Vm.reply_null() } }

@@ -12,7 +12,7 @@ The product is called bloodmotion. The packages keep their first name, `kilat.*`
 | `font` | font files, shaping, outlines, system fonts |
 | `gfx` | a list of drawing steps (`scene.blood`) to pixels, following Skia bit for bit where it can. `plan` turns steps into edges and clips, `walk` and `cover` find coverage, `paint` draws in bands on every core, `tile` redraws only what changed, `keep` holds shadows and filtered layers across frames |
 | `js` | JavaScriptCore as a coroutine: a script runs until it asks the host something |
-| `gl` | WebGL (`gl.c`, `webgl.js`) on the driver Chrome uses, which lies in `gl/driver` and is built by `gl/driver.py`. `card.c` sends the same calls to a process that holds a graphics card, `exact/` rewrites the shaders so that a card works them out like that driver, and `trial.c` looks whether it does |
+| `gl` | WebGL (`gl.c`, `webgl.js`) on the driver Chrome uses, which lies in `gl/driver` and is built by `gl/driver.py`. `card.c` sends the same calls to a process that holds a graphics card, `exact/` rewrites the shaders so that a card works them out like that driver, and `trial.c` looks whether it does. WebGPU (`gpu.c`, `webgpu.js`) runs on Dawn, which `dawn.sh` builds, in a process of the same kind |
 | `dom` | HTML, CSS, layout, SVG, canvas and the answers to scripts. `prelude.js` is the browser the page's scripts see and also the HyperFrames player. `layers.blood` copies how Chrome splits a page into composited layers, and `planes.blood` how it sorts and cuts the planes of a 3D scene |
 | `media` | video frames through FFmpeg. `mp4` reads the head of the usual MP4 files, so that ffprobe only starts for the others |
 | `h264` | the encoder of drafts and the writer of MP4 files. `coder` decides what each block of 16 x 16 pixels is made of, `guess` predicts it from its neighbours or the picture before, `turn` is the transform and the quantiser, `cavlc`, `bits` and `tables` write the numbers down, `head` says what a decoder has to know first, `film` puts the pieces and the sound into a file |
@@ -176,6 +176,19 @@ Only on Linux with x86-64, where Chrome's driver is. `render`, `check` and `snap
 - Copies of the page begin with 8 processes, because each repeats the page's calls one after the other. More follow while there is work.
 - `BM_TIME=1` says how long the card took to open and to repeat, `BM_GL_SHADERS=<folder>` writes every shader before and after.
 
+## WebGPU
+
+Only on Linux with x86-64. `gl/webgpu.js` is `navigator.gpu` for a page. It writes the calls down as numbers, and `gl/gpu.c` says them to Dawn, the library that Chrome has for this. `gl/dawn.sh` builds it from Chrome's revision in two minutes.
+
+- **It always runs in a process of its own** (`bloodmotion hold <wish> gpu`), with a card or without, in the way of WebGL on a card: lists over a socket, pixels through shared memory, a thread for every page.
+- **Who gets it.** HyperFrames draws WebGPU on a card. Where it has none, a page with `data-requires-webgpu` on its root ends with an error, or SwiftShader draws it when `PRODUCER_ALLOW_SOFTWARE_WEBGPU=true` allows that, and every other page finds no adapter. Here SwiftShader draws the pages with that word without being asked, and the others find no adapter either.
+- **Shaders go to the card as they are**, without `gl/exact`, because a card is what HyperFrames draws them on. 36 items of its catalog were looked at, at three moments each: all 108 pictures have the same bytes as HyperFrames' own on the same card (RTX 4070 Ti SUPER), and without a card the same bytes as its own on SwiftShader.
+- On a card all pages share one device. SwiftShader works through the queue of a device in one row, so there every page has its own (`each` in `gpu.c`). One picture keeps all cores busy there, so at most 3 processes draw (`WITHOUT_CARD` in `app/crew.blood`).
+- Answers are there at once, so promises are settled from the start. Mistakes reach error scopes and `uncapturederror` as in a browser (`webgpu-answers`). A call that breaks off because the page got it wrong is not sent.
+- JavaScriptCore does not know how much memory lies behind a texture, and `weighs` tells it. Without that a page that makes new ones for every frame filled a card with 4.7 GB in 600 frames, now it is 1.2 GB.
+- A page that keeps something from one frame to the next, such as the older pictures that three.js mixes in against flicker, comes out a little different when many processes jump into it: 49 to 51 dB in `frost-sequence-camera-orbit`. HyperFrames has the same with several workers. With `-w 1` the film is the one of a single worker: 50 of 50 frames had the same bytes as HyperFrames' on the same card.
+- When the card gives up, the film is made anew without it. When SwiftShader does, there is nothing else to try.
+
 ## Clips and timelines
 
 What the runtime of HyperFrames does before the first picture was measured in renders, not read from its preview. `boot`, `settleIn` and `__start` in `dom/prelude.js` follow it.
@@ -308,7 +321,7 @@ Fonts
 
 WebGL
 - on a graphics card: colors that lie halfway between two of 256 steps go down where SwiftShader goes up, edges are cut at 1/256 of a pixel and not at 1/16, and pictures are smoothed with other fractions. So grain made from a position on the screen has another pattern and the same look. Of 39 public pages at four moments, 37 stay at SSIM 0.996 or more against the processor. The other two have grain all over (`vfx-liquid-glass` 0.955, `vfx-text-cursor` 0.341 in one frame)
-- WebGPU. About 36 items of the registry use it, and HyperFrames itself needs a graphics card for them
+- WebGPU on macOS and arm64. Canvases in `display-p3` are shown as if they were sRGB
 - `drawElementImage`, which draws elements into a canvas with `layoutsubtree`. HyperFrames turns it on in its Chrome, and 11 items of the registry use it. `check` names it
 
 Pictures

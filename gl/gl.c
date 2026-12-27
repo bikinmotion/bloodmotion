@@ -1001,10 +1001,15 @@ static struct { int32_t (*make)(uint32_t, int32_t, int32_t, int32_t); void (*dro
 static void choose(void) {}
 void kgl_card(int32_t wish, int32_t how) {}
 void kgl_soon(const uint8_t *text, size_t n) {}
-int32_t kgl_hold(int32_t wish) { return 1; }
-uint64_t kgl_about(void) { answer(0); return 0; }
+int32_t kgl_hold(int32_t wish, int32_t gpu) { return 1; }
+uint64_t kgl_about(int32_t gpu) { answer(0); return 0; }
 int32_t kgl_splits(void) { return near_splits(); }
-int32_t kgl_carded(void) { return 0; }
+int32_t kgl_drawn_by(void) { return 0; }
+uint64_t kgl_gpu_words(void) { answer(0); return 0; }
+int32_t kgl_gpu_likely(void) { return 0; }
+uint64_t kgl_gpu_run(const uint8_t *calls, size_t n, const uint8_t *picture, size_t picture_n, int32_t pw, int32_t ph, int32_t asks) { return 0; }
+int32_t kgl_gpu_read(uint32_t id, uint8_t *out, size_t n, int32_t opaque) { return 0; }
+void kgl_gpu_drop(void) {}
 #endif
 int32_t kgl_make(uint32_t id, int32_t w, int32_t h, int32_t flags) { choose(); return way.make(id, w, h, flags); }
 void kgl_drop(uint32_t id) { way.drop(id); }

@@ -32,6 +32,30 @@ pub fn Page.webgl(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.
     }
     if kilat.js.num(3) == 1.0 { kilat.gl.end(n) }
 }
+/// Answers what gl/webgpu.js asks: 0 the calls and words, 1 run a buffer, 2 show canvas `n`, 3 whether there may be a graphics card. One buffer holds the calls for all canvases.
+pub fn Page.webgpu(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
+    let what = kilat.js.num(2)
+    if what == 0.0 { kilat.js.Vm.reply_str(kilat.gl.gpu_words()); return }
+    if what == 1.0 {
+        let calls = kilat.js.bytes(3)
+        let from = kilat.js.num(4).to_u32()
+        let id = if from == 0 { NONE } else { p.picture_of(from) }
+        let asks = kilat.js.num(5) == 1.0
+        let out: Vec<u8> = if id == NONE { kilat.gl.gpu_run(calls, [], 0, 0, asks) } else { let img = p.paint.raster.image(id); kilat.gl.gpu_run(calls, img.px, img.w, img.h, asks) }
+        if asks { kilat.js.Vm.reply_bytes(out) }
+        return
+    }
+    if what == 3.0 { kilat.js.Vm.reply_num(kilat.gl.Gl.gpu_likely().to_f64()); return }
+    let (id, w, h) = p.sheet(n)
+    if id == NONE { kilat.js.Vm.reply_num(0.0); return }
+    let px: Vec<u8> = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
+    let got = kilat.gl.gpu_read(n, mut px, kilat.js.num(3) == 1.0)
+    if got > 0 {
+        p.paint.redo(id, true)
+        p.paint.raster.set_image(id, kilat.gfx.Image { w, h, px })
+    }
+    kilat.js.Vm.reply_num(got.to_f64())
+}
 /// The pixels of picture `n` with the colors that stand in its file, for textures. Null when it is see-through nowhere: then they are what the page shows.
 pub fn Page.bare(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.js.Vm, kilat.media.Pipe } {
     let id = p.picture_of(n)
