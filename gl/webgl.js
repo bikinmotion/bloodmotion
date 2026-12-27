@@ -108,7 +108,7 @@ class Calls {
     hide('_at', 0); hide('_size', ''); hide('_program', null); hide('_loose', []); hide('_state', { frame: false, cut: false, off: false, near: false, mark: false, color: true, depth: true, front: true, behind: true, busy: 0, parts: true, wiped: -1 }); hide('_i', null); hide('_f', null); hide('_b', null); this._room(1 << 14);
   }
   // Whether the driver is the one that Chrome draws with. It needs no help to come to the same pixels.
-  get _same() { const value = latin(new Uint8Array(this._ask(OP.extensions))).includes('GL_CHROMIUM_'); Object.defineProperty(this, '_same', { value }); return value; }
+  get _chromes() { const value = latin(new Uint8Array(this._ask(OP.extensions))).includes('GL_CHROMIUM_'); Object.defineProperty(this, '_chromes', { value }); return value; }
   _start() { const a = this._attrs; this._size = this._now(); return !!ask(this.canvas._id, MAKE, this.drawingBufferWidth, this.drawingBufferHeight, a.alpha | a.depth << 1 | a.stencil << 2 | a.antialias << 3 | a.premultipliedAlpha << 4 | a.preserveDrawingBuffer << 5 | (this._version === 2) << 6); }
   get drawingBufferWidth() { return Math.max(1, this.canvas.width); } get drawingBufferHeight() { return Math.max(1, this.canvas.height); } get drawingBufferFormat() { return this._attrs.alpha ? K.RGBA8 : K.RGB8; }
 
@@ -174,7 +174,7 @@ class Calls {
 
   // Shaders and programs
   shaderSource(s, t) { s._source = String(t); } getShaderSource(s) { return s._source; }
-  compileShader(s) { this._text(OP.compileShader, [idOf(s)], settled(s._source, this._same)); }
+  compileShader(s) { this._text(OP.compileShader, [idOf(s)], settled(s._source, this._chromes)); }
   getShaderParameter(s, k) { return k === K.SHADER_TYPE ? s._type : k === K.DELETE_STATUS ? !s._id : k === 0x91B1 ? true : !!this._int(OP.shaderInt, idOf(s), k); }
   getShaderInfoLog(s) { return latin(new Uint8Array(this._ask(OP.shaderLog, idOf(s)))); } getProgramInfoLog(p) { return latin(new Uint8Array(this._ask(OP.programLog, idOf(p)))); }
   getTranslatedShaderSource(s) { return s._source; }

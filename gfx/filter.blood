@@ -97,9 +97,10 @@ fn Planner.content(mut p: Planner, layer: Layer, room: Room, inside: [Op], fine:
     let used = plan.used(0)
     let want = if fills(nodes) { seen } else { used.grow(rx, ry).meet(seen) }
     if want.empty() { return .None }
-    let key = mix_area(mix_mat(mix_nodes(mix(plan.key(), if fine { 1 } else { 0 }), nodes, s.pics), room.own), want)
-    // On something turned Skia works in floats up to the last step, and those pixels belong to one place on the frame. What the filter made is kept apart, for as long as only the turn changes.
     let turned = fine && !room.flat
+    // The same thing may stand upright elsewhere, and that one is kept in 16 bits.
+    let key = mix_area(mix_mat(mix_nodes(mix(plan.key(), if turned { 3 } else if fine { 1 } else { 0 }), nodes, s.pics), room.own), want)
+    // On something turned Skia works in floats up to the last step, and those pixels belong to one place on the frame. What the filter made is kept apart, for as long as only the turn changes.
     let still = key
     if turned { key = mix_area(mix_mat(mix(key, 2), room.back), p.room()) }
     if s.keep.find(key) is .Some(slot) { return .Some(slot) }

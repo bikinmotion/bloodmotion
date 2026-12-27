@@ -132,6 +132,7 @@ gap-use-inherits 0.999869
 gap-zoom 0.999952
 getanimations 0.999999
 glow-lines 0.999960
+glowing-lines-that-lean 0.999897
 gradient-dither 0.999695
 gradient-hues 0.997773
 gradient-inside-a-border 1.000000
