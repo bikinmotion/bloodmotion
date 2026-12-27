@@ -21,6 +21,7 @@ FILES = ["libEGL.so", "libGLESv2.so", "libvk_swiftshader.so", "libvulkan.so.1", 
 # What differs from Chrome's own build, with the same pictures:
 # - With BM_GL_ALONE=1 the libraries start no thread. A process that draws can then split, and its copies go on where it stood.
 # - Shaders are compiled by LLVM and not by Subzero, which makes heavy ones up to 1.7 times faster. Subzero never joins a multiplication and an addition, which rounds once instead of twice, so LLVM must not either.
+# And what only a build inside of Chrome's sources has is taken over: the finer filtering of textures. Without it a smoothed 8 bit texture is off by up to 5 / 65536.
 EDIT = r'''
 def sub(f, a, b, n=1):
     s = open(f).read(); assert s.count(a) == n, (f, s.count(a), a[:80]); open(f, "w").write(s.replace(a, b))
@@ -63,6 +64,7 @@ sub("src/libANGLE/renderer/vulkan/vk_renderer.cpp", "    ANGLE_FEATURE_CONDITION
 sub("src/common/WorkerThread.cpp", "    std::shared_ptr<WorkerThreadPool> pool(nullptr);\n", "    if (" + ALONE + ") return std::make_shared<SingleThreadedWorkerPool>();\n    std::shared_ptr<WorkerThreadPool> pool(nullptr);\n")
 sub(S + "Reactor/LLVMJIT.cpp", "\t\tauto dataLayout = jitTargetMachineBuilder.getDefaultDataLayoutForTarget();\n", "\t\tjitTargetMachineBuilder.getOptions().AllowFPOpFusion = llvm::FPOpFusion::Strict;\n\t\tauto dataLayout = jitTargetMachineBuilder.getDefaultDataLayoutForTarget();\n")
 f = S + "Reactor/LLVMReactor.cpp"; s = open(f).read(); i = s.index("bool Caps::fmaIsFast()"); j = s.index("\n}", i); open(f, "w").write(s[:i] + "bool Caps::fmaIsFast()\n{\n\treturn false;" + s[j:])
+sub(S + "Vulkan/BUILD.gn", "  if (build_with_chromium) {\n    # Chromium requires higher precision filtering", "  if (true) {\n    # Chromium requires higher precision filtering")
 print("edited")
 '''
 ARGS = '''

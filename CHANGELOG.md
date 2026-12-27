@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- **Smoothed textures in WebGL** come out with the last bits that they have in HyperFrames. They were off by up to 5 / 65536, which shows where a shader makes small steps large.
+
 ## 0.4.0
 
 - **WebGL on a graphics card**, on Linux with x86-64. A card is used by itself when it works out shaders like the processor, bit for bit. All six cards of NVIDIA that were tried do, from the GTX 1060 to the RTX 5070 Ti. 39 public WebGL pages took 38 seconds in place of 288. `--browser-gpu`, `--no-browser-gpu` and `--docker` mean what they mean in HyperFrames, and `doctor` tells about the card. When a card gives up in the middle, the film is made anew without it.
