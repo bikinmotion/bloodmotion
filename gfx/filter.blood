@@ -77,8 +77,10 @@ fn Planner.filtered(mut p: Planner, layer: Layer, inside: [Op], key: u64, mut s:
     }
     let grouped = layer.filter.len() == 0 || layer.luma || unbounded(layer.blend)
     if grouped { p.push(fade, layer.blend, layer.luma, own) }
-    if layer.filter.len() == 0 { p.run(inside, mut s) } else if p.content(layer, room, inside, (room.flat || kilat.geom.Mat.affine(room.back)) && (grouped || layer.blend == .Over), mut s) is .Some(slot) {
-        if grouped { p.put_kept(slot, room, 255, .Over, own, s) } else { p.put_kept(slot, room, fade, layer.blend, own, s) }
+    let fine = (room.flat || kilat.geom.Mat.affine(room.back)) && (grouped || layer.blend == .Over)
+    if layer.filter.len() == 0 { p.run(inside, mut s) } else if p.content(layer, room, inside, fine, mut s) is .Some(made) {
+        let turned = fine && !room.flat
+        if grouped { p.put_kept(made, room, turned, 255, .Over, own, s) } else { p.put_kept(made, room, turned, fade, layer.blend, own, s) }
     }
     if grouped { p.pop() }
 }
@@ -87,8 +89,8 @@ fn only_inks(nodes: [FilterNode]) -> bool {
     for n in nodes { let ink = match n.op { .Matrix { .. } => true, .Table { .. } => true, _ => false }; if !ink || n.crop.len() > 0 { return false } }
     nodes.len() > 0
 }
-/// The kept slot of filtered content. A `fine` one keeps color steps at the end in 16 bits.
-fn Planner.content(mut p: Planner, layer: Layer, room: Room, inside: [Op], fine: bool, mut s: Store) -> Option<u32> needs { std.tasks.Tasks } {
+/// The kept slot of filtered content, and the key of what it shows. A `fine` one keeps color steps at the end in 16 bits.
+fn Planner.content(mut p: Planner, layer: Layer, room: Room, inside: [Op], fine: bool, mut s: Store) -> Option<(u32, u64)> needs { std.tasks.Tasks } {
     let nodes = layer.filter
     p.make_masks(mut s)
     let (rx, ry) = reach_of(nodes, room.sx, room.sy)
@@ -100,58 +102,51 @@ fn Planner.content(mut p: Planner, layer: Layer, room: Room, inside: [Op], fine:
     let turned = fine && !room.flat
     // The same thing may stand upright elsewhere, and that one is kept in 16 bits.
     let key = mix_area(mix_mat(mix_nodes(mix(plan.key(), if turned { 3 } else if fine { 1 } else { 0 }), nodes, s.pics), room.own), want)
-    // On something turned Skia works in floats up to the last step, and those pixels belong to one place on the frame. What the filter made is kept apart, for as long as only the turn changes.
-    let still = key
-    if turned { key = mix_area(mix_mat(mix(key, 2), room.back), p.room()) }
-    if s.keep.find(key) is .Some(slot) { return .Some(slot) }
-    if turned { if s.keep.find(still) is .Some(slot) {
-        let i = slot.to_u64()
-        let (x, y) = (s.keep.slots[i].x, s.keep.slots[i].y)
-        let at = Area { x0: x, y0: y, x1: x + s.keep.slots[i].w.to_i32(), y1: y + s.keep.slots[i].h.to_i32() }
-        let from = Surf { at, px: std.mem.replace(mut s.keep.slots[i].px, []), linear: false, tail: s.keep.slots[i].tail.clone(), pad: s.keep.slots[i].pad }
-        let out = p.turned(from, room, key, mut s)
-        s.keep.slots[i].px = std.mem.replace(mut from.px, [])
-        return out
-    } }
+    // A turn that stays as it is.
+    let flat = if turned { mix_area(mix_mat(mix(key, 2), room.back), p.room()) } else { 0 }
+    if turned { if s.keep.find(flat) is .Some(slot) { return .Some((slot, key)) } }
+    if s.keep.find(key) is .Some(slot) { return .Some((if turned { p.laid(slot, room, flat, mut s) } else { slot }, key)) }
     let at = eights(used)
     s.costs.begin()
     let source = Surf { at, px: paint_all(plan, s, at, FRONT, 0), linear: false, pad: at.x1 - used.x1 }
     s.costs.note(s.costs.name("into", nodes, room, at), at)
     let done = run_nodes(nodes, move source, room, want, mut s)
     s.costs.note(s.costs.name("filter", nodes, room, want), want)
+    // On something turned Skia works in floats up to the last step. The painter carries those out, pixel by pixel (`Kept.turned_row`).
     if turned {
-        let out = p.turned(done, room, key, mut s)
-        if s.keep.again(still) {
-            let (pad, tail) = (done.pad, done.tail.clone())
-            let i = s.keep.hold(still, move done).to_u64()
-            s.keep.slots[i].pad = pad
-            s.keep.slots[i].tail = move tail
-        }
-        return out
+        let (pad, tail) = (done.pad, done.tail.clone())
+        let slot = s.keep.hold(key, move done)
+        s.keep.slots[slot.to_u64()].pad = pad
+        s.keep.slots[slot.to_u64()].tail = move tail
+        return .Some((p.laid(slot, room, flat, mut s), key))
     }
     if fine && room.flat && done.tail.len() > 0 {
         let px = done.deep(s)
         s.costs.note("deep", done.at)
         let slot = s.keep.put(key, done.at.x0, done.at.y0, done.at.w().to_u32(), done.at.h().to_u32(), move px)
         s.keep.slots[slot.to_u64()].deep = true
-        return .Some(slot)
+        return .Some((slot, key))
     }
     done.settle(s)
-    .Some(s.keep.hold(key, move done))
+    .Some((s.keep.hold(key, move done), key))
 }
-/// The filtered pixels of a turned layer as they lie on the frame.
-priv fn Planner.turned(p: Planner, done: Surf, room: Room, key: u64, mut s: Store) -> Option<u32> needs { std.tasks.Tasks } {
-    let q = if lights(done.tail) { Area { x1: done.at.x1 - done.pad, ..done.at } } else { done.at }
-    let on = map_box(Seg { x0: q.x0.to_f32(), y0: q.y0.to_f32(), x1: q.x1.to_f32(), y1: q.y1.to_f32() }, room.back).grow(1, 1).meet(p.room())
-    if on.empty() || q.empty() { return .None }
-    let to = eights(on)
-    let px = done.turn(room.into, to, s)
+/// The filtered pixels of a turned layer. Under a turn that is new they stay as they are, and the painter turns the ones it needs. What stands still for a second frame is kept as it lies there.
+priv fn Planner.laid(p: Planner, slot: u32, room: Room, key: u64, mut s: Store) -> u32 needs { std.tasks.Tasks } {
+    if !s.keep.again(key) { return slot }
+    let form = s.keep.slots[slot.to_u64()].shows()
+    let on = map_box(Seg { x0: form.x, y0: form.y, x1: form.x + form.w, y1: form.y + form.h }, room.back).grow(1, 1).meet(p.room())
+    if on.empty() { return slot }
+    let to = eights(Area { x0: on.x0 - eighth(on.x0), ..on })
+    s.costs.begin()
+    let px = s.keep.slots[slot.to_u64()].turn(room.into, to, s.curves)
     s.costs.note("turn", to)
-    let slot = s.keep.put(key, to.x0, to.y0, to.w().to_u32(), to.h().to_u32(), move px)
-    s.keep.slots[slot.to_u64()].deep = true
-    s.keep.slots[slot.to_u64()].form = .Some(RRect { x: q.x0.to_f32(), y: q.y0.to_f32(), w: (q.x1 - q.x0).to_f32(), h: (q.y1 - q.y0).to_f32() })
-    .Some(slot)
+    let made = s.keep.put(key, to.x0, to.y0, to.w().to_u32(), to.h().to_u32(), move px)
+    s.keep.slots[made.to_u64()].deep = true
+    s.keep.slots[made.to_u64()].form = .Some(form)
+    made
 }
+/// The part of a turned layer that shows. What fills up the eights does not, where the last steps would give it a color.
+fn Kept.shows(m: Kept) -> RRect { RRect { x: m.x.to_f32(), y: m.y.to_f32(), w: (if lights(m.tail) { m.w.to_i32() - m.pad } else { m.w.to_i32() }).to_f32(), h: m.h.to_f32() } }
 fn Keep.hold(mut k: Keep, key: u64, move s: Surf) -> u32 {
     let Surf { at, px, .. } = move s
     k.put(key, at.x0, at.y0, at.w().to_u32(), at.h().to_u32(), move px)
@@ -163,19 +158,20 @@ fn Plan.key(p: Plan) -> u64 {
     k
 }
 
-/// Puts kept pixels of a filter on the frame.
-fn Planner.put_kept(mut p: Planner, slot: u32, room: Room, alpha: u32, blend: Blend, key: u64, s: Store) {
+/// Puts kept pixels of a filter on the frame. `turned` ones lie there already, or the painter turns them.
+fn Planner.put_kept(mut p: Planner, made: (u32, u64), room: Room, turned: bool, alpha: u32, blend: Blend, key: u64, s: Store) {
+    let (slot, shown) = made
     let m = s.keep.slots[slot.to_u64()]
     if m.w == 0 || m.h == 0 { return }
     let place = kilat.geom.Mat.shift(m.x.to_f32(), m.y.to_f32())
-    let turned = m.form is .Some(_)
+    let lies = m.form is .Some(_)
     p.plan.texs.push(Tex {
-        home: .Kept { slot }, inv: kilat.geom.Mat.mul(kilat.geom.Mat.shift(-m.x.to_f32(), -m.y.to_f32()), if turned { kilat.geom.Mat.id() } else { room.into }), walk: if room.flat || turned { .Exact } else { .Fine }
-        part: Area { x0: 0, y0: 0, x1: m.w.to_i32(), y1: m.h.to_i32() }, rim_x: .Empty, rim_y: .Empty, alpha, deep: m.deep, opaque: false, rounding: if room.flat { .Old } else { .New }
+        home: .Kept { slot }, inv: if turned && !lies { room.into } else { kilat.geom.Mat.mul(kilat.geom.Mat.shift(-m.x.to_f32(), -m.y.to_f32()), if lies { kilat.geom.Mat.id() } else { room.into }) }, walk: if room.flat || lies { .Exact } else { .Fine }
+        part: Area { x0: 0, y0: 0, x1: m.w.to_i32(), y1: m.h.to_i32() }, rim_x: .Empty, rim_y: .Empty, alpha, deep: m.deep, turned: turned && !lies, opaque: false, rounding: if room.flat { .Old } else { .New }
     })
     let ink: Ink = .Tex { i: p.plan.texs.len() - 1 }
-    let form = if m.form is .Some(r) { p.boxed(r, room.back) } else { p.boxed(RRect { x: 0.0, y: 0.0, w: m.w.to_f32(), h: m.h.to_f32() }, kilat.geom.Mat.mul(room.back, place)) }
-    p.draw(form, ink, blend, mix(key, m.key))
+    let form = if turned { p.boxed(m.form ?? m.shows(), room.back) } else { p.boxed(RRect { x: 0.0, y: 0.0, w: m.w.to_f32(), h: m.h.to_f32() }, kilat.geom.Mat.mul(room.back, place)) }
+    p.draw(form, ink, blend, if turned { mix_mat(mix(key, shown), room.back) } else { mix(key, shown) })
 }
 
 /// Where the mask starts that cuts all that comes before it in a group, or the end of the list.
@@ -215,7 +211,7 @@ fn Planner.backdrop(mut p: Planner, layer: Layer, room: Room, fade: u32, veil: [
             s.keep.hold(k, move done)
         }
         if veil.len() > 0 { p.push(255, .Over, false, key) }
-        p.put_kept(slot, Room.of(kilat.geom.Mat.id(), false) ?? room, fade, .Over, key, s)
+        p.put_kept((slot, k), Room.of(kilat.geom.Mat.id(), false) ?? room, false, fade, .Over, key, s)
         if veil.len() > 0 {
             p.run(veil, mut s)
             p.pop()

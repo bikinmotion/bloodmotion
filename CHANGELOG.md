@@ -11,6 +11,7 @@
 - **Length and size of a film** are read as HyperFrames reads them, also when the page leaves them out.
 - Fewer processes when memory is short.
 - **Pages that build many elements by script open faster.** Adding 10,000 circles one by one takes 0.11 seconds instead of 0.43, and 100,000 take 0.9 seconds instead of more than 80.
+- **Shadows and blurs on things that turn** are drawn faster. A film of eight turning cards with shadows takes a fifth less time.
 - **One drawing process per real core** on Linux machines with eight cores or more and two threads per core. Memory is the limit there, and more processes only waited for it. `--workers` still sets any number.
 
 ## 0.2.1
