@@ -1,6 +1,7 @@
 namespace kilat.js
 
-pub extern service Vm {
+/// `shareable` lets a thread other than the first own the engine. Only one thread may ever use it.
+pub shareable extern service Vm {
     fn open() = "kjs_open"
     fn eval_raw(src: [u8], name: [u8]) -> i32 = "kjs_eval"
     fn resume_raw() -> i32 = "kjs_resume"
