@@ -722,6 +722,8 @@ pub fn Page.put(mut p: Page, n: u32, name: str, value: str) {
     p.doc.set_attr(n, name, value)
     p.attr_changed(n, name, old)
 }
+/// The picture of this element is another one now, though its address is the same.
+pub fn Page.reload(mut p: Page, n: u32) { p.placed.clear(); p.shifts.push(n); p.pics_old = true }
 pub fn Page.bare(mut p: Page, n: u32, name: str) {
     if !p.doc.has(n, name) { return }
     p.placed.clear()
