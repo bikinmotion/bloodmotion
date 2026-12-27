@@ -72,8 +72,8 @@ priv fn Layout.stick(mut l: Layout, s: Vec<Style>, b: u32) {
 }
 
 /// `scrollLeft` and `scrollTop`.
-pub fn Page.scroll_at(mut p: Page, n: u32) -> (f32, f32) needs { std.sys.Fs, std.sys.Stdio } { p.lay.scrolls.lookup(n) ?? (0.0, 0.0) }
-pub fn Page.scroll_to(mut p: Page, n: u32, x: f32, y: f32) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.scroll_at(mut p: Page, n: u32) -> (f32, f32) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } { p.lay.scrolls.lookup(n) ?? (0.0, 0.0) }
+pub fn Page.scroll_to(mut p: Page, n: u32, x: f32, y: f32) -> bool needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.layout()
     if n.to_u64() >= p.lay.of.len() || p.lay.of[n.to_u64()] == NONE { return false }
     let was = p.scroll_at(n)

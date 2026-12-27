@@ -173,28 +173,35 @@ pub fn Layout.bend(mut l: Layout, s: Vec<Style>, f: Fonts, x: u32, row: bool, w:
     let xi = x.to_u64()
     l.edge(s, x, w)
     let st = s[l.boxes[xi].style.to_u64()]
+    let alone = up.flex_wrap == 0
+    // A height that only a least height gives is none to take a share of.
+    let tall_room = if l.boxes[xi].parent != NONE && l.boxes[l.boxes[xi].parent.to_u64()].soft_h { OPEN } else { h }
+    let own = if l.boxes[xi].kind == .Picture { l.picture_along(s, f, x, row, w, tall_room, will_stretch(st, up, row) && alone) } else { 0.0 }
     let bx = l.boxes[xi]
     let e = if row { wide(bx) } else { tall(bx) }
-    let room = if row { w } else { h }
+    let room = if row { w } else { tall_room }
     let basis_len = if st.basis.is_auto() { if row { st.w } else { st.h } } else { st.basis }
-    let basis = size_of(basis_len, room, e, st.border_box)
-    let side = if row { size_of(st.h, h, tall(bx), st.border_box) } else { size_of(st.w, w, wide(bx), st.border_box) }
+    let basis = if st.basis_share && is_open(room) { OPEN } else { size_of(basis_len, room, e, st.border_box) }
+    let side = if row { size_of(st.h, tall_room, tall(bx), st.border_box) } else { size_of(st.w, w, wide(bx), st.border_box) }
     let gap = if row { bx.margin[1] + bx.margin[3] } else { bx.margin[0] + bx.margin[2] }
     let ratio = if st.aspect > 0.0 { st.aspect } else { 0.0 }
     let is_pic = bx.kind == .Picture
     let content: f32 = OPEN
+    if is_pic && is_open(basis) { basis = own }
     if row {
         if is_open(basis) && ratio > 0.0 {
-            let v = if !is_open(side) { side } else if !is_open(h) && will_stretch(st, up, true) && up.flex_wrap == 0 { h - bx.margin[0] - bx.margin[2] } else { OPEN }
+            let v = if !is_open(side) { side } else if !is_open(tall_room) && will_stretch(st, up, true) && alone { tall_room - bx.margin[0] - bx.margin[2] } else { OPEN }
             if !is_open(v) { basis = from_height(st, bx, v) }
         }
         if is_open(basis) {
-            if is_pic { l.put(s, f, x, w, h, OPEN, OPEN); basis = l.boxes[xi].w }
-            else { let (lo, hi) = l.intrinsic(s, f, x); l.edge(s, x, w); basis = if basis_len.kind == MIN_CONTENT { lo } else if basis_len.kind == FIT_CONTENT { least(most(lo, w - gap), hi) } else { hi } }
+            // A basis that names the content leaves the width out.
+            let (lo, hi) = if st.basis.is_auto() { l.intrinsic(s, f, x) } else { l.intrinsic_auto(s, f, x) }
+            l.edge(s, x, w)
+            basis = if basis_len.kind == MIN_CONTENT { lo } else if basis_len.kind == FIT_CONTENT { least(most(lo, w - gap), hi) } else { hi }
         }
     } else if is_open(basis) {
         let cross = OPEN
-        if !is_pic && is_open(side) {
+        if is_open(side) {
             if will_stretch(st, up, false) { cross = l.clamp_w(s, f, x, w - bx.margin[1] - bx.margin[3], w) }
             else { let room = w - bx.margin[1] - bx.margin[3]; let (lo, hi) = l.intrinsic(s, f, x); l.edge(s, x, w); cross = l.clamp_w(s, f, x, least(most(lo, room), hi), w) }
         }
@@ -203,18 +210,17 @@ pub fn Layout.bend(mut l: Layout, s: Vec<Style>, f: Fonts, x: u32, row: bool, w:
         content = basis
     }
     let now = l.boxes[xi]
-    let hi = if row { size_of(st.max_w, w, e, st.border_box) } else { size_of(st.max_h, h, e, st.border_box) }
-    let lo = if row { size_of(st.min_w, w, e, st.border_box) } else { size_of(st.min_h, h, e, st.border_box) }
+    let hi = if row { size_of(st.max_w, w, e, st.border_box) } else { size_of(st.max_h, tall_room, e, st.border_box) }
+    let lo = if row { size_of(st.min_w, w, e, st.border_box) } else { size_of(st.min_h, tall_room, e, st.border_box) }
     let clips = if row { st.clip_x } else { st.clip_y }
     if is_open(lo) {
         lo = e
         if !clips {
-            let given = if row { size_of(st.w, w, e, st.border_box) } else { size_of(st.h, h, e, st.border_box) }
+            let given = if row { size_of(st.w, w, e, st.border_box) } else { size_of(st.h, tall_room, e, st.border_box) }
             let need: f32 = 0.0
-            if row {
-                if is_pic { need = if !is_open(given) { given } else if !is_open(side) && now.ratio > 0.0 { (side - tall(now)) * now.ratio + e } else { now.nat_w + e } }
-                else { let (a, _) = l.intrinsic_auto(s, f, x); need = a }
-            } else if is_open(content) {
+            if is_pic { need = own }
+            else if row { let (a, _) = l.intrinsic_auto(s, f, x); need = a }
+            else if is_open(content) {
                 if !is_open(given) { need = l.content_height(s, f, x, w, st, up) } else { need = l.content_height(s, f, x, w, st, up) }
             } else { need = content }
             if !is_open(given) { need = least(need, given) }
@@ -223,6 +229,29 @@ pub fn Layout.bend(mut l: Layout, s: Vec<Style>, f: Fonts, x: u32, row: bool, w:
     }
     l.edge(s, x, w)
     Bend { box: x, basis: most(basis, e), size: 0.0, lo, hi: if is_open(hi) { 1e9 } else { hi }, gap, side: 0.0, grow: st.grow, shrink: st.shrink, inner: most(0.0, basis - e), fixed: false, cross: 0.0 }
+}
+/// The size a picture takes along a flex box by itself. Its ratio gives it when the other side is known, from the page or because the only line stretches over it. Else it is the picture's own,
+/// and what limits the other side limits this one too.
+priv fn Layout.picture_along(mut l: Layout, s: Vec<Style>, f: Fonts, x: u32, row: bool, w: f32, h: f32, stretch: bool) -> f32 {
+    let bx = l.boxes[x.to_u64()].clone()
+    let st = s[bx.style.to_u64()]
+    let (ew, eh) = (wide(bx), tall(bx))
+    let side = if row { size_of(st.h, h, eh, st.border_box) } else { size_of(st.w, w, ew, st.border_box) }
+    let ratio = if st.aspect > 0.0 { st.aspect } else { bx.ratio }
+    let plain = Style { aspect: ratio, border_box: st.border_box && st.aspect > 0.0, ..st.clone() }
+    let known = if !is_open(side) { side } else if !stretch { OPEN } else if row { if is_open(h) { OPEN } else { h - bx.margin[0] - bx.margin[2] } } else if is_open(w) { OPEN } else { w - bx.margin[1] - bx.margin[3] }
+    if !is_open(known) && ratio > 0.0 {
+        if row { return from_height(plain, bx, most(eh, clamp_h(st, bx, known, h))) }
+        return from_width(plain, bx, most(ew, l.clamp_w(s, f, x, known, w)))
+    }
+    let nw = if bx.nat_w > 0.0 { bx.nat_w } else if bx.nat_h > 0.0 && ratio > 0.0 { bx.nat_h * ratio } else if ratio > 0.0 && !is_open(w) { most(0.0, w - bx.margin[1] - bx.margin[3] - ew) } else { 300.0 }
+    let nh = if ratio > 0.0 { nw / ratio } else if bx.nat_h > 0.0 { bx.nat_h } else { 150.0 }
+    if row {
+        let v = clamp_h(st, bx, nh + eh, h)
+        return if v != nh + eh && ratio > 0.0 { from_height(plain, bx, v) } else { nw + ew }
+    }
+    let v = l.clamp_w(s, f, x, nw + ew, w)
+    if v != nw + ew && ratio > 0.0 { from_width(plain, bx, v) } else { nh + eh }
 }
 /// Content widths with the box's own `width` left out.
 pub fn Layout.intrinsic_auto(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> (f32, f32) {

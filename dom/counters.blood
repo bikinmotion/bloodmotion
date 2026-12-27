@@ -198,3 +198,57 @@ test "counters nest, and numbers are written many ways" {
     assert counter_values(d, c, y, REAL, "s") == [4]
     assert counter_values(d, c, z, REAL, "s").len() == 2
 }
+
+/// How many quotation marks are open in front of an element's `::before` or `::after`.
+pub fn quotes_open(d: Doc, c: Cascade, n: u32, which: u8) -> i32 {
+    let open: i32 = 0
+    let _ = quotes_to(d, c, d.html, n, which, mut open)
+    open
+}
+priv fn quotes_to(d: Doc, c: Cascade, at: u32, n: u32, which: u8, mut open: i32) -> bool {
+    let i = at.to_u64()
+    let sid = c.of[i]
+    if sid == NONE || !c.pool[sid.to_u64()].shown || (at == n && which == BEFORE) { return at == n }
+    quotes_in(c, c.before[i], mut open)
+    let k = d.nodes[i].first
+    while k != NONE {
+        if d.nodes[k.to_u64()].kind == .Element { if quotes_to(d, c, k, n, which, mut open) { return true } }
+        k = d.nodes[k.to_u64()].next
+    }
+    if at == n { return true }
+    quotes_in(c, c.after[i], mut open)
+    false
+}
+priv fn quotes_in(c: Cascade, sid: u32, mut open: i32) {
+    if sid == NONE { return }
+    let st = c.pool[sid.to_u64()]
+    if !st.shown { return }
+    let .Some(s) = st.content else { return }
+    if !s.contains("-quote") { return }
+    for w in pieces(s) { open = quote_step(w, open) }
+}
+/// The number of open marks after a word of `content`.
+pub fn quote_step(w: str, open: i32) -> i32 {
+    if w == "open-quote" || w == "no-open-quote" { return open + 1 }
+    if (w == "close-quote" || w == "no-close-quote") && open > 0 { return open - 1 }
+    open
+}
+/// The mark for a depth. `quotes`: what the page says, empty for the marks of its language.
+pub fn quote_mark(d: Doc, n: u32, quotes: str, depth: i32, close: bool) -> str {
+    let marks: Vec<str> = []
+    if quotes != "" { for w in pieces(quotes) { marks.push(css_escapes(unquote(w))) } }
+    else {
+        let k = n
+        while k != NONE && !d.has(k, "lang") { k = d.nodes[k.to_u64()].parent }
+        let lang = if k == NONE { "" } else { lower(d.attr(k, "lang")) }
+        let cut = std.text.find(lang, "-") ?? lang.len()
+        marks = match lang[0..cut].clone() {
+            "de" => ["„", "“", "‚", "‘"], "fr" => ["«", "»"], "it" => ["«", "»", "“", "”"], "nl" => ["‘", "’"], "pl" => ["„", "”", "«", "»"]
+            "ru" => ["«", "»", "„", "“"], "sv" => ["”", "”", "’", "’"], "ja" => ["「", "」", "『", "』"], _ => ["“", "”", "‘", "’"]
+        }
+    }
+    let pairs = marks.len() / 2
+    if pairs == 0 { return "" }
+    let k = depth.to_u64()
+    marks[(if k < pairs { k } else { pairs - 1 }) * 2 + if close { 1 } else { 0 }].clone()
+}

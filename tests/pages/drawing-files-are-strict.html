@@ -1,0 +1,54 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:720px;height:480px;overflow:hidden;background:#fff}#root b{position:absolute;width:40px;height:40px;background-color:#dde;background-size:40px 40px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="720" data-height="480">
+
+</div>
+<script>const X='xmlns="http://www.w3.org/2000/svg"', H='xmlns="http://www.w3.org/1999/xhtml"', R='<rect width="20" height="20" fill="red"/>';
+const CASES={
+ fine:`<svg ${X} width="20" height="20">${R}</svg>`,
+ noxmlns:`<svg width="20" height="20">${R}</svg>`,
+ xlink:`<svg ${X} width="20" height="20"><defs>${R.replace('<rect','<rect id="a"')}</defs><use xlink:href="#a"/></svg>`,
+ nbsp:`<svg ${X} width="20" height="20">${R}<text>a&nbsp;b</text></svg>`,
+ amp:`<svg ${X} width="20" height="20">${R}<text>a & b</text></svg>`,
+ mismatch:`<svg ${X} width="20" height="20"><g>${R}</svg>`,
+ unclosed:`<svg ${X} width="20" height="20">${R}`,
+ twice:`<svg ${X} width="20" height="20"><rect width="20" width="20" height="20" fill="red"/></svg>`,
+ unquoted:`<svg ${X} width="20" height="20"><rect width=20 height="20" fill="red"/></svg>`,
+ less:`<svg ${X} width="20" height="20"><rect width="20" height="20" fill="red" data-a="<b"/></svg>`,
+ more:`<svg ${X} width="20" height="20">${R}</svg>text`,
+ second:`<svg ${X} width="20" height="20">${R}</svg><g/>`,
+ blankfirst:`\n  <svg ${X} width="20" height="20">${R}</svg>`,
+ blankxml:`\n<?xml version="1.0"?><svg ${X} width="20" height="20">${R}</svg>`,
+ comment:`<!-- a --><svg ${X} width="20" height="20">${R}</svg>`,
+ dashes:`<!-- a -- b --><svg ${X} width="20" height="20">${R}</svg>`,
+ entity:`<!DOCTYPE svg [<!ENTITY c "red">]><svg ${X} width="20" height="20"><rect width="20" height="20" fill="&c;"/></svg>`,
+ cdataend:`<svg ${X} width="20" height="20">${R}<text>]]></text></svg>`,
+ bare:`<svg ${X} width="20" height="20"><rect hidden width="20" height="20" fill="red"/></svg>`,
+ prefix:`<s:svg xmlns:s="http://www.w3.org/2000/svg" width="20" height="20"><s:rect width="20" height="20" fill="red"/></s:svg>`,
+ noprefix:`<svg ${X} width="20" height="20"><s:rect width="20" height="20" fill="red"/></svg>`,
+ capital:`<svg ${X} width="20" height="20"><RECT width="20" height="20" fill="red"/></svg>`,
+ html:`<div ${H}>x</div>`,
+ space:`<svg ${X} width="20" height="20"><rect width="20"height="20" fill="red"/></svg>`,
+ endblank:`<svg ${X} width="20" height="20">${R}</svg >`,
+ hash:`<svg ${X} width="20" height="20">${R}<text>&#xZZ;</text></svg>`,
+ zero:`<svg ${X} width="20" height="20">${R}<text>&#0;</text></svg>`,
+ other:`<svg ${X} xmlns:i="http://x.y" width="20" height="20"><i:rect width="20" height="20"/>${R}</svg>`,
+ xmlspace:`<svg ${X} width="20" height="20" xml:space="preserve">${R}</svg>`,
+ nosize:`<svg ${X}>${R}</svg>`,
+ box:`<svg ${X} viewBox="0 0 40 20">${R}</svg>`,
+ pct:`<svg ${X} width="100%" height="100%" viewBox="0 0 40 20">${R}</svg>`,
+ rootstyle:`<svg ${X} width="20" height="20"><style>:root{fill:red}rect{width:20px;height:20px}</style><rect/></svg>`,
+ bodystyle:`<svg ${X} width="20" height="20"><style>body{fill:red}</style><rect width="20" height="20"/></svg>`,
+ cdata:`<svg ${X} width="20" height="20"><style><![CDATA[svg > rect{fill:red}]]></style><rect width="20" height="20"/></svg>`,
+ gt:`<svg ${X} width="20" height="20"><style>svg &gt; rect{fill:red}</style><rect width="20" height="20"/></svg>`,
+ fohtml:`<svg ${X} width="20" height="20"><foreignObject width="20" height="20"><div ${H} style="width:20px;height:20px;background:red"/></foreignObject></svg>`,
+ fosvg:`<svg ${X} width="20" height="20"><foreignObject width="20" height="20"><div style="width:20px;height:20px;background:red"/></foreignObject></svg>`,
+ fostyle:`<svg ${X} width="20" height="20"><foreignObject width="20" height="20"><div ${H}><style>p &gt; b{display:block;width:20px;height:20px;background:red}</style><p style="margin:0"><b/></p></div></foreignObject></svg>`,
+ foimg:`<svg ${X} width="20" height="20"><foreignObject width="20" height="20"><img ${H} width="20" height="20" style="display:block" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='20' fill='red'/%3E%3C/svg%3E"/></foreignObject></svg>`,
+ image:`<svg ${X} width="20" height="20"><image width="20" height="20" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='20' fill='red'/%3E%3C/svg%3E"/></svg>`,
+ vw:`<svg ${X} width="20" height="20"><foreignObject width="20" height="20"><div ${H} style="width:100vw;height:100vh;background:red"/></foreignObject></svg>`,
+ media:`<svg ${X} width="20" height="20"><style>@media (max-width:30px){rect{fill:red}}</style><rect width="20" height="20"/></svg>`,
+};
+
+const root=document.getElementById('root');Object.values(CASES).forEach((s,i)=>{const b=document.createElement('b');b.style.left=8+i%14*50+'px';b.style.top=8+(i/14|0)*50+'px';b.style.backgroundImage='url("data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s).replace(/'/g,'%27')+'")';root.appendChild(b);});
+</script><script>const tl=gsap.timeline({paused:true});tl.to({},{duration:2});window.__timelines={main:tl};</script></body></html>

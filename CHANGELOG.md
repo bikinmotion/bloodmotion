@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- **WebGL looks as in HyperFrames.** On Linux with x86-64 it is drawn by ANGLE and SwiftShader, built from the sources of the Chrome that HyperFrames uses. The driver is part of the download. Elsewhere the EGL of the system draws, as before.
+- **Files from the web.** Pictures, clips, sounds, scripts, stylesheets and fonts behind an `http` address are fetched when they are needed and kept in `~/.cache/bloodmotion`. A font family that neither the page nor the font pack has comes from Google Fonts.
+- **Scripts start in the order of a HyperFrames render**, and clips without a size get that of the film.
+- **Filters** inside turned boxes and turned filters, masks over a backdrop, cards seen from the side, and boxes that overlap in 3D are drawn as in Chrome.
+- **Length and size of a film** are read as HyperFrames reads them, also when the page leaves them out.
+- Fewer processes when memory is short.
+
 ## 0.2.0
 
 bloodmotion now runs on Linux (x86-64 and arm64), on macOS with Apple silicon, and on Windows through WSL2.

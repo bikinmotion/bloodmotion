@@ -1,0 +1,22 @@
+<!doctype html><!-- at 1.0 -->
+<html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script>
+<script>window.told = []; window.say = (id, t) => { document.getElementById(id).textContent = t; }; const mark = t => told.push(t + ' ' + document.readyState);
+document.addEventListener('DOMContentLoaded', () => mark('head hears DOMContentLoaded')); addEventListener('load', () => mark('head hears load'));</script>
+<link rel="stylesheet" href="parts/css/late.css" media="print" onload="this.media='all'">
+<link rel="preload" as="style" href="parts/css/later.css" onload="this.onload=null;this.rel='stylesheet'">
+<link rel="stylesheet" href="parts/css/off.css" disabled>
+<style>*{margin:0;padding:0;box-sizing:border-box}html,body{width:640px;height:440px;overflow:hidden}#root{position:relative;width:640px;height:440px;overflow:hidden;background:#fff;font:20px/1.4 Inter;padding:16px}
+.row{display:flex;gap:16px;align-items:center;height:64px}button{font:16px Inter;width:220px;height:32px}</style></head>
+<body onload="say('b', 'body heard ' + event.type + ', ' + (this === window))"><div id="root" data-composition-id="main" data-width="640" data-height="440" data-start="0" data-duration="2">
+<div class="row"><img src="parts/nothing.png" width="48" height="48" onerror="this.style.display='none'; say('e', 'no picture, ' + tagName + ' ' + width)"><img id="late" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24'%3E%3Crect width='48' height='24' fill='teal'/%3E%3C/svg%3E" onload="say('l', 'a picture of ' + this.naturalWidth + ' x ' + naturalHeight)"><img id="two" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Ccircle cx='15' cy='15' r='15' fill='orange'/%3E%3C/svg%3E"><svg width="40" height="40" onload="evt.target.firstElementChild.setAttribute('fill', 'purple')"><rect width="40" height="40" fill="silver"/></svg></div>
+<p id="b">-</p><p id="e">-</p><p id="l">-</p><p id="t">-</p><p class="late">a sheet that waits for its load event</p><p class="later">a sheet that was only fetched ahead</p><p class="off">a sheet that is switched off</p>
+<div class="row"><button id="c" onclick="textContent = 'pressed, ' + event.type + ' ' + id">press</button><button id="d" onclick="say('nowhere', 1)">press</button></div>
+<p id="o" style="font-size:13px"></p>
+</div><script>
+mark('body'); document.addEventListener('DOMContentLoaded', () => mark('body hears DOMContentLoaded')); addEventListener('load', () => mark('body hears load'));
+window.__timelines=window.__timelines||{};const tl=gsap.timeline({paused:true});
+two.addEventListener('load', () => { say('t', 'the second one is ' + two.naturalWidth + ' wide'); two.style.width = '60px'; });
+document.getElementById('c').click();
+d.setAttribute('onclick', "this.textContent = 'written later'; return false"); d.click();
+tl.set('#o', { textContent: () => told.join(' / ') }, .5);
+window.__timelines.main=tl;</script><script>mark('last');</script><script type="module">mark('module');</script></body></html>

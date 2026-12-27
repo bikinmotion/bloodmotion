@@ -1,0 +1,29 @@
+# Fetches files from the web into a folder. `get <address> <file> <n>` leaves the file and one of two marks, whose time says how long no one has to ask again: `<file>.til` when it is there, `<file>.no` when the web does not give it. `now` is when the page was opened, in seconds.
+# What a server promises never to change is kept as long as it says, and so are Google's font sheets. Everything else is asked for once in each run, and a server that knows its files answers that nothing has changed.
+# A server that cannot be reached is left alone for five minutes, so that work without a network does not wait for it every time.
+fresh() { [ "$(stat -c %Y "$1" 2> /dev/null || echo 0)" -gt "$now" ]; }
+til() { touch -d "@$(($(date +%s) + $2))" "$1"; }
+get() {
+  u=$1; f=$2; t=$f.$$.$3; h=${1#*://}; off=${2%/*}/off-${h%%[/?]*}; n=10; ok=
+  while ! mkdir "$f.ask" 2> /dev/null; do [ -n "$(find "$f.ask" -maxdepth 0 -mmin -5 2> /dev/null)" ] || rmdir "$f.ask" 2> /dev/null; sleep 0.05; done
+  if ! fresh "$f.til" && ! fresh "$f.no"; then
+    set --; if [ -s "$f" ]; then if [ -s "$f.tag" ]; then set -- -H "If-None-Match: $(cat "$f.tag")"; else set -- -z "$f"; fi; fi
+    if fresh "$off"; then c=; r=6; else
+      c=$(curl -sLR --compressed --proto =http,https --connect-timeout 5 --speed-limit 1 --speed-time 30 --retry 2 --retry-max-time 4 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36' -D "$t.h" -o "$t" -w '%{http_code}' "$@" -- "$u" 2> /dev/null); r=$?
+    fi
+    case $r/$c in
+      0/304) ok=1 ;;
+      0/2??) mv -f "$t" "$f" && ok=1; sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' "$t.h" | tail -n 1 | tr -d '\r' > "$f.tag" ;;
+      0/4??) case $u in *://fonts.googleapis.com/*) n=86400 ;; esac ;;
+      *) [ -s "$f" ] && ok=1; case $r in 5 | 6 | 7 | 28 | 35) fresh "$off" || til "$off" 300 ;; esac ;;
+    esac
+    if [ -n "$ok" ]; then
+      [ "$r" = 0 ] && n=$(awk '{ l = tolower($0) } l ~ /^http\// { if (k++ && !has) low = 0; has = 0 } l ~ /^cache-control:/ { has = 1; a = 0; if (match(l, /max-age=[0-9]+/)) a = substr(l, RSTART + 8, RLENGTH - 8) + 0; if (l ~ /no-store|no-cache/) a = 0; if (low == "" || a < low) low = a } END { if (!has) low = 0; if (low > 31536000) low = 31536000; print low + 0 }' "$t.h")
+      case $u in *://fonts.googleapis.com/*) ;; *) [ "$n" -ge 2592000 ] || n=10 ;; esac
+      [ "$n" -ge 10 ] || n=10
+      til "$f.til" "$n"; rm -f "$f.no"
+    else til "$f.no" "$n"; rm -f "$f.til"; fi
+    rm -f "$t" "$t.h"
+  fi
+  rmdir "$f.ask"
+}

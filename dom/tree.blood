@@ -18,6 +18,8 @@ pub struct Node {
     /// What scripts and SVG animations make of the element: one keyframe rule per line, with the place in it. Then plain declarations.
     pub motion: str = ""
     pub told: Vec<Decl> = []
+    /// A script changed `inline` through `style`, so the attribute no longer says what was written.
+    pub redone: bool = false
     pub parent: u32 = NONE
     pub first: u32 = NONE
     pub last: u32 = NONE
@@ -157,15 +159,29 @@ pub fn Doc.before(d: Doc, a: u32, b: u32) -> bool {
 
 pub fn Doc.set_attr(mut d: Doc, n: u32, name: str, value: str) {
     if name == "class" { d.nodes[n.to_u64()].classes = words(value) }
-    if name == "style" { d.nodes[n.to_u64()].inline = parse_decls(value) }
+    if name == "style" { d.nodes[n.to_u64()].inline = parse_decls(value); d.nodes[n.to_u64()].redone = false }
     if d.attr_index(n, name) is .Some(i) { d.nodes[n.to_u64()].attrs[i].value = value.clone() }
     else { d.nodes[n.to_u64()].attrs.push(Attr { name: name.clone(), value: value.clone() }) }
     if name == "id" || name == "class" { d.note(n) }
 }
 pub fn Doc.drop_attr(mut d: Doc, n: u32, name: str) {
     if name == "class" { d.nodes[n.to_u64()].classes = [] }
-    if name == "style" { d.nodes[n.to_u64()].inline = [] }
+    if name == "style" { d.nodes[n.to_u64()].inline = []; d.nodes[n.to_u64()].redone = false }
     if d.attr_index(n, name) is .Some(i) { let _ = try d.nodes[n.to_u64()].attrs.remove(i) }
+}
+
+/// New declarations of an element, given by a script through `style`.
+pub fn Doc.restyle(mut d: Doc, n: u32, move l: Vec<Decl>) {
+    d.nodes[n.to_u64()].inline = l
+    d.nodes[n.to_u64()].redone = true
+    if !d.has(n, "style") { d.nodes[n.to_u64()].attrs.push(Attr { name: "style", value: "" }) }
+}
+/// An attribute as a script reads it. `style` is the text as written until a script changes it.
+pub fn Doc.said(d: Doc, n: u32, name: str) -> str { if name == "style" && d.nodes[n.to_u64()].redone { decl_text(d.nodes[n.to_u64()].inline) } else { d.attr(n, name) } }
+pub fn decl_text(l: Vec<Decl>) -> str {
+    let o: str = ""
+    for x in l { if o != "" { o.push(" ") }; o.push("${x.prop}: ${x.value}${if x.important { " !important" } else { "" }};") }
+    o
 }
 
 /// The next node in document order inside `root`, or NONE. `skip` jumps over the children of `n`.
@@ -518,7 +534,7 @@ pub fn Doc.outer_html(d: Doc, n: u32) -> str {
         .Comment => "<!--${x.text}-->"
         .Element => {
             let out: str = "<${x.tag}"
-            for a in x.attrs { out.push(" ${a.name}=\"${escape(a.value, true)}\"") }
+            for a in x.attrs { out.push(" ${a.name}=\"${escape(d.said(n, a.name), true)}\"") }
             out.push(">")
             if !x.svg && is_void(x.tag) { return out }
             out.push(d.inner_html(n))

@@ -598,7 +598,7 @@ pub fn Sheet.at_rule(mut sh: Sheet, head: str, body: str, outer: str) {
         }
         sh.props.push(one)
     }
-    else if word == "supports" { if !lower(rest).starts_with("not") && !rest.contains("-moz-") { sh.inside(body, outer) } }
+    else if word == "supports" { if supports(rest) { sh.inside(body, outer) } }
     else if word == "starting-style" { }
     else if word == "function" {
         let open = std.text.find(rest, "(") ?? rest.len()
@@ -633,6 +633,35 @@ pub fn Sheet.at_rule(mut sh: Sheet, head: str, body: str, outer: str) {
         for one in split(rest, ',') { if cond_ok(one, sh.vw, sh.vh, Units { vw: sh.vw, vh: sh.vh, cqw: sh.vw, cqh: sh.vh }, [], NONE) { ok = true } }
         if ok { sh.inside(body, outer) }
     }
+}
+
+/// What Chrome answers to a condition of `@supports`. Properties are looked up in its own list, values are checked as far as this engine checks them.
+pub fn supports(s: str) -> bool {
+    let list = pieces(s)
+    let (ok, either) = (true, false)
+    let i: u64 = 0
+    while i < list.len() {
+        let word = lower(list[i])
+        i += 1
+        if word == "and" || word == "or" { either = word == "or"; continue }
+        let turned = word == "not" && i < list.len()
+        if turned { i += 1 }
+        let hit = supports_one(list[i - 1].trim()) != turned
+        ok = if either { ok || hit } else { ok && hit }
+        either = false
+    }
+    ok && list.len() > 0
+}
+priv fn supports_one(s: str) -> bool {
+    let low = lower(s)
+    if low.contains("-moz-") || low.contains("-ms-") { return false }
+    if low.starts_with("selector(") || low.starts_with("font-tech(") || low.starts_with("font-format(") { return true }
+    if !s.starts_with("(") || !s.ends_with(")") { return false }
+    let inner = s[1..s.len() - 1].trim()
+    let colon = scan(inner, 0, ':', ':', ':')
+    if colon >= inner.len() || inner.starts_with("(") || lower(inner).starts_with("not ") { return supports(inner) }
+    let prop = lower(inner[0..colon].trim())
+    (prop.starts_with("--") || CHROME_PROPS.contains(" $prop ")) && !refused(prop, inner[colon + 1..].trim())
 }
 
 /// Whether a `@media` or `@container` condition holds for a width and height.
@@ -1114,4 +1143,11 @@ test "markup, selectors and rules agree" {
     assert d.select(html, parse_selectors("p:not(.k)"), false).len() == 1
     assert d.select(html, parse_selectors("svg path[d^=\"M0\"]"), false).len() == 1
     assert d.text_of(d.select(html, parse_selectors("p"), true)[0]) == "one & two"
+}
+
+test "conditions of @supports" {
+    assert supports("(display: grid)") && !supports("not (display: grid)") && supports("(display: grid) and (not (line-clamp: 3))")
+    assert !supports("(-webkit-touch-callout: none)") && !supports("(-moz-appearance: none)") && !supports("(font: -apple-system-body)")
+    assert supports("(line-clamp: 3) or (gap: 1px)") && supports("selector(:has(a))") && !supports("(display)")
+    assert !supports("(((-webkit-hyphens: none)) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b))))")
 }

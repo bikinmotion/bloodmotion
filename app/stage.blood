@@ -40,17 +40,27 @@ fn font_pack() -> str needs { std.sys.Fs, std.sys.Env, kilat.js.Vm } {
 fn home() -> str needs { kilat.js.Vm } { folder_of(kilat.js.program()) }
 
 /// The page, ready to be moved through time. `before` is a script that runs ahead of everything else.
-fn open_page(file: str, prelude: str, full: bool, before: str, scale: f64, clear: bool) -> kilat.dom.Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
-    let p = read_page(file)?
+fn open_page(file: str, prelude: str, full: bool, before: str, scale: f64, clear: bool) -> kilat.dom.Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+    let p = read_page(file, web_home(cache_home(), ""))?
     p.prelude = prelude.clone()
     p.full = full
     start_page(mut p, before, scale, clear)
     p
 }
-fn read_page(file: str) -> kilat.dom.Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, kilat.js.Vm } fails { std.sys.IoError } {
+/// Where files from the web are kept: with the pieces of films, or with a film while it is made, or in a folder of this process.
+fn web_home(cache: str, work: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    if cache != "" { "$cache/web" } else if work != "" { "$work/web" } else { "$LOOSE${(try std.sys.Fs.read_link("/proc/self")).ok() ?? ""}-${std.sys.Clock.wall().ns}" }
+}
+priv const LOOSE: str = "/tmp/bloodmotion-web-"
+/// Takes away what only this process wanted from the web.
+fn drop_web(p: kilat.dom.Page) needs { std.sys.Fs } { if p.files.web.starts_with(LOOSE) { let _ = (try std.sys.Fs.remove_tree(p.files.web)).ok() } }
+fn read_page(file: str, web: str) -> kilat.dom.Page needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, kilat.js.Vm, kilat.media.Pipe } fails { std.sys.IoError } {
     kilat.js.Vm.open()
     let html = std.text.from_utf8(std.sys.Fs.read(file)?) ?? ""
     let p = kilat.dom.Page.open(folder_of(file), font_pack(), 1920.0, 1080.0)
+    p.files.web = web.clone()
+    p.files.now = std.sys.Clock.wall().ns
+    p.files.gather(html)
     p.load(html)
     if !((try std.sys.Fs.exists("${p.files.pack}/names.json")).ok() ?? false) { std.sys.Stdio.eprintln("no font pack at ${p.files.pack}, letters will come out in other fonts. Set KILAT_FONTS") }
     p
@@ -69,9 +79,28 @@ fn start_page(mut p: kilat.dom.Page, before: str, scale: f64, clear: bool) needs
     p.boot()
 }
 
+/// The digits a text begins with, as `parseInt` reads them.
+priv fn whole_number(s: str) -> f64 {
+    let t = s.trim()
+    let n: u64 = 0
+    while n < t.len() && t.byte(n) >= 48 && t.byte(n) <= 57 { n += 1 }
+    std.num.parse_f64(t[0..n]) ?? 0.0
+}
+/// The size of a film in the units of its page. For a render HyperFrames reads it off the first composition in the file, which may be the <html> itself, and
+/// takes an upright 1080 by 1920 for what that does not say. To look at a page it goes to the first composition that says both.
+priv fn size_of(d: kilat.dom.Doc, roots: Vec<u32>, looks: bool) -> (f64, f64) {
+    if looks {
+        for r in roots { let (w, h) = (whole_number(d.attr(r, "data-width")), whole_number(d.attr(r, "data-height"))); if w > 0.0 && h > 0.0 { return (std.num.min(w, 4096.0), std.num.min(h, 4096.0)) } }
+        return (1920.0, 1080.0)
+    }
+    if roots.len() == 0 { return (1920.0, 1080.0) }
+    let (w, h) = (whole_number(d.attr(roots[0], "data-width")), whole_number(d.attr(roots[0], "data-height")))
+    (if w > 0.0 { w } else { 1080.0 }, if h > 0.0 { h } else { 1920.0 })
+}
+
 /// Opens the page of an order.
-pub fn Stage.open(o: Order) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
-    let p = read_page(o.file)?
+pub fn Stage.open(o: Order) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+    let p = read_page(o.file, web_home(shelf_home(o), o.work))?
     p.crowded = o.kind == "piece" && o.jobs != 1
     if o.work != "" { p.lore = (o.lore(), "${o.work}/asked") }
     let roots = p.doc.select(0, kilat.dom.parse_selectors("[data-composition-id]"), false)
@@ -79,8 +108,7 @@ pub fn Stage.open(o: Order) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.St
     for r in roots { if p.doc.attr(r, "data-root") == "true" { root = r; break } }
     let (num, den) = (o.num, o.den)
     if num == 0 { let said = p.doc.attr(root, "data-fps").trim().clone(); let (a, b) = rate_of(if said == "" { "30" } else { said })?; num = a; den = b; if o.format == "gif" && num > 30 * den { num = 30; den = 1 } }
-    let (pw, ph) = (std.num.parse_f64(p.doc.attr(root, "data-width")) ?? 0.0, std.num.parse_f64(p.doc.attr(root, "data-height")) ?? 0.0)
-    if pw <= 0.0 || ph <= 0.0 { pw = 1920.0; ph = 1080.0 }
+    let (pw, ph) = size_of(p.doc, roots, o.kind == "check" || o.kind == "snapshot")
     let (scale, w, h) = scale_for(o.size, pw, ph)?
     let clear = o.format != "mp4"
     fit_variables(mut p, o)?
@@ -105,7 +133,12 @@ pub fn Stage.open(o: Order) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.St
 pub fn Stage.rate(s: Stage) -> f64 { s.num.to_f64() / s.den.to_f64() }
 pub fn Stage.time(s: Stage, i: u64) -> f64 { if s.den == 1 { i.to_f64() / s.num.to_f64() } else { (i * s.den).to_f64() / s.num.to_f64() } }
 fn Stage.frame_at(s: Stage, t: f64) -> u64 { std.f64.floor(t * s.num.to_f64() / s.den.to_f64() + 0.5).to_u64() }
-fn frames_of(seconds: f64, fps: f64) -> u64 { std.f64.max(1.0, std.f64.ceil(seconds * fps - 0.000001)).to_u64() }
+/// A length that ends within a thousandth of a frame of a whole one has that many frames, and any other the next whole number.
+fn frames_of(seconds: f64, fps: f64) -> u64 {
+    let raw = seconds * fps
+    let near = std.f64.floor(raw + 0.5)
+    std.f64.max(1.0, if std.f64.abs(raw - near) <= 0.001 { near } else { std.f64.ceil(raw) }).to_u64()
+}
 
 /// Draws the page at a time into `px`: RGBA with the color multiplied by the alpha.
 pub fn Stage.draw(mut s: Stage, t: f64, mut px: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {

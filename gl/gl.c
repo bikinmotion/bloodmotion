@@ -5,12 +5,14 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl32.h>
 #include <GLES2/gl2ext.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #define GL_FUNCTIONS(X) \
     X(ActiveTexture) X(AttachShader) X(BeginQuery) X(BeginTransformFeedback) X(BindAttribLocation) X(BindBuffer) X(BindBufferBase) X(BindBufferRange) X(BindFramebuffer) X(BindRenderbuffer) \
@@ -63,7 +65,7 @@ typedef struct {
 static Ctx *all[256];
 static int n_all;
 static EGLDisplay screen;
-static int can_flip, soft;
+static int can_flip, soft, same;
 
 static uint8_t *reply; static size_t reply_len, reply_cap;
 static void *answer(size_t n) {
@@ -78,6 +80,13 @@ static int has(const char *list, const char *word) {
     return 0;
 }
 static int start(EGLDisplay d) { return d && egl.Initialize(d, NULL, NULL) && has(egl.QueryString(d, EGL_EXTENSIONS), "EGL_KHR_surfaceless_context") && has(egl.QueryString(d, EGL_EXTENSIONS), "EGL_KHR_no_config_context"); }
+/* The software driver that Chrome itself draws WebGL with: ANGLE on SwiftShader. */
+static EGLDisplay browser_screen(void) {
+    PFNEGLGETPLATFORMDISPLAYEXTPROC display = (void *)egl.GetProcAddress("eglGetPlatformDisplayEXT");
+    EGLint how[] = { 0x3203 /* type */, 0x3450 /* Vulkan */, 0x3209 /* device */, 0x3487 /* SwiftShader */, 0x348F /* window system */, 0x34A5 /* none */, EGL_NONE };
+    EGLDisplay d = display ? display(0x3202 /* EGL_PLATFORM_ANGLE_ANGLE */, EGL_DEFAULT_DISPLAY, how) : NULL;
+    return start(d) ? d : NULL;
+}
 /* A graphics card when there is one, else the software driver. */
 static EGLDisplay find_screen(void) {
     PFNEGLQUERYDEVICESEXTPROC devices = (void *)egl.GetProcAddress("eglQueryDevicesEXT");
@@ -94,29 +103,42 @@ static EGLDisplay find_screen(void) {
     EGLDisplay d = display(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
     return start(d) ? d : NULL;
 }
-static int open_driver(void) {
-    static int tried;
-    if (tried) return screen != NULL;
-    tried = 1;
-    /* Browsers start every shader variable at zero, and shaders rely on it. */
-    setenv("glsl_zero_init", "true", 0);
-    /* The driver draws with as many threads as the machine has cores. Beside seven other drawing processes that only gets in the way: two take 14 % less time than eight. */
-    const char *share = getenv("BLOOD_THREADS"); int few = share ? atoi(share) : 0; char threads[16];
-    if (few > 0) { snprintf(threads, sizeof threads, "%d", few < 2 ? 2 : few); setenv("LP_NUM_THREADS", threads, 0); }
-    /* Or the driver announces that on the terminal. */
-    setenv("MESA_DEBUG", "silent", 0);
-    void *e = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL), *g = dlopen("libGLESv2.so.2", RTLD_NOW | RTLD_LOCAL);
-    if (!e || !g) return 0;
+static int load(void *e, void *g) {
 #define LOAD(n) if (!(egl.n = (void *)dlsym(e, "egl" #n))) return 0;
     EGL_FUNCTIONS(LOAD)
 #undef LOAD
 #define LOAD(n) if (!(gl.n = (void *)dlsym(g, "gl" #n)) && !(gl.n = (void *)egl.GetProcAddress("gl" #n))) return 0;
     GL_FUNCTIONS(LOAD)
+#undef LOAD
     gl.ClipControl = (void *)egl.GetProcAddress("glClipControlEXT");
-    screen = find_screen();
+    return 1;
+}
+static int open_driver(void) {
+    static int tried;
+    if (tried) return screen != NULL;
+    tried = 1;
+    const char *share = getenv("BLOOD_THREADS"), *from = getenv("BM_GL_FROM"); int few = share ? atoi(share) : 0; char at[4096], threads[16];
+    /* A process that is to split must not start threads. */
+    if (few == 1) setenv("BM_GL_ALONE", "1", 0);
+    /* The driver Chrome draws WebGL with lies beside the program. BM_GL_FROM names another folder, or `system` for whatever this machine has. */
+    if (!from) { ssize_t n = readlink("/proc/self/exe", at, sizeof at - 64); while (n > 0 && at[n - 1] != '/') n--; if (n > 0) { strcpy(at + n, "lib/gl"); from = strdup(at); } }
+    if (from && strcmp(from, "system")) {
+        snprintf(at, sizeof at, "%s/libEGL.so", from); void *e = dlopen(at, RTLD_NOW | RTLD_LOCAL);
+        snprintf(at, sizeof at, "%s/libGLESv2.so", from); void *g = dlopen(at, RTLD_NOW | RTLD_LOCAL);
+        if (e && g && load(e, g) && (screen = browser_screen())) return same = 1;
+    }
+    /* Mesa's software driver: browsers start every shader variable at zero, and shaders rely on it. */
+    setenv("glsl_zero_init", "true", 0);
+    /* It draws with as many threads as the machine has cores. Beside seven other drawing processes that only gets in the way: two take 14 % less time than eight. */
+    if (few > 0) { snprintf(threads, sizeof threads, "%d", few < 2 ? 2 : few); setenv("LP_NUM_THREADS", threads, 0); }
+    /* Or it announces that on the terminal. */
+    setenv("MESA_DEBUG", "silent", 0);
+    void *e = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL), *g = dlopen("libGLESv2.so.2", RTLD_NOW | RTLD_LOCAL);
+    if (e && g && load(e, g)) screen = find_screen();
     return screen != NULL;
 }
 
+static int threads(void) { DIR *d = opendir("/proc/self/task"); int n = 0; if (d) { while (readdir(d)) n++; closedir(d); } return n - 2; }
 /* Whether all this goes on working in the copies of a process that splits: nothing is open yet, or the software driver works without threads of its own,
    which are those that draw and those that write compiled shaders to disk. A copy does not have them, and would wait for them forever. */
 int32_t kgl_splits(void) {
@@ -124,6 +146,7 @@ int32_t kgl_splits(void) {
     /* The frameworks of macOS stop a copy that goes on without starting its program again. */
     return 0;
 #endif
+    if (same && screen) return threads() == 1;
     const char *draw = getenv("LP_NUM_THREADS"), *disk = getenv("MESA_SHADER_CACHE_DISABLE");
     return !screen || (soft && draw && !strcmp(draw, "0") && disk && !strcmp(disk, "true"));
 }
@@ -345,7 +368,10 @@ int32_t kgl_make(uint32_t id, int32_t w, int32_t h, int32_t flags) {
     if (n_all == 256 || !open_driver()) return 0;
     egl.BindAPI(EGL_OPENGL_ES_API);
     EGLint safe[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT, EGL_TRUE, EGL_NONE }, plain[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE };
-    EGLContext e = egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, safe);
+    /* Like Chrome's: variables and textures nobody filled start at zero, and an index past the end of an array is held back in the shader itself. */
+    EGLint firm[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT, EGL_TRUE, 0x34F8 /* hardened */, EGL_TRUE, 0x3453 /* robust resource initialization */, EGL_TRUE, EGL_NONE };
+    EGLContext e = same ? egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, firm) : NULL;
+    if (!e) e = egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, safe);
     if (!e) e = egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, plain);
     if (!e) return 0;
     c = all[n_all++] = calloc(1, sizeof *c);

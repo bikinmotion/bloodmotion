@@ -32,6 +32,7 @@ pub fn check(o: Order) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, s
     let ok = told.starts_with("{\n  \"ok\": true")
     s.watch.lap(1)
     if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln(s.watch.tell()) }
+    drop_web(s.page)
     if o.json { say(told); return ok }
     for f in asked { if f.bad() || o.lint { say(f.told()) } }
     let lines = look(mut s, "lines()")?

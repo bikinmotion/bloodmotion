@@ -2,8 +2,9 @@
 # Turns prelude.js into a Blood constant. Run it after every change to prelude.js. The HyperFrames runtime for color grading becomes one too.
 cd "$(dirname "$0")"
 python3 -I - <<'P'
+import json
 esc = lambda t: t.replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '')
-open('prelude.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from prelude.js.\npub const PRELUDE: str = "' + esc(open('prelude.js').read()) + '"\n')
+open('prelude.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from prelude.js.\npub const PRELUDE: str = "' + esc(open('prelude.js').read()) + '"\n\n/// Made by build.sh from web.sh.\npub const FETCH: str = "' + esc(open('web.sh').read()) + '"\n\n/// Made by build.sh from chrome.json: the names of all properties that Chrome knows.\npub const CHROME_PROPS: str = " ' + ' '.join(json.load(open('chrome.json'))['css']) + ' "\n')
 # How HyperFrames moves a timeline: its own functions, lifted out of the runtime.
 run = open('../hf/runtime.js').read()
 a, z = run.index('var V9="__hfPageProgress"'), run.index('var Ta=()=>window.gsap;')
@@ -46,7 +47,7 @@ for l in body('style.blood', 'put_back').split('\n'):
     m = re.match(r'^\s{4,12}((?:"[\w-]+"(?: \| )?)+) =>', l)
     if m: props |= {p + w for w in re.findall(r'"([\w-]+)"', m[1]) for p in ('background-', 'mask-', '-webkit-mask-')}
 words = set(); 
-for f, t in src.items(): words |= set(re.findall(r'"(-?[A-Za-z][\w-]{0,40})"', t.replace(re.search(r'pub fn is_property.*?\n}\n', t, re.S)[0], '') if 'pub fn is_property' in t else t))
+for f, t in src.items(): words |= set(re.findall(r'"(-?[A-Za-z][\w-]{0,40})"', re.sub(r'priv const DESCRIPTORS.*', '', t)))
 tags = set(); [tags.update(re.findall(r'"([A-Za-z]\w{0,30})"', t)) for f, t in src.items() if f not in ('tree.blood', 'page.blood')]  # the parser and the scripts name tags that nothing draws
 report = "((KNOWN" + open('audit.js').read().split('\n(KNOWN', 1)[1].rstrip() + ')(' + json.dumps({'hooks': [h for h in ('hf-seek', '__hfLottie', '__hfAnime', '__hfThreeTime', '__hfTypegpuTime', '__hfMaplibre', '__hfMapbox', '__hfLeaflet', '__hfGoogleMaps', '__hfHoldScenes', '__hfSwapScenes') if h not in open('prelude.js').read()], 'props': sorted(props), 'words': sorted(words), 'tags': sorted(tags)}) + ',' + open('chrome.json').read().strip() + ',globalThis);'
 open('audit.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from audit.js, chrome.json and the engine itself.\npub const AUDIT: str = "' + esc(report) + '"\n')

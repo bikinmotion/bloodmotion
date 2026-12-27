@@ -1,0 +1,11 @@
+<!doctype html><!-- at 0.5 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:480px;height:200px;overflow:hidden;background:#fff}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="480" data-height="200">
+<b id="x" style="position:absolute;left:10px;top:10px;height:40px;width:20px;background:#06c"></b><b id="y" style="position:absolute;left:10px;top:70px;height:40px;width:20px;background:#a30"></b>
+</div>
+<script type="module">
+const tl=gsap.timeline({paused:true});
+for(const id of ['x','y']){const w=await Promise.resolve(id==='x'?300:200);tl.to('#'+id,{width:w,duration:1,ease:'none'},0);}
+if(tl.duration()>0){await null;const f=async()=>{await null;};await f();tl.to('#y',{background:'#183',duration:1,ease:'none'},0);}
+window.__timelines={main:tl};
+</script><script></script></body></html>

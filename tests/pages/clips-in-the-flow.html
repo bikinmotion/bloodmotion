@@ -1,0 +1,21 @@
+<!doctype html><!-- at 1 --><html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}body{background:#fff}
+#root{position:relative;width:640px;height:360px;background:#eef}
+.col{left:20px;top:20px;width:180px;display:flex;flex-direction:column;gap:8px}
+.col div,.row span{background:#36c;height:40px}
+.row{left:220px;top:20px;width:400px;height:100px;background:#cde;padding:10px}
+.row span{display:inline-block;width:60px;margin-right:6px;background:#c63}
+.box{left:220px;top:140px;width:400px;height:200px;background:#dec}
+.box p{background:#494;height:30px;margin-bottom:6px}
+.hid{background:#a3a;height:30px}
+</style><script src="../clips/assets/gsap.min.js"></script></head><body>
+<div id="root" data-composition-id="main" data-width="640" data-height="360" data-duration="4" data-start="0" data-fps="30">
+<div class="col" data-start="0" data-duration="4"><div data-start="0" data-duration="1" style="background:#e33"></div><div data-start="1" data-duration="2"></div><div data-start="2" data-duration="2" style="background:#3a3"></div><div></div></div>
+<div class="row" data-start="0" data-duration="4"><span data-start="0.5" data-duration="1"></span><span></span><span data-start="0" data-duration="4" id="s"></span><span data-start="2" data-duration="1" style="display:none"></span><span data-hidden></span><span style="background:#000"></span></div>
+<div class="box" data-start="0" data-duration="4"><p data-start="1" data-duration="3"><b data-start="1.5" data-duration="1" style="display:inline-block;width:50px;height:20px;background:#ff0"></b></p><p style="background:#944"></p><div class="hid" id="h" data-start="0" data-duration="4"><i data-start="0" data-duration="4" style="display:block;width:40px;height:20px;background:#fff"></i></div><p style="background:#111;width:200px"></p></div>
+</div>
+<script>
+window.__timelines = window.__timelines || {}; const tl = gsap.timeline({ paused: true });
+tl.to('#s', { y: 20, duration: 1 }, 0).set('#h', { visibility: 'hidden' }, 1.2).set('#h', { visibility: 'visible' }, 3.2);
+window.__timelines.main = tl;
+</script></body></html>

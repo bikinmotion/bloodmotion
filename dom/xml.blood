@@ -1,0 +1,201 @@
+namespace kilat.dom
+
+// The markup of pictures. A drawing in a file is XML: names count as they are written, everything that opens has to close, and an element says by `xmlns` whether it
+// draws or is page content. As in a browser nothing is shown of a drawing with a mistake in it.
+
+const SVG_SPACE: str = "http://www.w3.org/2000/svg"
+const HTML_SPACE: str = "http://www.w3.org/1999/xhtml"
+
+/// An element that is still open: its number, its name as written, and which prefix stands for which kind of element inside it.
+priv struct Opened { n: u32, name: str, spaces: Vec<(str, str)> }
+
+priv fn space_of(l: Vec<(str, str)>, prefix: str) -> Option<str> {
+    let k = l.len()
+    while k > 0 { k -= 1; if l[k].0 == prefix { return .Some(l[k].1.clone()) } }
+    .None
+}
+/// The two parts of `a:b`, the first one empty without a colon.
+priv fn split_name(s: str) -> (str, str) {
+    let k = std.text.find(s, ":") ?? s.len()
+    if k == s.len() { ("", s.clone()) } else { (s[0..k].clone(), s[k + 1..].clone()) }
+}
+
+/// Puts what `&name;` stands for in its place. Nothing when there is an `&` that means nothing.
+priv fn xml_text(s: str, own: Map<str, str>) -> Option<str> {
+    if !s.contains("&") { return .Some(s.clone()) }
+    let out: str = ""
+    let (i, from) = (0u64, 0u64)
+    while i < s.len() {
+        if s.byte(i) != '&' { i += 1; continue }
+        let j = i + 1
+        while j < s.len() && s.byte(j) != ';' && s.byte(j) != '&' && !is_space(s.byte(j)) { j += 1 }
+        if j >= s.len() || s.byte(j) != ';' { return .None }
+        let name = s[i + 1..j]
+        let known = name == "amp" || name == "lt" || name == "gt" || name == "quot" || name == "apos" || name.starts_with("#")
+        let e = if known { entity(name) } else { own.lookup(name) ?? return .None }
+        if known && e == "" { return .None }
+        out.push(s[from..i])
+        out.push(e)
+        i = j + 1
+        from = i
+    }
+    out.push(s[from..])
+    .Some(out)
+}
+/// Notes every `<!ENTITY name "text">` of a document type.
+priv fn read_names(s: str, mut own: Map<str, str>) {
+    let at: u64 = 0
+    while at < s.len() {
+        let i = (std.text.find_from(s, "<!ENTITY", at) ?? return) + 8
+        while i < s.len() && is_space(s.byte(i)) { i += 1 }
+        let from = i
+        while i < s.len() && !is_space(s.byte(i)) && s.byte(i) != '>' { i += 1 }
+        let name = s[from..i].clone()
+        while i < s.len() && is_space(s.byte(i)) { i += 1 }
+        if i < s.len() && (s.byte(i) == '"' || s.byte(i) == '\'') {
+            let (q, a) = (s.byte(i), i + 1)
+            i = a
+            while i < s.len() && s.byte(i) != q { i += 1 }
+            if xml_text(s[a..i].clone(), own) is .Some(v) { own.insert(name, v) }
+        }
+        at = i
+    }
+}
+
+/// Reads the attributes of a start tag at `i`, up to its `>` or `/>`. Nothing when they are not well formed, else whether the element ends at once.
+priv fn xml_attrs(mut d: Doc, n: u32, s: str, mut i: u64, own: Map<str, str>, mut spaces: Vec<(str, str)>) -> Option<bool> {
+    let seen: Vec<str> = []
+    while i < s.len() {
+        let gap = is_space(s.byte(i))
+        while i < s.len() && is_space(s.byte(i)) { i += 1 }
+        if i >= s.len() { return .None }
+        if s.byte(i) == '>' { i += 1; return .Some(false) }
+        if s.byte(i) == '/' { if i + 1 < s.len() && s.byte(i + 1) == '>' { i += 2; return .Some(true) }; return .None }
+        let from = i
+        while i < s.len() && !is_space(s.byte(i)) && s.byte(i) != '=' && s.byte(i) != '>' && s.byte(i) != '/' && s.byte(i) != '<' && s.byte(i) != '"' && s.byte(i) != '\'' { i += 1 }
+        let name = s[from..i].clone()
+        while i < s.len() && is_space(s.byte(i)) { i += 1 }
+        if name == "" || !gap || i >= s.len() || s.byte(i) != '=' || seen.contains(name) { return .None }
+        i += 1
+        while i < s.len() && is_space(s.byte(i)) { i += 1 }
+        if i >= s.len() || (s.byte(i) != '"' && s.byte(i) != '\'') { return .None }
+        let (q, a) = (s.byte(i), i + 1)
+        i = a
+        let breaks = false
+        while i < s.len() && s.byte(i) != q { if s.byte(i) == '<' { return .None }; if s.byte(i) == '\n' || s.byte(i) == '\t' || s.byte(i) == '\r' { breaks = true }; i += 1 }
+        if i >= s.len() { return .None }
+        // A line break in a value is a blank, one written as `&#10;` stays.
+        let raw = if breaks { s[a..i].clone().replace("\r\n", " ").replace("\n", " ").replace("\t", " ") } else { s[a..i].clone() }
+        let .Some(value) = xml_text(raw, own) else { return .None }
+        i += 1
+        if name == "xmlns" { spaces.push(("", value.clone())) } else if name.starts_with("xmlns:") { spaces.push((name[6..].clone(), value.clone())) }
+        seen.push(name.clone())
+        d.set_attr(n, name, value)
+    }
+    .None
+}
+
+/// Reads a whole XML document. Its element takes the place of `<html>`. False when a browser would show nothing of it.
+pub fn Doc.parse_xml(mut d: Doc, s: str) -> bool {
+    let own: Map<str, str> = Map.new()
+    let open: Vec<Opened> = []
+    let top = NONE
+    let start: u64 = if s.matches_at(0, "\u{feff}") { 3 } else { 0 }
+    let i = start
+    while i < s.len() {
+        let up = if open.len() > 0 { open[open.len() - 1].n } else { NONE }
+        if s.byte(i) != '<' {
+            let from = i
+            while i < s.len() && s.byte(i) != '<' { i += 1 }
+            if up == NONE { if words(s[from..i]).len() > 0 { return false }; continue }
+            if s[from..i].contains("]]>") { return false }
+            let .Some(text) = xml_text(s[from..i].clone(), own) else { return false }
+            let t = d.make_text(text)
+            d.append(up, t)
+        } else if s.matches_at(i, "<!--") {
+            // Two dashes in a comment only stand at its end.
+            let end = std.text.find_from(s, "--", i + 4) ?? return false
+            if !s.matches_at(end, "-->") { return false }
+            i = end + 3
+        } else if s.matches_at(i, "<?") {
+            if s.matches_at(i, "<?xml ") && i > start { return false }
+            i = (std.text.find_from(s, "?>", i + 2) ?? return false) + 2
+        } else if s.matches_at(i, "<![CDATA[") {
+            let end = std.text.find_from(s, "]]>", i + 9) ?? return false
+            if up == NONE { return false }
+            let t = d.make_text(s[i + 9..end].clone())
+            d.append(up, t)
+            i = end + 3
+        } else if s.matches_at(i, "<!DOCTYPE") {
+            if top != NONE { return false }
+            let (from, depth, q) = (i, 0i32, 0u8)
+            while i < s.len() {
+                let b = s.byte(i)
+                if q != 0 { if b == q { q = 0 } } else if b == '"' || b == '\'' { q = b } else if b == '[' { depth += 1 } else if b == ']' { depth -= 1 } else if b == '>' && depth <= 0 { break }
+                i += 1
+            }
+            read_names(s[from..i], mut own)
+            i += 1
+        } else if s.matches_at(i, "</") {
+            let from = i + 2
+            while i < s.len() && s.byte(i) != '>' { i += 1 }
+            if i >= s.len() || up == NONE || is_space(s.byte(from)) || open[open.len() - 1].name != s[from..i].trim() { return false }
+            open.truncate(open.len() - 1)
+            i += 1
+        } else {
+            if up == NONE && top != NONE { return false }
+            let from = i + 1
+            i += 1
+            while i < s.len() && !is_space(s.byte(i)) && s.byte(i) != '>' && s.byte(i) != '/' { i += 1 }
+            let name = s[from..i].clone()
+            if name == "" { return false }
+            let first = name.byte(0)
+            if !(is_alpha(first) || first == '_' || first == ':' || first >= 128) { return false }
+            let spaces: Vec<(str, str)> = if open.len() > 0 { open[open.len() - 1].spaces.clone() } else { [] }
+            let (prefix, tag) = split_name(name)
+            let n = d.make(.Element, tag, true)
+            let .Some(closed) = xml_attrs(mut d, n, s, mut i, own, mut spaces) else { return false }
+            for a in d.nodes[n.to_u64()].attrs { let (p, _) = split_name(a.name); if p != "" && p != "xml" && p != "xmlns" && space_of(spaces, p) is .None { return false } }
+            let space = if space_of(spaces, prefix) is .Some(v) { v } else if prefix == "" { "" } else { return false }
+            d.nodes[n.to_u64()].svg = space != HTML_SPACE
+            // What belongs to neither kind is not shown.
+            if space != HTML_SPACE && space != SVG_SPACE { d.nodes[n.to_u64()].tag = "?${name}" }
+            // Nor is a part of a drawing that stands in page content without an <svg> around it.
+            if up != NONE && space != HTML_SPACE && tag != "svg" && (!d.nodes[up.to_u64()].svg || d.nodes[up.to_u64()].tag == "foreignObject") { d.nodes[n.to_u64()].inline = [Decl { prop: "display", value: "none", important: true }] }
+            if up == NONE {
+                if space != SVG_SPACE || tag != "svg" { return false }
+                top = n
+                let (page, above) = (d.html, d.nodes[d.html.to_u64()].parent)
+                d.detach(page)
+                d.append(above, n)
+                d.html = n
+            } else { d.append(up, n) }
+            if !closed { open.push(Opened { n, name, spaces }) }
+        }
+    }
+    top != NONE && open.len() == 0
+}
+
+priv fn well_formed(s: str) -> bool { let d = Doc.new(); d.parse_xml(s) }
+test "a drawing has to be well formed" {
+    let head = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\">"
+    assert well_formed("$head</svg>")
+    assert well_formed("<?xml version=\"1.0\"?><!-- x --><!DOCTYPE svg [<!ENTITY a \"b\">]>\n$head<text x='1'>&a; &amp; &#169;</text></svg>\n")
+    assert well_formed("$head<style><![CDATA[a > b { fill: red }]]></style><g/></svg>")
+    assert !well_formed("<svg width=\"4\"></svg>")
+    assert !well_formed("$head<g></svg>")
+    assert !well_formed("$head<text>a & b</text></svg>")
+    assert !well_formed("$head<text>a&nbsp;b</text></svg>")
+    assert !well_formed("$head<rect width=4 /></svg>")
+    assert !well_formed("$head<rect hidden /></svg>")
+    assert !well_formed("$head<rect x=\"1\" x=\"2\"/></svg>")
+    assert !well_formed("$head<use xlink:href=\"#a\"/></svg>")
+    assert !well_formed("$head</svg>more")
+    assert !well_formed("$head<!-- a -- b --></svg>")
+    assert !well_formed("\n<?xml version=\"1.0\"?>$head</svg>")
+    let d = Doc.new()
+    assert d.parse_xml("$head<foreignObject><div xmlns=\"http://www.w3.org/1999/xhtml\"><b>x</b><svg xmlns=\"http://www.w3.org/2000/svg\"><g/></svg></div></foreignObject></svg>")
+    let kinds: str = ""
+    for x in d.nodes { if x.kind == .Element && x.tag != "html" && x.tag != "head" && x.tag != "body" { kinds.push(if x.svg { "s" } else { "h" }) } }
+    assert kinds == "sshhss"
+}
