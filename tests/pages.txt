@@ -222,7 +222,7 @@ rows-as-wide-as-what-they-hold 0.999876
 ruby 0.998716
 safe-end 0.999995
 same-name-as-a-drawing 0.999618
-scaled-pattern 0.994898
+scaled-pattern 0.999975
 script-apis 1.000000
 scripts-of-the-body-are-one 1.000000
 seek-anime 0.999998
