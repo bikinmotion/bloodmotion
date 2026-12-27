@@ -11,6 +11,13 @@
 - **Length and size of a film** are read as HyperFrames reads them, also when the page leaves them out.
 - Fewer processes when memory is short.
 
+## 0.2.1
+
+- Variables reach the page: `data-var-text`, `data-var-src` and variables as CSS (`var(--text)`) follow HyperFrames, on the page and in sub-compositions ([#4](https://github.com/bikinmotion/bloodmotion/issues/4)).
+- An `<iframe>` shows its page when a script sets `src` or `srcdoc` later, or adds the frame through `innerHTML` or inside another element ([#5](https://github.com/bikinmotion/bloodmotion/issues/5)).
+- `check` tells iframes apart. One that opened and has no scripts no longer fails the check, one with scripts may differ, and one that did not open is named with its address.
+- The files of a release carry a proof that GitHub built them from this repository: `gh attestation verify <file> -R bikinmotion/bloodmotion`.
+
 ## 0.2.0
 
 bloodmotion now runs on Linux (x86-64 and arm64), on macOS with Apple silicon, and on Windows through WSL2.

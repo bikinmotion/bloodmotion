@@ -109,6 +109,8 @@ pub fn Stage.open(o: Order) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.St
     let (num, den) = (o.num, o.den)
     if num == 0 { let said = p.doc.attr(root, "data-fps").trim().clone(); let (a, b) = rate_of(if said == "" { "30" } else { said })?; num = a; den = b; if o.format == "gif" && num > 30 * den { num = 30; den = 1 } }
     let (pw, ph) = size_of(p.doc, roots, o.kind == "check" || o.kind == "snapshot")
+    // The window has the size of the film, also when no box of the page says it.
+    p.resize(pw.to_f32(), ph.to_f32())
     let (scale, w, h) = scale_for(o.size, pw, ph)?
     let clear = o.format != "mp4"
     fit_variables(mut p, o)?
