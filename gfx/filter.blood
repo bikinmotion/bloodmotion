@@ -93,13 +93,16 @@ fn Planner.content(mut p: Planner, layer: Layer, room: Room, inside: [Op], fine:
     p.make_masks(mut s)
     let (rx, ry) = reach_of(nodes, room.sx, room.sy)
     let seen = room.seen(p.room())
-    let plan = plan_ops(inside, seen.grow(rx, ry), Lens { mat: kilat.geom.Mat.mul(room.into, p.lens.mat), same: false, way: p.lens.way.into(layer) }, 0, mut s)
+    let tiles = p.lens.tiles.within(room, nodes, p.room())
+    let plan = plan_ops(inside, seen.grow(rx, ry), Lens { mat: kilat.geom.Mat.mul(room.into, p.lens.mat), same: false, way: p.lens.way.into(layer), tiles }, 0, mut s)
     let used = plan.used(0)
+    let edges = plan.begin(tiles, used)
     let want = if fills(nodes) { seen } else { used.grow(rx, ry).meet(seen) }
     if want.empty() { return .None }
     let turned = fine && !room.flat
     // The same thing may stand upright elsewhere, and that one is kept in 16 bits.
     let key = mix_area(mix_mat(mix_nodes(mix(plan.key(), if turned { 3 } else if fine { 1 } else { 0 }), nodes, s.pics), room.own), want)
+    if edges { key = mix(mix(key, tiles.dx.to_u32().to_u64()), tiles.dy.to_u32().to_u64()) }
     // On something turned Skia works in floats up to the last step, and those pixels belong to one place on the frame. What the filter made is kept apart, for as long as only the turn changes.
     let still = key
     if turned { key = mix_area(mix_mat(mix(key, 2), room.back), p.room()) }
@@ -155,6 +158,26 @@ priv fn Planner.turned(p: Planner, done: Surf, room: Room, key: u64, mut s: Stor
 fn Keep.hold(mut k: Keep, key: u64, move s: Surf) -> u32 {
     let Surf { at, px, .. } = move s
     k.put(key, at.x0, at.y0, at.w().to_u32(), at.h().to_u32(), move px)
+}
+/// The tiles for what a filter works on. A wide blur leaves nothing of the pattern, so there it goes along with the content, which then keeps its pixels while it moves.
+priv fn Tiles.within(t: Tiles, room: Room, nodes: [FilterNode], clip: Area) -> Tiles {
+    if !t.page { return Tiles {} }
+    let (more_x, more_y, soft) = before_of(nodes, room.sx, room.sy)
+    let own = Tiles { page: true, inner: true, more_x, more_y, cut_x: -WIDE, cut_y: -WIDE }
+    if !room.flat { return own }
+    let (x, y) = (room.back.e.to_i32(), room.back.f.to_i32())
+    if soft { return Tiles { cut_x: clip.x0 - x, cut_y: clip.y0 - y, ..own } }
+    Tiles { x: t.x, y: t.y, dx: t.dx + x, dy: t.dy + y, cut_x: clip.x0 + t.dx, cut_y: clip.y0 + t.dy, ..own }
+}
+/// Tells the gradients of a plan where its content begins, clipped or not. True when a tile ends within `used`, so that the place on the page matters.
+priv fn Plan.begin(mut p: Plan, tiles: Tiles, used: Area) -> bool {
+    if !tiles.inner || p.grads.len() == 0 || used.empty() { return false }
+    let whole = NOWHERE
+    for c in p.cmds { whole = whole.join(p.reach(c.form, c.area)) }
+    for i in 0..p.grads.len() { if p.grads[i].tiles.inner { p.grads[i].tiles.left = whole.x0; p.grads[i].tiles.top = whole.y0 } }
+    let (x, y) = (used.x0 + tiles.dx, used.y0 + tiles.dy)
+    tile_of(x, tiles.x) != tile_of(used.x1 - 1 + tiles.dx, tiles.x) || tile_of(y, tiles.y) != tile_of(used.y1 - 1 + tiles.dy, tiles.y)
+        || whole.x0 + tiles.dx < tile_of(x, tiles.x) * tiles.x - tiles.more_x || whole.y0 + tiles.dy < tile_of(y, tiles.y) * tiles.y - tiles.more_y
 }
 /// The content of a whole plan.
 fn Plan.key(p: Plan) -> u64 {

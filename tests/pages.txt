@@ -140,6 +140,7 @@ gradient-inside-a-border 1.000000
 gradient-tiles 0.999947
 gradient-under-a-round-border 0.999206
 gradients 0.999770
+gradients-in-filters 1.000000
 gradients-in-tiles 0.99973
 grain-filters 0.999879
 grain-svg 0.999978
