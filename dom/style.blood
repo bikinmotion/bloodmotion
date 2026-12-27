@@ -264,6 +264,8 @@ pub struct Style {
     pub arrow: bool = false
     /// It holds boxes with copies of what it hands down.
     pub holds: bool = false
+    /// A button, which is no wider than what is in it unless somebody stretches it.
+    pub snug: bool = false
     pub grip: bool = false
     /// The content size a text field asks for.
     pub asks: [f32; 2] = [0.0; 2]

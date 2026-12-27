@@ -30,6 +30,7 @@ box-reflect 0.998294
 boxes-as-in-films 0.999917
 boxes-asked-after-each-change 0.999995
 broken-image 0.999570
+buttons-as-wide-as-their-words 0.999971
 canvas-blend 0.999532
 canvas-filters 0.999282
 canvas-lines 0.999987
@@ -321,6 +322,7 @@ webgl-materials 0.999952
 webgl-pictures-and-shapes 0.999998
 what-a-box-holds 1.000000
 which-3d-has-a-layer 0.999928
+widths-beside-floats 0.999990
 wrap-pretty 0.991481
 writing-mode 0.998668
 written-handlers 0.999907

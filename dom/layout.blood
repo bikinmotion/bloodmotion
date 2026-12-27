@@ -192,6 +192,18 @@ priv fn Layout.along(mut l: Layout, s: Vec<Style>, f: Fonts, k: u32, up: Style, 
     (if low { base } else { a }, if high { base } else { z })
 }
 
+/// How wide a box is that gives no width, when it has so much room. `h` is its height, if that is known.
+priv fn Layout.free_w(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f32, room: f32, h: f32) -> f32 {
+    let x = l.boxes[b.to_u64()]
+    let st = s[x.style.to_u64()]
+    if st.w.kind < MIN_CONTENT && st.aspect > 0.0 && !is_open(h) { return from_height(st, x, h) }
+    // A text field is no wider than it asks, whatever the room.
+    if st.w.kind < MIN_CONTENT && st.inner != .Table && x.nat_w > 0.0 { return x.nat_w + wide(x) }
+    let word = if st.w.kind >= MIN_CONTENT { st.w.kind } else if st.inner == .Table || st.snug { FIT_CONTENT } else if x.nat_w != 0.0 { MAX_CONTENT } else { return most(wide(x), room) }
+    let w = l.size_word(s, f, b, Len { kind: word }, room)
+    l.edge(s, b, cw)
+    w
+}
 /// Lays out one box. `cw` and `ch` are the containing block's content size, `fw` and `fh` force the border box; any of them may be OPEN.
 pub fn Layout.put(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f32, ch: f32, fw: f32, fh: f32) {
     let i = b.to_u64()
@@ -208,18 +220,10 @@ pub fn Layout.put(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f32, ch: f
     let known_h = if !is_open(fh) { fh } else { size_of(st.h, ch, tall(l.boxes[i]), st.border_box) }
     let w = fw
     if is_open(w) { w = size_of(st.w, cw, e, st.border_box) }
-    if is_open(w) && st.w.kind >= MIN_CONTENT { w = l.size_word(s, f, b, st.w, cw - l.boxes[i].margin[1] - l.boxes[i].margin[3]) }
-    if is_open(w) && st.aspect > 0.0 && !is_open(known_h) { w = from_height(st, l.boxes[i], known_h) }
-    if is_open(w) && st.inner == .Table {
-        // A table is as wide as its columns ask for, up to the room there is.
-        let (lo, hi) = l.intrinsic(s, f, b)
-        l.edge(s, b, cw)
+    if is_open(w) {
+        w = l.free_w(s, f, b, cw, cw - l.boxes[i].margin[1] - l.boxes[i].margin[3], known_h)
         e = wide(l.boxes[i])
-        w = least(most(lo, cw - l.boxes[i].margin[1] - l.boxes[i].margin[3]), hi)
     }
-    // A text field is no wider than it asks, whatever the room.
-    if is_open(w) && l.boxes[i].nat_w != 0.0 { w = if l.boxes[i].nat_w > 0.0 { l.boxes[i].nat_w + e } else { l.intrinsic(s, f, b).1 } }
-    if is_open(w) { w = most(e, cw - l.boxes[i].margin[1] - l.boxes[i].margin[3]) }
     if is_open(fw) { w = l.clamp_w(s, f, b, w, cw) }
     w = most(w, e)
     l.boxes[i].w = w
@@ -548,9 +552,8 @@ pub fn Layout.stack(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f
         if beside && l.is_wall(s, k) {
             // A box that keeps floats out stands beside them, or below when it does not fit.
             l.edge(s, k, w)
-            let sides = l.boxes[n].margin[1] + l.boxes[n].margin[3]
             let given = if l.boxes[n].kind == .Picture { l.put(s, f, k, w, h, OPEN, OPEN); l.boxes[n].w } else { size_of(kst.w, w, wide(l.boxes[n]), kst.border_box) }
-            let need = if is_open(given) { let (lo, _) = l.intrinsic(s, f, k); l.edge(s, k, w); lo } else { given }
+            let need = if is_open(given) { let (lo, hi) = l.intrinsic(s, f, k); l.edge(s, k, w); if kst.w.kind == MAX_CONTENT { hi } else { lo } } else { given }
             let (a, z) = l.band(ct + y, ct + y + 0.02, cl, cl + w, false)
             while need > z - a + 0.001 && (a > cl || z < cl + w) {
                 let next = l.next_edge(ct + y)
@@ -562,9 +565,9 @@ pub fn Layout.stack(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f
             }
             let from = most(a - cl, l.boxes[n].margin[3])
             let to = least(z - cl, w - l.boxes[n].margin[1])
-            l.put(s, f, k, w, h, if is_open(given) { l.clamp_w(s, f, k, most(0.0, to - from), w) } else { OPEN }, OPEN)
-            l.boxes[n].x = left + (if is_open(given) || a > cl || z < cl + w { from } else { l.block_x(kst, k, w, up_rtl) })
-            let _ = sides
+            let own = if is_open(given) { let v = l.free_w(s, f, k, w, to - from, size_of(kst.h, h, tall(l.boxes[n]), kst.border_box)); l.clamp_w(s, f, k, v, w) } else { OPEN }
+            l.put(s, f, k, w, h, own, OPEN)
+            l.boxes[n].x = left + from + aside(kst, to - from - l.boxes[n].w, up_rtl)
         } else {
             // The children count floats from the same corner, so they must know where they stand.
             l.edge(s, k, w)
@@ -604,11 +607,12 @@ pub fn Layout.flip_x(mut l: Layout, b: u32, left: f32, w: f32) {
 }
 pub fn Layout.block_x(l: Layout, st: Style, b: u32, w: f32, rtl: bool) -> f32 {
     let x = l.boxes[b.to_u64()]
-    let free = w - x.w - x.margin[1] - x.margin[3]
-    if free > 0.0 && st.margin[3].is_auto() && st.margin[1].is_auto() { return lu(free / 2.0) }
-    if free > 0.0 && st.margin[3].is_auto() { return free }
-    if rtl && !(free > 0.0 && st.margin[1].is_auto()) { return w - x.w - x.margin[1] }
-    x.margin[3]
+    x.margin[3] + aside(st, w - x.w - x.margin[1] - x.margin[3], rtl)
+}
+/// How far a box stands from the left end of its room when so much of it is free.
+priv fn aside(st: Style, free: f32, rtl: bool) -> f32 {
+    let (left, right) = (free > 0.0 && st.margin[3].is_auto(), free > 0.0 && st.margin[1].is_auto())
+    if left && right { lu(free / 2.0) } else if left || (rtl && !right) { free } else { 0.0 }
 }
 
 // Boxes out of the flow
