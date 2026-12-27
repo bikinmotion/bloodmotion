@@ -919,7 +919,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             let got = p.files.read(name)
             // Without the web, the project's own copy of GSAP does.
             if got is .None { if is_web(name) && name.contains("gsap") { got = p.files.read(p.files.nearby(name)) } }
-            if got is .Some(b) { kilat.js.Vm.reply_str(std.text.from_utf8(b) ?? "") } else { kilat.js.Vm.reply_null() }
+            if got is .Some(b) { kilat.gl.Gl.soon(b); kilat.js.Vm.reply_str(std.text.from_utf8(b) ?? "") } else { kilat.js.Vm.reply_null() }
         }
         38 => { let v = p.pixels(n, kilat.js.num(2).to_i32(), kilat.js.num(3).to_i32(), kilat.js.num(4).to_u32(), kilat.js.num(5).to_u32()); kilat.js.Vm.reply_bytes(v) }
         39 => { let b = kilat.js.bytes(2); p.put_pixels(n, b, kilat.js.num(3).to_u32(), kilat.js.num(4).to_u32(), kilat.js.num(5).to_i32(), kilat.js.num(6).to_i32(), kilat.js.num(7).to_u32(), kilat.js.num(8).to_u32(), kilat.js.num(9).to_u32(), kilat.js.num(10).to_u32()) }

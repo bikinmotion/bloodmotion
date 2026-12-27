@@ -2,7 +2,7 @@
 
 # bloodmotion: HTML to video without a browser
 
-**Render HTML, CSS, SVG, canvas, WebGL and GSAP animations to MP4, WebM, MOV or GIF from the command line. No Chrome, no Puppeteer, no GPU.**
+**Render HTML, CSS, SVG, canvas, WebGL and GSAP animations to MP4, WebM, MOV or GIF from the command line. No Chrome, no Puppeteer, no GPU needed.**
 
 [![CI](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/bikinmotion/bloodmotion?color=e5431f)](https://github.com/bikinmotion/bloodmotion/releases/latest)
@@ -143,7 +143,9 @@ CSS animations, GSAP, Lottie, Anime.js, SVG with filters, canvas 2D, WebGL and W
 
 ### Does it need a GPU?
 
-No. All numbers on this page were measured without one.
+No. All numbers on this page were measured without one, except these: on Linux with x86-64, a graphics card draws WebGL when there is one. 39 public WebGL pages of HyperFrames' catalog then took 38 seconds in place of 288, each as fast as before or up to 32 times as fast, but for five very short ones that lost up to 0.2 seconds (drafts, Ryzen 9 9950X with 15 cores, RTX 5070 Ti, 2026-12-27). Four pages with heavy shaders make up most of that. Pages without WebGL gain nothing.
+
+Shaders give the same numbers on the card as on the processor, bit for bit. What remains are fine differences at edges, and film grain gets another pattern. `bloodmotion doctor` says whether your card is used, and `--no-browser-gpu` leaves it out. On a bare Ubuntu server the driver of NVIDIA also needs `apt install libegl1 libxext6`.
 
 ### Can I use it for commercial work?
 
@@ -184,6 +186,7 @@ Everything is written in [Blood](https://github.com/anomalyco/blood): the HTML a
     tools/alike <old program> <page>   # do two programs draw the same pixels, and how fast?
     tools/encoder <page> # the encoder of drafts against x264: time, size and looks
     tools/exact          # does every decoder see the pictures the encoder reckoned with?
+    tools/card           # does WebGL come out the same through the process that holds a graphics card?
     tools/steady <page>  # does a frame have the same pixels when nothing is kept from the ones before?
     tools/found          # check over the 70 productions
     tools/package        # dist/bloodmotion/, the folder to ship

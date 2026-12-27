@@ -31,15 +31,22 @@ pub fn render(o: Order, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys
     for i in o.idle { std.sys.Stdio.eprintln("$i has no meaning here and is ignored") }
     let film = o.place()
     let _ = (try std.sys.Fs.make_dir_all(folder_of(film))).ok()
+    if attempt(o, args, film, t0)? { return }
+    if !o.quiet && !o.json { std.sys.Stdio.eprintln("The graphics card gave up. The film is made anew without it.") }
+    let _ = attempt(Order { card: kilat.gl.NO_CARD, ..o.clone() }, args, film, t0)?
+}
+/// Makes the film in a folder of its own next to it. False when the graphics card gave up on the way.
+fn attempt(o: Order, args: Vec<str>, film: str, t0: u64) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
     let work = kilat.media.output("mktemp -d ${kilat.media.quoted("$film.XXXXXX")}").trim().clone()
     if work == "" { fail Wrong { title: "Cannot write the film", hint: "There is no way to write next to $film." } }
     let wrong: Option<Wrong> = .None
-    render_in(o, args, film, work, t0) catch { Wrong { title, hint } => { wrong = .Some(Wrong { title, hint }) }, _ => { wrong = .Some(Wrong { title: "Render failed", hint: "A file could not be written or read in $work." }) } }
+    let made = render_in(o, args, film, work, t0) catch { Wrong { title, hint } => { wrong = .Some(Wrong { title, hint }); true }, _ => { wrong = .Some(Wrong { title: "Render failed", hint: "A file could not be written or read in $work." }); true } }
     std.sys.Fs.remove_tree(work)?
     for t in ["looks", "shots"] { kilat.js.Vm.table_gone("$work/$t") }
     if wrong is .Some(w) { fail w.clone() }
+    made
 }
-fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
+fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, kilat.media.Pipe, kilat.js.Vm } fails { std.sys.IoError, Wrong } {
     let o = o0.clone()
     if o.codec == "png-sequence" { std.sys.Fs.make_dir_all("$work/frames")? }
     let words: str = ""
@@ -66,9 +73,10 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     let together = share == 1 && jobs > 1
     // All of them belong to one run, so what one has asked the web for, the others need not ask for again.
     let began = std.sys.Fs.stat(work)?.modified.ns
+    let without = if o.card == kilat.gl.NO_CARD { "BM_GL_CARD=off " } else { "" }
     for i in 0..if together { 1u64 } else { jobs } {
         let first = if together { " --first --crew $jobs --most ${if o.jobs == 0 { all } else { jobs }}" } else if i == 0 { " --first" } else { "" }
-        if kilat.media.Stream.open("${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share ${if held.len() > 0 { "taskset -c ${std.text.join(held, ",")} " } else { "" }}nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --since $began --seat $i$first || { : > ${kilat.media.quoted("$work/broken")}; exit 1; }", "r") is .Some(s) { crew.push(s) }
+        if kilat.media.Stream.open("$without${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share ${if held.len() > 0 { "taskset -c ${std.text.join(held, ",")} " } else { "" }}nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --since $began --seat $i$first || { r=$$?; : > ${kilat.media.quoted("$work/broken")}; exit $$r; }", "r") is .Some(s) { crew.push(s) }
     }
     let wrong: Option<Wrong> = .None
     let sound = false
@@ -103,7 +111,10 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
         }
     } else { wrong = .Some(Wrong { title: "Render failed", hint: "The page did not open." }) }
     let t2 = std.perf.now_ns()
-    for c in crew { let (_, code) = c.rest(); if code != 0 && wrong is .None { wrong = .Some(Wrong { title: "Render failed", hint: "A drawing process ended with $code." }) } }
+    let gone = false
+    // The shell gives how it ended in the upper byte.
+    for c in crew { let (_, code) = c.rest(); if code == LOST * 256 { gone = true }; if code != 0 && wrong is .None { wrong = .Some(Wrong { title: "Render failed", hint: "A drawing process ended with $code." }) } }
+    if gone && o.card != kilat.gl.NO_CARD { return false }
     if wrong is .Some(w) { fail w.clone() }
     let t3 = std.perf.now_ns()
     let parts = parts_of(work, s)?
@@ -133,6 +144,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) needs { s
     }
     if !o.quiet && !o.json { std.sys.Stdio.eprintln("${s.frames} frames, ${if fresh < s.frames { "$fresh of them new, " } else { "" }}page ${since(t0, t1)} ms, sound ${since(t1, t2)} ms in $tries encodings, drawn after ${since(t0, t3)} ms, done after ${since(t0, std.perf.now_ns())} ms\nfilm: $film") }
     if home != "" && o.keeps() && fresh > 0 { let _ = (try leave_pieces(home, shelf_dir(home, makers, o, s), o, work, parts)).ok() }
+    true
 }
 /// Makes the MP4 file of its pieces without ffmpeg. False when they are not of one kind, or too large for one file of this kind.
 fn join(o: Order, s: Shape, work: str, list: Vec<str>, sound: bool, name: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {

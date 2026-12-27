@@ -13,6 +13,9 @@ priv const TO_BEGIN: i64 = 1200
 priv const TO_GO_ON: i64 = 256
 /// With less than this for each copy before it, a copy leaves at once and gives back what it began. To end a piece can take a minute, and the page may grow by a gigabyte meanwhile.
 priv const TO_STAY: i64 = 128
+/// How many copies begin when the page draws on a graphics card. Each has to do there what the page did before, one after the other, and they share one card. More follow while there is a lot to do,
+/// as when memory was short at first: on 15 cores that was as fast as any fixed number, for pages that only draw WebGL and for a film with little of it.
+priv const ON_CARD: u64 = 8
 /// How a copy ends that made room for the others.
 priv const EARLY: i32 = 75
 /// How many copies to begin with, out of as many as would be of use. More may follow when these turn out to need little.
@@ -33,7 +36,7 @@ priv fn less_than(seat: u64, most: u64, each: i64) -> bool needs { kilat.js.Vm }
 /// Splits this process for `n` units of work, and comes back in each copy, and here when all of them are done. Nothing when that is of no use, or not possible.
 fn Stage.split(mut s: Stage, n: u64) -> Option<Crew> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
     let most = std.num.min(cores(), n)
-    let size = hands(most)
+    let size = if kilat.gl.carded() { std.num.min(hands(most), ON_CARD) } else { hands(most) }
     if size < 2 || !can_split() { return .None }
     s.page.hush()
     let work = kilat.media.output("mktemp -d").trim().clone()

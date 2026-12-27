@@ -3,9 +3,9 @@ namespace kilat.app
 
 /// Words with a value, words without one, and both kinds of words that only make sense for a browser. A word with `no-` in front turns one without a value off.
 priv const TAKES: str = " composition output out output-dir fps quality format start end crf video-bitrate max-bitrate buffer-size keyframe-interval chroma-subsampling prores-profile resolution variables variables-file batch batch-concurrency gif-loop workers vp9-cpu-used page-motion-blur codec work seat crew since at range samples tolerance frames max-frames timeout most "
-priv const PLAIN: str = " strict strict-all contrast lint-verbose strict-variables quiet json batch-fail-fast first keep-sound review keep no-end full verbose cache "
+priv const PLAIN: str = " strict strict-all contrast lint-verbose strict-variables quiet json batch-fail-fast first keep-sound review keep no-end full verbose cache docker browser-gpu "
 priv const IDLE_TAKES: str = " skill video-frame-format browser-timeout protocol-timeout player-ready-timeout frames-cache-dir max-concurrent-renders hls-segment-seconds port budget max-issues max-transition-samples safe-zone layout frame-check "
-priv const IDLE_PLAIN: str = " docker sdr gpu browser-gpu debug faces craft collapse-static snapshots include-unmounted at-transitions proxy end prepare-media best-effort wait include-outside-files refuse-outside-files resume keep-segments low-memory-mode experimental-fast-capture page-side-compositing "
+priv const IDLE_PLAIN: str = " sdr gpu debug faces craft collapse-static snapshots include-unmounted at-transitions proxy end prepare-media best-effort wait include-outside-files refuse-outside-files resume keep-segments low-memory-mode experimental-fast-capture page-side-compositing "
 
 /// What the user asked for. Numbers below zero and empty texts mean that nothing was said.
 pub struct Order {
@@ -15,6 +15,8 @@ pub struct Order {
     start: f64 = 0.0, end: f64 = -1.0, crf: i64 = -1, rate: str = "", cap: str = "", buffer: str = "", key_every: f64 = 0.0, chroma: str = "420", prores: str = "4444"
     size: str = "", vars: str = "", batch: str = "", batch_jobs: u64 = 1, fail_fast: bool = false, loops: str = "0", cpu_used: str = "4", still: bool = false
     strict: bool = false, strict_vars: bool = false, quiet: bool = false, json: bool = false, jobs: u64 = 0, work: str = "", first: bool = false, seat: u64 = 0, crew: u64 = 0, most: u64 = 0, since: i64 = 0, cache: bool = true, keep: bool = false
+    /// Whether a graphics card may draw WebGL (`kilat.gl.card`).
+    card: i32 = 1
     /// Pictures go through the encoder of this program and not through x264. `BM_ENCODER=x264` forbids it.
     native: bool = true
     at: str = "", range: str = "", samples: str = "", frames: str = "", tolerance: str = "", vars_file: bool = false, contrast: bool = true, lint: bool = false, review: bool = false, keep_names: bool = false, no_end: bool = false, idle: Vec<str> = []
@@ -77,6 +79,9 @@ fn folder_of(p: str) -> str { let k = (try std.text.rfind(p, "/")).ok(); if k is
 pub fn order(args: Vec<str>) -> Order needs { std.sys.Fs, std.sys.Env, kilat.media.Pipe } fails { Wrong } {
     let o = Order {}
     o.kind = args[0].clone()
+    // The words for the graphics card of HyperFrames' browser, and what goes before its own choice.
+    o.card = match std.sys.Env.var("PRODUCER_BROWSER_GPU_MODE") ?? "" { "hardware" => kilat.gl.ANY_CARD, "software" => kilat.gl.NO_CARD, _ => kilat.gl.GOOD_CARD }
+    let docker = false
     let names: Vec<str> = []
     let entry: str = ""
     let var_text: str = ""
@@ -165,9 +170,13 @@ pub fn order(args: Vec<str>) -> Order needs { std.sys.Fs, std.sys.Env, kilat.med
             "review" => { o.review = on }
             "contrast" => { o.contrast = on }
             "lint-verbose" => { o.lint = on }
+            "browser-gpu" => { o.card = if on { kilat.gl.ANY_CARD } else { kilat.gl.NO_CARD } }
+            // The container of HyperFrames has no card, so that a film comes out the same everywhere.
+            "docker" => { docker = on }
             _ => {}
         }
     }
+    if docker { o.card = kilat.gl.NO_CARD }
     // The page: a folder with an index.html, a page file, or a page inside the folder.
     if names.len() > 1 { fail Wrong { title: "Unknown argument", hint: "${args[0]} takes one folder or page, and got ${names.len()}: ${std.text.join(names, ", ")}." } }
     let place: str = if names.len() == 1 { names[0].clone() } else { "." }

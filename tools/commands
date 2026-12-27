@@ -33,7 +33,9 @@ try quiet 0 '[ ! -s $d/out ] && [ ! -s $d/err ]' render page --quiet -q draft -o
 try json-error 2 'js "r[\"ok\"] is False"' render page --json --quality best
 try unknown-word 2 'grep "bogus" $d/err' render page --bogus
 try odd-rate 2 'grep "30000/1001" $d/err' render page --fps 29.97
-try idle-words 0 '[ $(grep -c "ignored" $d/err) = 2 ]' render page --docker --browser-gpu -q draft -o $T/idle-words/x.mp4
+try idle-words 0 '[ $(grep -c "ignored" $d/err) = 2 ]' render page --sdr --debug -q draft -o $T/idle-words/x.mp4
+try card-words 0 '[ $(frames $d/x.mp4) = 24 ] && ! grep "ignored" $d/err' render page --browser-gpu -q draft -o $T/card-words/x.mp4
+try no-card-words 0 '[ $(frames $d/x.mp4) = 24 ] && ! grep "ignored\|graphics card" $d/err' render page --docker --no-browser-gpu -q draft -o $T/no-card-words/x.mp4
 try no-page 2 'grep -i "no composition" $d/err' render $T/batch
 try strict-stops 1 'grep "not supported" $d/err && [ ! -e $d/x.mp4 ]' render faults/unsupported.html --strict -o $T/strict-stops/x.mp4
 try snapshot-at 0 'js "len(r[\"frames\"])==2 and all(os.path.isfile(f[\"path\"]) for f in r[\"frames\"])" && [ -f $d/at-0.25s.png ] && [ -f $d/at-0.5s.png ] && [ $(size $d/at-0.5s.png) = 320,180 ]' snapshot page --at 0.25,0.5 --no-end --keep -o $T/snapshot-at --json --timeout 60000
