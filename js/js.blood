@@ -21,6 +21,7 @@ pub extern service Vm {
     fn split(n: i32, anew: i32) -> i32 = "kjs_split"
     fn gather(wait: i32) -> i32 = "kjs_gather"
     fn spare() -> i64 = "kjs_spare"
+    fn weight() -> i64 = "kjs_weight"
     fn table_raw(path: [u8], n: u64) -> i32 = "kjs_table"
     fn table_gone(path: [u8]) = "kjs_table_gone"
     fn claim(table: i32, k: u64, word: u64) -> i32 = "kjs_claim"

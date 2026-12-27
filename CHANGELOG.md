@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- **Machines that count every byte a program sets aside** (`vm.overcommit_memory=2`) render too. JavaScriptCore set 5 GB aside in each process there, and renders ended with "A drawing process ended", or took more than twice as long because few processes had room.
+
 ## 0.3.0
 
 - **WebGL looks as in HyperFrames.** On Linux with x86-64 it is drawn by ANGLE and SwiftShader, built from the sources of the Chrome that HyperFrames uses. The driver is part of the download. Elsewhere the EGL of the system draws, as before.

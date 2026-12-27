@@ -44,7 +44,16 @@ try snapshot-review-range 0 'js "len(r[\"review\"][\"seams\"])==1 and r[\"review
 try check-clean 0 'js "r[\"ok\"] and r[\"supported\"] and r[\"errors\"]==[]"' check scenes --json
 try check-faults 1 'js "not r[\"ok\"] and all(any(c in e for e in r[\"errors\"]+r[\"warnings\"]) for c in (\"contrast_aa_failure\",\"canvas_overflow\",\"blank_span\",\"page_error\",\"console_error\"))"' check faults --json
 try check-unsupported 1 'js "sorted(u[\"kind\"]+\" \"+u[\"name\"] for u in r[\"unsupported\"] if u[\"effect\"]!=\"harmless\")==sorted(open(\"$T/unsupported.txt\").read().splitlines()) and not r[\"supported\"] and set(r[\"unsupported\"][0])=={\"kind\",\"name\",\"where\",\"count\",\"effect\"}"' check faults/unsupported.html --json --no-contrast
+APP=$T/limited try limited-memory 0 '[ $(frames $d/x.mp4) = 6 ]' render canvases.html -q draft --no-cache -o $T/limited-memory/x.mp4
 try doctor 0 'js "r[\"ok\"] and r[\"renderReady\"] and any(c[\"name\"]==\"FFmpeg\" for c in r[\"checks\"])"' doctor --json
 J
+# As on a machine where memory that is only set aside counts (vm.overcommit_memory=2), and with a page that needs 400 MB. Left alone, JavaScriptCore takes 1 GB for its code on x86-64, and half of what there is for the shapes of objects.
+# On arm64 its library wants 1 GB more for itself. macOS has no such limit.
+[ "$(uname -m)" = aarch64 ] && most=2800000 || most=1700000
+printf '#!/bin/bash\nulimit -v %s 2> /dev/null; exec "%s" "$@"\n' $most "$APP" > limited; chmod +x limited
+cat > canvases.html <<'H'
+<!doctype html><html><body style="margin:0"><div data-composition-id="m" data-start="0" data-duration="0.2" data-width="320" data-height="180" style="width:320px;height:180px;background:#246"></div><script>window.__timelines = {}; window.kept = []
+for (let i = 0; i < 12; i++) { const c = document.createElement('canvas'); c.width = 4000; c.height = 2000; const x = c.getContext('2d'); x.fillRect(0, 0, 4000, 2000); x.getImageData(5, 5, 1, 1); kept.push(c) }</script></body></html>
+H
 echo '{"word":"File","nope":1}' > v.json; echo '[{"name":"one","word":"A"},{"name":"two","word":"B"}]' > rows.json
 grep -v '^$' jobs | tr '\n' '\0' | xargs -0 -P "${JOBS:-3}" -n 1 bash -c 2>&1 | sort > result; grep -v '^ok' result; n=$(grep -c '^ok' result); m=$(grep -c . jobs); echo "$n of $m are right"; [ "$n" = "$m" ]
