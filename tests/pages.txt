@@ -67,7 +67,7 @@ css-nesting 0.999974
 css-property 0.999999
 details 0.999549
 displace-on-boxes 0.999999
-dots-turned-and-scaled 0.972596
+dots-turned-and-scaled 0.999885
 drawing-files-are-strict 0.997938
 drawing-in-the-turn-of-a-tween 1.000000
 drawings-without-lengths-as-masks 0.998792
