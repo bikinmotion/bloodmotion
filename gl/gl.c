@@ -1,5 +1,6 @@
-/* WebGL on the system's own GLES driver. The page writes its calls into one buffer; kgl_run replays the buffer and answers the last call when that one asks something.
-   EGL and GLES are opened on the first context, so pages without WebGL never load them. */
+/* WebGL on a GLES driver. The page writes its calls into one buffer; near_run replays the buffer and answers the last call when that one asks something.
+   EGL and GLES are opened on the first context, so pages without WebGL never load them. card.c, at the end, sends the same calls to a process that holds a graphics card.
+   There one thread works for each page, so everything that belongs to a page is kept per thread. */
 #define _GNU_SOURCE
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -34,10 +35,10 @@
     X(Uniform3uiv) X(Uniform4fv) X(Uniform4iv) X(Uniform4uiv) X(UniformBlockBinding) X(UniformMatrix2fv) X(UniformMatrix2x3fv) X(UniformMatrix2x4fv) X(UniformMatrix3fv) X(UniformMatrix3x2fv) \
     X(UniformMatrix3x4fv) X(UniformMatrix4fv) X(UniformMatrix4x2fv) X(UniformMatrix4x3fv) X(UnmapBuffer) X(UseProgram) X(ValidateProgram) X(VertexAttrib4fv) X(VertexAttribDivisor) X(VertexAttribI4iv) \
     X(VertexAttribI4uiv) X(VertexAttribIPointer) X(VertexAttribPointer) X(Viewport)
-#define EGL_FUNCTIONS(X) X(GetProcAddress) X(QueryString) X(Initialize) X(BindAPI) X(CreateContext) X(DestroyContext) X(MakeCurrent) X(GetCurrentContext)
+#define EGL_FUNCTIONS(X) X(GetProcAddress) X(QueryString) X(Initialize) X(BindAPI) X(CreateContext) X(DestroyContext) X(MakeCurrent) X(GetCurrentContext) X(ReleaseThread)
 
 #define FIELD(n) __typeof__(gl##n) *n;
-static struct { GL_FUNCTIONS(FIELD) PFNGLCLIPCONTROLEXTPROC ClipControl; } gl;
+static struct { GL_FUNCTIONS(FIELD) PFNGLCLIPCONTROLEXTPROC ClipControl; PFNGLGETGRAPHICSRESETSTATUSEXTPROC GetGraphicsResetStatus; } gl;
 #undef FIELD
 #define FIELD(n) __typeof__(egl##n) *n;
 static struct { EGL_FUNCTIONS(FIELD) } egl;
@@ -61,13 +62,16 @@ typedef struct {
     GLuint feedback, corners, spreader, spreader_vao; int32_t using;
     struct { GLuint name; uint8_t kind, tells; } *names; uint32_t n_names;
     int align, row, skip_x, skip_y, rows, skip_z, flip, premultiply;
+    GLenum mistake;
 } Ctx;
-static Ctx *all[256];
-static int n_all;
+static __thread Ctx *all[256];
+static __thread int n_all;
 static EGLDisplay screen;
 static int can_flip, soft, same;
+/* Set in the process that holds a card: that it is one, and whether the driver in it is that of the card. */
+static int holds, on_card;
 
-static uint8_t *reply; static size_t reply_len, reply_cap;
+static __thread uint8_t *reply; static __thread size_t reply_len, reply_cap;
 static void *answer(size_t n) {
     if (n > reply_cap) { reply_cap = n * 2; reply = realloc(reply, reply_cap); }
     reply_len = n;
@@ -80,10 +84,10 @@ static int has(const char *list, const char *word) {
     return 0;
 }
 static int start(EGLDisplay d) { return d && egl.Initialize(d, NULL, NULL) && has(egl.QueryString(d, EGL_EXTENSIONS), "EGL_KHR_surfaceless_context") && has(egl.QueryString(d, EGL_EXTENSIONS), "EGL_KHR_no_config_context"); }
-/* The software driver that Chrome itself draws WebGL with: ANGLE on SwiftShader. */
+/* The software driver that Chrome itself draws WebGL with: ANGLE on SwiftShader. Or the same ANGLE on a graphics card, where not every driver can do what Chrome names as window system. */
 static EGLDisplay browser_screen(void) {
     PFNEGLGETPLATFORMDISPLAYEXTPROC display = (void *)egl.GetProcAddress("eglGetPlatformDisplayEXT");
-    EGLint how[] = { 0x3203 /* type */, 0x3450 /* Vulkan */, 0x3209 /* device */, 0x3487 /* SwiftShader */, 0x348F /* window system */, 0x34A5 /* none */, EGL_NONE };
+    EGLint how[] = { 0x3203 /* type */, 0x3450 /* Vulkan */, 0x3209 /* device */, on_card ? 0x320A /* hardware */ : 0x3487 /* SwiftShader */, 0x348F /* window system */, on_card ? EGL_PLATFORM_SURFACELESS_MESA : 0x34A5 /* none */, EGL_NONE };
     EGLDisplay d = display ? display(0x3202 /* EGL_PLATFORM_ANGLE_ANGLE */, EGL_DEFAULT_DISPLAY, how) : NULL;
     return start(d) ? d : NULL;
 }
@@ -110,30 +114,34 @@ static int load(void *e, void *g) {
 #define LOAD(n) if (!(gl.n = (void *)dlsym(g, "gl" #n)) && !(gl.n = (void *)egl.GetProcAddress("gl" #n))) return 0;
     GL_FUNCTIONS(LOAD)
 #undef LOAD
-    gl.ClipControl = (void *)egl.GetProcAddress("glClipControlEXT");
+    gl.ClipControl = (void *)egl.GetProcAddress("glClipControlEXT"); gl.GetGraphicsResetStatus = (void *)egl.GetProcAddress("glGetGraphicsResetStatusEXT");
     return 1;
+}
+/* A file of the driver Chrome draws WebGL with, which lies beside the program. BM_GL_FROM names another folder, or `system` for whatever this machine has. */
+static int beside(char *to, size_t n, const char *name) {
+    const char *from = getenv("BM_GL_FROM"); if (from && !strcmp(from, "system")) return 0;
+    if (from) return snprintf(to, n, "%s/%s", from, name) < (int)n;
+    ssize_t k = readlink("/proc/self/exe", to, n - 1); while (k > 0 && to[k - 1] != '/') k--;
+    return k > 0 && snprintf(to + k, n - k, "lib/gl/%s", name) < (int)(n - k);
 }
 static int open_driver(void) {
     static int tried;
     if (tried) return screen != NULL;
     tried = 1;
-    const char *share = getenv("BLOOD_THREADS"), *from = getenv("BM_GL_FROM"); int few = share ? atoi(share) : 0; char at[4096], threads[16];
+    const char *share = getenv("BLOOD_THREADS"); int few = share ? atoi(share) : 0; char at[4096], threads[16];
     /* A process that is to split must not start threads. */
     if (few == 1) setenv("BM_GL_ALONE", "1", 0);
-    /* The driver Chrome draws WebGL with lies beside the program. BM_GL_FROM names another folder, or `system` for whatever this machine has. */
-    if (!from) { ssize_t n = readlink("/proc/self/exe", at, sizeof at - 64); while (n > 0 && at[n - 1] != '/') n--; if (n > 0) { strcpy(at + n, "lib/gl"); from = strdup(at); } }
-    if (from && strcmp(from, "system")) {
-        snprintf(at, sizeof at, "%s/libEGL.so", from); void *e = dlopen(at, RTLD_NOW | RTLD_LOCAL);
-        snprintf(at, sizeof at, "%s/libGLESv2.so", from); void *g = dlopen(at, RTLD_NOW | RTLD_LOCAL);
-        if (e && g && load(e, g) && (screen = browser_screen())) return same = 1;
-    }
+    void *e = beside(at, sizeof at, "libEGL.so") ? dlopen(at, RTLD_NOW | RTLD_LOCAL) : NULL, *g = beside(at, sizeof at, "libGLESv2.so") ? dlopen(at, RTLD_NOW | RTLD_LOCAL) : NULL;
+    if (e && g && load(e, g) && (screen = browser_screen())) return same = 1;
+    /* Whoever holds a card has no use for another driver. */
+    if (holds) return 0;
     /* Mesa's software driver: browsers start every shader variable at zero, and shaders rely on it. */
     setenv("glsl_zero_init", "true", 0);
     /* It draws with as many threads as the machine has cores. Beside seven other drawing processes that only gets in the way: two take 14 % less time than eight. */
     if (few > 0) { snprintf(threads, sizeof threads, "%d", few < 2 ? 2 : few); setenv("LP_NUM_THREADS", threads, 0); }
     /* Or it announces that on the terminal. */
     setenv("MESA_DEBUG", "silent", 0);
-    void *e = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL), *g = dlopen("libGLESv2.so.2", RTLD_NOW | RTLD_LOCAL);
+    e = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL); g = dlopen("libGLESv2.so.2", RTLD_NOW | RTLD_LOCAL);
     if (e && g && load(e, g)) screen = find_screen();
     return screen != NULL;
 }
@@ -141,7 +149,7 @@ static int open_driver(void) {
 static int threads(void) { DIR *d = opendir("/proc/self/task"); int n = 0; if (d) { while (readdir(d)) n++; closedir(d); } return n - 2; }
 /* Whether all this goes on working in the copies of a process that splits: nothing is open yet, or the software driver works without threads of its own,
    which are those that draw and those that write compiled shaders to disk. A copy does not have them, and would wait for them forever. */
-int32_t kgl_splits(void) {
+static int32_t near_splits(void) {
 #ifdef __APPLE__
     /* The frameworks of macOS stop a copy that goes on without starting its program again. */
     return 0;
@@ -362,7 +370,7 @@ static void settle(Ctx *c) {
 static void reading(Ctx *c) { if (c->read == c->flat) settle(c); }
 
 /* A drawing buffer of w x h for canvas `id`. The second call for a canvas gives it a new size. Answers 0 when this machine has no usable driver. */
-int32_t kgl_make(uint32_t id, int32_t w, int32_t h, int32_t flags) {
+static int32_t near_make(uint32_t id, int32_t w, int32_t h, int32_t flags) {
     Ctx *c = find(id);
     if (c) { enter(c); if (c->has_store) drop_store(c); c->w = w; c->h = h; c->fresh = c->drawn = 0; return 1; }
     if (n_all == 256 || !open_driver()) return 0;
@@ -390,7 +398,7 @@ int32_t kgl_make(uint32_t id, int32_t w, int32_t h, int32_t flags) {
     gl.Viewport(0, 0, w, h); gl.Scissor(0, 0, w, h);
     return 1;
 }
-void kgl_drop(uint32_t id) {
+static void near_drop(uint32_t id) {
     for (int i = 0; i < n_all; i++) if (all[i]->id == id) {
         Ctx *c = all[i];
         if (egl.GetCurrentContext() == c->egl) egl.MakeCurrent(screen, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -446,7 +454,7 @@ static void bind_frame(Ctx *c, GLenum target, int32_t id) {
 /* The page calls the parts of the drawing buffer by other names than a framebuffer object has. */
 static GLenum part(GLenum e) { return e == GL_BACK || e == GL_COLOR ? GL_COLOR_ATTACHMENT0 : e == GL_DEPTH ? GL_DEPTH_ATTACHMENT : e == GL_STENCIL ? GL_STENCIL_ATTACHMENT : e; }
 static const GLenum *parts(Ctx *c, GLenum target, int n, const int32_t *list) {
-    static GLenum out[16];
+    static __thread GLenum out[16];
     int own = target == GL_READ_FRAMEBUFFER ? c->read == c->flat : c->draw == c->fbo;
     for (int i = 0; i < n && i < 16; i++) out[i] = own ? part(list[i]) : (GLenum)list[i];
     return out;
@@ -481,7 +489,7 @@ static uint16_t half(float v) {
 static uint8_t mul(uint8_t v, uint8_t a) { return (v * a + 127) / 255; }
 static uint8_t unmul(uint8_t v, uint8_t a) { int r = a ? (v * 255 + a / 2) / a : 0; return r > 255 ? 255 : r; }
 
-static uint8_t *room(size_t n) { static uint8_t *p; static size_t cap; if (n > cap) { free(p); cap = n; p = malloc(n); } return p; }
+static uint8_t *room(size_t n) { static __thread uint8_t *p; static __thread size_t cap; if (n > cap) { free(p); cap = n; p = malloc(n); } return p; }
 /* RGBA bytes as the page asked for them. Answers NULL when the picture already is just that. */
 static const uint8_t *convert(Ctx *c, const uint8_t *src, int sw, int w, int h, GLenum format, GLenum type, int premultiplied) {
     int same = premultiplied == !!c->premultiply;
@@ -692,6 +700,33 @@ static int unpack_value(Ctx *c, GLenum what) {
     return 0;
 }
 static void buffer_part(GLenum target, int at, int n) { void *p = gl.MapBufferRange(target, at, n, GL_MAP_READ_BIT); if (p) { memcpy(answer(n), p, n); gl.UnmapBuffer(target); } }
+/* The next mistake of the page. The holder of a card may have come across it first. No memory left on the card is none of the page's: then the holder ends, and the film is made without it. */
+static GLenum mistake(Ctx *c) {
+    GLenum e = gl.GetError();
+    if (holds && (e == GL_OUT_OF_MEMORY || e == GL_CONTEXT_LOST || (gl.GetGraphicsResetStatus && gl.GetGraphicsResetStatus()))) { fprintf(stderr, "The graphics card %s.\n", e == GL_OUT_OF_MEMORY ? "has no memory left" : "gave up"); _exit(1); }
+    if (c->mistake) { e = c->mistake; c->mistake = 0; }
+    return e;
+}
+/* What the software driver says when a page asks how much it can do. A card can do more of most things, and a page that makes use of that would come out another way: with eight samples,
+   with larger pictures, with thick lines. */
+static const int32_t LIMITS[][2] = { { GL_MAX_TEXTURE_SIZE, 8192 }, { GL_MAX_VIEWPORT_DIMS, 8192 }, { GL_MAX_RENDERBUFFER_SIZE, 8192 }, { GL_MAX_CUBE_MAP_TEXTURE_SIZE, 16384 }, { GL_MAX_3D_TEXTURE_SIZE, 2048 },
+    { GL_MAX_ARRAY_TEXTURE_LAYERS, 2048 }, { GL_MAX_SAMPLES, 4 }, { GL_SUBPIXEL_BITS, 4 }, { GL_MAX_VERTEX_ATTRIBS, 16 }, { GL_MAX_VERTEX_UNIFORM_VECTORS, 4096 }, { GL_MAX_FRAGMENT_UNIFORM_VECTORS, 4096 },
+    { GL_MAX_VERTEX_UNIFORM_COMPONENTS, 16384 }, { GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, 16384 }, { GL_MAX_VARYING_VECTORS, 31 }, { GL_MAX_VARYING_COMPONENTS, 124 }, { GL_MAX_VERTEX_OUTPUT_COMPONENTS, 128 },
+    { GL_MAX_FRAGMENT_INPUT_COMPONENTS, 128 }, { GL_MAX_TEXTURE_IMAGE_UNITS, 32 }, { GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, 32 }, { GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, 64 }, { GL_MAX_DRAW_BUFFERS, 8 },
+    { GL_MAX_COLOR_ATTACHMENTS, 8 }, { GL_MAX_VERTEX_UNIFORM_BLOCKS, 14 }, { GL_MAX_FRAGMENT_UNIFORM_BLOCKS, 14 }, { GL_MAX_COMBINED_UNIFORM_BLOCKS, 60 }, { GL_MAX_UNIFORM_BUFFER_BINDINGS, 72 },
+    { GL_MAX_UNIFORM_BLOCK_SIZE, 65536 }, { GL_MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS, 245760 }, { GL_MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS, 245760 }, { GL_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS, 128 } };
+static void hold_back(int32_t what, int n, int32_t *v) {
+    if (!on_card) return;
+    for (size_t i = 0; i < sizeof LIMITS / sizeof *LIMITS; i++) if (LIMITS[i][0] == what) for (int k = 0; k < n; k++) if (v[k] > LIMITS[i][1]) v[k] = LIMITS[i][1];
+    if (what == GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT && v[0] < 256) v[0] = 256;
+}
+static void hold_back_floats(int32_t what, float *v) { if (on_card && what == GL_ALIASED_LINE_WIDTH_RANGE) v[1] = 1; if (on_card && what == GL_ALIASED_POINT_SIZE_RANGE && v[1] > 1023) v[1] = 1023; }
+/* The software driver knows four samples or none. */
+static int samples_for(int n) { return on_card && n > 1 && n < 4 ? 4 : n; }
+static void sample_counts(GLenum target, GLenum format) {
+    GLint n = 0; gl.GetInternalformativ(target, format, GL_NUM_SAMPLE_COUNTS, 1, &n); int32_t *v = answer(n * 4); gl.GetInternalformativ(target, format, GL_SAMPLES, n, v);
+    if (on_card) for (int i = 0; i < n; i++) if (v[i] == 4) { *(int32_t *)answer(4) = 4; return; }
+}
 /* Which of the page's objects is bound at `what`, as its number. */
 static int bound(Ctx *c, GLenum what, int kind) {
     GLint v = 0;
@@ -754,7 +789,7 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     ONE_(frontFace, "i", gl.FrontFace(a[0])) \
     ONE_(generateMipmap, "i", gl.GenerateMipmap(a[0])) \
     ONE_(hint, "ii", gl.Hint(a[0], a[1])) \
-    ONE_(lineWidth, "f", gl.LineWidth(f[0])) \
+    ONE_(lineWidth, "f", gl.LineWidth(on_card && f[0] > 1 ? 1 : f[0])) \
     ONE_(linkProgram, "o", link_program(c, a[0])) \
     ONE_(pixelStorei, "ii", pixel_store(c, a[0], a[1])) \
     ONE_(polygonOffset, "ff", gl.PolygonOffset(f[0], f[1])) \
@@ -806,7 +841,7 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     TWO_(framebufferTextureLayer, "iioii", gl.FramebufferTextureLayer(a[0], a[1], N(2), a[3], a[4])) \
     TWO_(invalidateFramebuffer, "-", gl.InvalidateFramebuffer(a[0], a[1], parts(c, a[0], a[1], a + 2))) \
     TWO_(readBuffer, "i", gl.ReadBuffer(*parts(c, GL_READ_FRAMEBUFFER, 1, a))) \
-    TWO_(renderbufferStorageMultisample, "iiiii", gl.RenderbufferStorageMultisample(a[0], a[1], a[2] == GL_DEPTH_STENCIL ? GL_DEPTH24_STENCIL8 : a[2], a[3], a[4]); deepen(c, a[2], a[3], a[4], 0)) \
+    TWO_(renderbufferStorageMultisample, "iiiii", gl.RenderbufferStorageMultisample(a[0], samples_for(a[1]), a[2] == GL_DEPTH_STENCIL ? GL_DEPTH24_STENCIL8 : a[2], a[3], a[4]); deepen(c, a[2], a[3], a[4], 0)) \
     TWO_(texStorage2D, "iiiii", gl.TexStorage2D(a[0], a[1], a[2], a[3], a[4]); if (a[0] == GL_TEXTURE_2D) deepen(c, a[2], a[3], a[4], 1)) \
     TWO_(texStorage3D, "iiiiii", gl.TexStorage3D(a[0], a[1], a[2], a[3], a[4], a[5])) \
     TWO_(uniformBlockBinding, "oii", gl.UniformBlockBinding(N(0), a[1], a[2])) \
@@ -824,20 +859,20 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     ONE_(bufferPart, "-", buffer_part(a[0], a[1], a[2])) \
     ONE_(extensions, "-", text((char *)gl.GetString(GL_EXTENSIONS))) \
     ONE_(finish, "-", gl.Finish(); answer(0)) \
-    ONE_(floats, "-", gl.GetFloatv(a[0], answer(a[1] * 4))) \
-    ONE_(ints, "-", if (a[0] == GL_SAMPLES || a[0] == GL_SAMPLE_BUFFERS || a[0] == GL_DEPTH_BITS || a[0] == GL_STENCIL_BITS) face(c); else own(c); gl.GetIntegerv(a[0], answer(a[1] * 4)); aim(c)) \
+    ONE_(floats, "-", gl.GetFloatv(a[0], answer(a[1] * 4)); hold_back_floats(a[0], (float *)reply)) \
+    ONE_(ints, "-", if (a[0] == GL_SAMPLES || a[0] == GL_SAMPLE_BUFFERS || a[0] == GL_DEPTH_BITS || a[0] == GL_STENCIL_BITS) face(c); else own(c); gl.GetIntegerv(a[0], answer(a[1] * 4)); hold_back(a[0], a[1], (int32_t *)reply); aim(c)) \
     ONE_(fragData, "-", ANSWER(int32_t) = gl.GetFragDataLocation(N(0), (char *)(a + 1))) \
     ONE_(frameStatus, "-", face(c); ANSWER(int32_t) = gl.CheckFramebufferStatus(a[0]); aim(c)) \
     ONE_(indexed, "-", gl.GetIntegeri_v(a[0], a[1], answer(4)); if (a[2]) *(int32_t *)reply = id_of(c, *(GLint *)reply, a[2])) \
     ONE_(isEnabled, "-", ANSWER(int32_t) = gl.IsEnabled(a[0])) \
-    ONE_(lastError, "-", ANSWER(int32_t) = gl.GetError()) \
+    ONE_(lastError, "-", ANSWER(int32_t) = mistake(c)) \
     ONE_(program, "-", describe_program(N(0), N(0) && c->names[a[0]].tells == 1)) \
     ONE_(programInt, "-", gl.GetProgramiv(N(0), a[1], answer(4))) \
     ONE_(programLog, "-", gl.GetProgramInfoLog(N(0), 65535, NULL, answer(65536))) \
     ONE_(queryValue, "-", gl.GetQueryObjectuiv(N(0), GL_QUERY_RESULT, answer(4))) \
     ONE_(readPixels, "-", read_pixels(c, a)) \
     ONE_(renderbufferInt, "-", gl.GetRenderbufferParameteriv(a[0], a[1], answer(4))) \
-    ONE_(sampleCounts, "-", GLint n = 0; gl.GetInternalformativ(a[0], a[1], GL_NUM_SAMPLE_COUNTS, 1, &n); gl.GetInternalformativ(a[0], a[1], GL_SAMPLES, n, answer(n * 4))) \
+    ONE_(sampleCounts, "-", sample_counts(a[0], a[1])) \
     ONE_(samplerValue, "-", gl.GetSamplerParameterfv(N(0), a[1], answer(4))) \
     ONE_(shaderInt, "-", gl.GetShaderiv(N(0), a[1], answer(4))) \
     ONE_(shaderLog, "-", gl.GetShaderInfoLog(N(0), 65535, NULL, answer(65536))) \
@@ -892,7 +927,7 @@ static void tell(void) {
 }
 
 /* Replays a buffer of calls: number, length in words, arguments. `picture` is the image an upload in this buffer shows. Answers the length of what the last question gave. */
-uint64_t kgl_run(uint32_t id, const uint8_t *calls, size_t n, const uint8_t *picture, size_t picture_n, int32_t pw, int32_t ph) {
+static uint64_t near_run(uint32_t id, const uint8_t *calls, size_t n, const uint8_t *picture, size_t picture_n, int32_t pw, int32_t ph) {
     Ctx *c = find(id);
     reply_len = 0;
     if (!c) return 0;
@@ -916,11 +951,11 @@ uint64_t kgl_run(uint32_t id, const uint8_t *calls, size_t n, const uint8_t *pic
 void kgl_reply_copy(uint8_t *out, size_t n) { if (n <= reply_len) memcpy(out, reply, n); }
 
 /* Whether the page has drawn something the host has not read. */
-int32_t kgl_fresh(uint32_t id) { Ctx *c = find(id); return c && c->fresh; }
-/* The drawing buffer as premultiplied RGBA, top row first. */
-void kgl_read(uint32_t id, uint8_t *out, size_t n) {
+static int32_t near_fresh(uint32_t id) { Ctx *c = find(id); return c && c->fresh; }
+/* The drawing buffer as premultiplied RGBA, top row first. Answers 0 when `out` was left as it was. */
+static int32_t near_read(uint32_t id, uint8_t *out, size_t n) {
     Ctx *c = find(id);
-    if (!c || n < (size_t)c->w * c->h * 4) return;
+    if (!c || n < (size_t)c->w * c->h * 4) return 0;
     enter(c); c->mixed -= c->mixed > 0;
     if (watch && *watch) spent = worked();
     settle(c);
@@ -944,12 +979,36 @@ void kgl_read(uint32_t id, uint8_t *out, size_t n) {
     if ((c->flags & ALPHA) && !(c->flags & PREMULTIPLIED)) for (size_t i = 0; i < (size_t)c->w * c->h * 4; i += 4) for (int k = 0; k < 3; k++) out[i + k] = mul(out[i + k], out[i + 3]);
     c->fresh = 0;
     if (watch && *watch) { note(CALL_COUNT + 1, NULL, 0); tell(); }
+    return 1;
 }
 /* The frame is over. A buffer the page did not ask to keep starts empty after that, and one that rested for a frame gives its memory back. */
-void kgl_end(uint32_t id) {
+static void near_end(uint32_t id) {
     Ctx *c = find(id);
     if (!c || c->flags & KEEP) return;
     if (c->drawn) c->stale = 1;
     else if (c->has_store) { enter(c); drop_store(c); }
     c->drawn = 0;
 }
+/* What a read leaves behind, without the pixels: for a copy that goes through the calls of another page again. */
+static void near_look(uint32_t id) { Ctx *c = find(id); if (!c) return; enter(c); c->mixed -= c->mixed > 0; settle(c); bind_back(c); c->fresh = 0; }
+
+/* Where the calls of this process go: to the driver in it, or to the process that holds a card. */
+static struct { int32_t (*make)(uint32_t, int32_t, int32_t, int32_t); void (*drop)(uint32_t); uint64_t (*run)(uint32_t, const uint8_t *, size_t, const uint8_t *, size_t, int32_t, int32_t);
+    int32_t (*fresh)(uint32_t), (*read)(uint32_t, uint8_t *, size_t); void (*end)(uint32_t); } way = { near_make, near_drop, near_run, near_fresh, near_read, near_end };
+#ifdef __linux__
+#include "card.c"
+#else
+static void choose(void) {}
+void kgl_card(int32_t wish, int32_t how) {}
+void kgl_soon(const uint8_t *text, size_t n) {}
+int32_t kgl_hold(int32_t wish) { return 1; }
+uint64_t kgl_about(void) { answer(0); return 0; }
+int32_t kgl_splits(void) { return near_splits(); }
+int32_t kgl_carded(void) { return 0; }
+#endif
+int32_t kgl_make(uint32_t id, int32_t w, int32_t h, int32_t flags) { choose(); return way.make(id, w, h, flags); }
+void kgl_drop(uint32_t id) { way.drop(id); }
+uint64_t kgl_run(uint32_t id, const uint8_t *calls, size_t n, const uint8_t *picture, size_t picture_n, int32_t pw, int32_t ph) { return way.run(id, calls, n, picture, picture_n, pw, ph); }
+int32_t kgl_fresh(uint32_t id) { return way.fresh(id); }
+void kgl_read(uint32_t id, uint8_t *out, size_t n) { way.read(id, out, n); }
+void kgl_end(uint32_t id) { way.end(id); }

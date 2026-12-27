@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **WebGL on a graphics card**, on Linux with x86-64. A card is used by itself when it works out shaders like the processor, bit for bit. All six cards of NVIDIA that were tried do, from the GTX 1060 to the RTX 5070 Ti. 39 public WebGL pages took 38 seconds in place of 288. `--browser-gpu`, `--no-browser-gpu` and `--docker` mean what they mean in HyperFrames, and `doctor` tells about the card. When a card gives up in the middle, the film is made anew without it.
+- A film no longer waits up to five minutes for a file from the web when an earlier render was stopped while it fetched that file.
+- A cache folder where nothing can be written, as for a user without a home, no longer makes a render fail or wait forever.
 - **Machines that count every byte a program sets aside** (`vm.overcommit_memory=2`) render too. JavaScriptCore set 5 GB aside in each process there, and renders ended with "A drawing process ended", or took more than twice as long because few processes had room.
 
 ## 0.3.0

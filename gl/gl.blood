@@ -11,7 +11,28 @@ pub extern service Gl {
     fn read_raw(id: u32, mut out: [u8]) = "kgl_read"
     fn end(id: u32) = "kgl_end"
     fn splits_raw() -> i32 = "kgl_splits"
+    fn card_raw(wish: i32, how: i32) = "kgl_card"
+    fn soon(text: [u8]) = "kgl_soon"
+    fn hold(wish: i32) -> i32 = "kgl_hold"
+    fn about_raw() -> u64 = "kgl_about"
+    fn carded_raw() -> i32 = "kgl_carded"
 }
+
+/// Whether WebGL may be drawn on a graphics card: never, on one that draws the same pictures, or on any.
+pub const NO_CARD: i32 = 0
+pub const GOOD_CARD: i32 = 1
+pub const ANY_CARD: i32 = 2
+/// Has to be said before a page opens, or no card is used. `piece`: this process draws for a render, which begins again without the card when that gives up. `splits`: it will split.
+/// `quiet`: nothing is told about the card.
+pub fn card(wish: i32, piece: bool, splits: bool, quiet: bool) needs { Gl } { Gl.card_raw(wish, (if piece { 1i32 } else { 0i32 }) + (if splits { 2i32 } else { 0i32 }) + (if quiet { 4i32 } else { 0i32 })) }
+/// How good the card of this machine is, `good`, `odd` or `none`, and its name.
+pub fn about() -> str needs { Gl } {
+    let buf: Vec<u8> = Vec.filled<u8>(Gl.about_raw(), 0)
+    Gl.reply_copy(mut buf)
+    std.text.from_utf8(buf) ?? ""
+}
+/// Whether the page has shown something that a card drew.
+pub fn carded() -> bool needs { Gl } { Gl.carded_raw() == 1 }
 
 /// Gives canvas `id` a drawing buffer of w x h, or the one it has a new size. False when this machine cannot draw WebGL.
 /// `flags`: 1 alpha, 2 depth, 4 stencil, 8 antialias, 16 premultiplied alpha, 32 keep the drawing buffer, 64 WebGL 2.

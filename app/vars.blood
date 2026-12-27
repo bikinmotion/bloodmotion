@@ -29,7 +29,7 @@ struct Task { row: u64, out: str, from: u64, stream: kilat.media.Stream }
 
 /// Renders one film per row, a few at a time, and keeps `manifest.json` up to date.
 fn render_batch(o: Order, args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
-    let p = read_page(o.file, web_home(shelf_home(o), o.work))?
+    let p = read_page(o.file, web_home(shelf_home(o), o.work), o.since)?
     if p.run(VARS, "variables") is .Some(e) { fail Wrong { title: "Render failed", hint: e.clone() } }
     let .Some(b) = (try std.sys.Fs.read(o.batch)).ok() else { fail Wrong { title: "Could not read --batch", hint: "${o.batch} cannot be read." } }
     let cwd = (try std.sys.Fs.resolve(".")).ok() ?? "/"
