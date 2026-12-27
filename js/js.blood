@@ -63,3 +63,14 @@ pub fn bytes(i: i32) -> Vec<u8> needs { Vm } {
     Vm.arg_copy(i, mut buf)
     buf
 }
+
+test "a question that comes up while another is put together leaves that one alone" {
+    provide { Vm } {
+        Vm.open()
+        let first = eval(std.bytes.of_str("__host(1, 'a', { toString() { __host(2, 'x', 'y', 'z', 9); return 'b'; } }, 7)"), "test")
+        assert first == .Asked && num(0) == 2.0 && text(1) == "x" && num(4) == 9.0
+        let second = resume()
+        assert second == .Asked && Vm.argc() == 4 && num(0) == 1.0 && text(1) == "a" && text(2) == "b" && num(3) == 7.0
+        assert resume() == .Done
+    }
+}

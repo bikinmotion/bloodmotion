@@ -96,22 +96,27 @@ static int timed; static double op_time[128]; static long op_count[128];
 static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static JSValueRef host_call(JSContextRef c, JSObjectRef f, JSObjectRef self, size_t argc, const JSValueRef argv[], JSValueRef *bad) {
     (void)f; (void)self;
-    n_args = argc > MAX_ARGS ? MAX_ARGS : argc;
-    for (int i = 0; i < n_args; i++) {
+    /* Objects become words first, through their own `toString`, which may ask something itself. Only then are the arguments written down. */
+    JSValueRef v[MAX_ARGS]; int n = argc > MAX_ARGS ? MAX_ARGS : argc;
+    for (int i = 0; i < n; i++) {
+        v[i] = argv[i]; if (!JSValueIsObject(c, v[i]) || JSValueGetTypedArrayType(c, v[i], bad) < kJSTypedArrayTypeArrayBuffer) continue;
+        JSStringRef s = JSValueToStringCopy(c, v[i], bad); if (!s) return JSValueMakeUndefined(c);
+        v[i] = JSValueMakeString(c, s); JSStringRelease(s);
+    }
+    n_args = n;
+    for (int i = 0; i < n; i++) {
         args[i].bytes = NULL; args[i].len = 0; args[i].num = 0;
-        switch (JSValueGetType(c, argv[i])) {
-        case kJSTypeNumber: case kJSTypeBoolean: args[i].kind = R_NUM; args[i].num = JSValueToNumber(c, argv[i], bad); break;
+        switch (JSValueGetType(c, v[i])) {
+        case kJSTypeNumber: case kJSTypeBoolean: args[i].kind = R_NUM; args[i].num = JSValueToNumber(c, v[i], bad); break;
         case kJSTypeUndefined: args[i].kind = R_UNDEF; break;
         case kJSTypeNull: args[i].kind = R_NULL; break;
-        case kJSTypeObject:
-            if (JSValueGetTypedArrayType(c, argv[i], bad) < kJSTypedArrayTypeArrayBuffer) {
-                JSObjectRef o = (JSObjectRef)argv[i];
-                uint8_t *p = JSObjectGetTypedArrayBytesPtr(c, o, bad);
-                args[i].kind = R_BYTES; args[i].bytes = p ? p + JSObjectGetTypedArrayByteOffset(c, o, bad) : NULL; args[i].len = p ? JSObjectGetTypedArrayByteLength(c, o, bad) : 0;
-                break;
-            } /* fall through */
+        case kJSTypeObject: {
+            JSObjectRef o = (JSObjectRef)v[i];
+            uint8_t *p = JSObjectGetTypedArrayBytesPtr(c, o, bad);
+            args[i].kind = R_BYTES; args[i].bytes = p ? p + JSObjectGetTypedArrayByteOffset(c, o, bad) : NULL; args[i].len = p ? JSObjectGetTypedArrayByteLength(c, o, bad) : 0;
+            break; }
         default: {
-            JSStringRef s = JSValueToStringCopy(c, argv[i], bad);
+            JSStringRef s = JSValueToStringCopy(c, v[i], bad);
             if (!s) return JSValueMakeUndefined(c);
             args[i].kind = R_STR; to_utf8(i, s); JSStringRelease(s); }
         }
@@ -141,9 +146,10 @@ static JSValueRef host_call(JSContextRef c, JSObjectRef f, JSObjectRef self, siz
 static JSValueRef run_call(JSContextRef c, JSObjectRef f, JSObjectRef self, size_t argc, const JSValueRef argv[], JSValueRef *bad) {
     (void)f; (void)self;
     if (argc < 2) return JSValueMakeUndefined(c);
-    JSStringRef code = JSValueToStringCopy(c, argv[0], bad), url = JSValueToStringCopy(c, argv[1], bad);
-    JSValueRef v = JSEvaluateScript(c, code, NULL, url, 1, bad);
-    JSStringRelease(code); JSStringRelease(url);
+    JSStringRef code = JSValueToStringCopy(c, argv[0], bad), url = code ? JSValueToStringCopy(c, argv[1], bad) : NULL;
+    JSValueRef v = url ? JSEvaluateScript(c, code, NULL, url, 1, bad) : NULL;
+    if (code) JSStringRelease(code);
+    if (url) JSStringRelease(url);
     return v ? v : JSValueMakeUndefined(c);
 }
 

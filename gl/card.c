@@ -303,7 +303,7 @@ static int32_t far_make(uint32_t id, int32_t w, int32_t h, int32_t flags) { page
 static void far_drop(uint32_t id) { page = &to_gl; say((Msg){ .what = DROP, .id = id }, NULL, NULL); }
 static uint64_t far_run(uint32_t id, const uint8_t *calls, size_t n, const uint8_t *picture, size_t picture_n, int32_t pw, int32_t ph) {
     /* Only the last call of a buffer can be a question. Everything else goes on without waiting for the card. */
-    int asks = 0; for (const int32_t *p = (const int32_t *)calls, *end = p + n / 4; p + 2 <= end && p + 2 + p[1] <= end; p += 2 + p[1]) asks = p[0] >= OP_attached;
+    int asks = 0; for (const int32_t *p = (const int32_t *)calls, *end = p + n / 4; end - p >= 2 && p[1] >= 0 && p[1] <= end - p - 2; p += 2 + p[1]) asks = p[0] >= OP_attached;
     page = &to_gl; uint64_t k = 0; reply_len = 0; if (picture_n < (size_t)pw * ph * 4) picture_n = 0;
     say((Msg){ .what = RUN, .id = id, .n = n, .picture_n = picture_n, .a = pw, .b = ph, .waits = asks }, calls, picture);
     if (asks && (!take(page->line, &k, sizeof k) || !take(page->line, answer(k), k))) lost();

@@ -11,7 +11,7 @@ const NOTHING = 0, ARRAY = 1, BOUND_BUFFER = 2, PICTURE = 3, IMAGE_DATA = 4;
 const KEEP_ROOM = 1 << 22, PATIENCE = 1 << 20, SKIP = -1;
 
 const OP = {}, plain = [];
-ask(0, LIST).trim().split(' ').forEach((t, op) => { const [n, takes] = t.split(':'), two = n[0] === '2', name = two ? n.slice(1) : n; OP[name] = op; if (takes !== '-') plain.push({ name, takes, two, op }); });
+ask(0, LIST).trim().split(' ').forEach((t, op) => { const [n, takes] = t.split(':'), two = n[0] === '2', name = two ? n.slice(1) : n; OP[name] = op; if (takes[0] !== '-') plain.push({ name, takes, two, op }); });
 
 class WebGLObject { constructor(id) { this._id = id; } }
 const kinds = ['', 'Buffer', 'Texture', 'Framebuffer', 'Renderbuffer', 'VertexArrayObject', 'Program', 'Shader', 'Sampler', 'Query', 'TransformFeedback'].map(n => n && ({ ['WebGL' + n]: class extends WebGLObject {} })['WebGL' + n]);
@@ -226,6 +226,7 @@ class Calls {
     if (typeof source === 'number') { kind = BOUND_BUFFER; size = source; }
     else if (ArrayBuffer.isView(source) || source instanceof ArrayBuffer) { kind = ARRAY; bytes = bytesOf(source, from); size = bytes.length; }
     else if (source && (source.data || !this._state.multiply && (source = bareOf(source) || source).data)) { kind = IMAGE_DATA; bytes = bytesOf(source.data); size = bytes.length; sw = source.width; sh = source.height; }
+    else if (source?.getContext && !(source.width && source.height)) kind = IMAGE_DATA;
     else if (source) { kind = PICTURE; source._ctx?._flush?.(); node = source._id; }
     const p = this._call(OP.upload, 17 + (bytes ? bytes.length + 3 >> 2 : 0)), I = this._i;
     I[p] = sub; I[p + 1] = dims; I[p + 2] = target; I[p + 3] = level; I[p + 4] = internal; I[p + 5] = x; I[p + 6] = y; I[p + 7] = z; I[p + 8] = w; I[p + 9] = h; I[p + 10] = d; I[p + 11] = format; I[p + 12] = type; I[p + 13] = kind; I[p + 14] = size; I[p + 15] = sw; I[p + 16] = sh;
@@ -240,7 +241,7 @@ class Calls {
   _astcProfiles() { return ['ldr']; }
   readPixels(x, y, w, h, format, type, to, from = 0) {
     if (typeof to === 'number') { this._put(OP.readPixels, x, y, w, h, format, type, 1, to); return; }
-    const r = new Uint8Array(this._ask(OP.readPixels, x, y, w, h, format, type, 0, 0)), out = bytesOf(to, from); out.set(r.length > out.length ? r.subarray(0, out.length) : r);
+    const out = bytesOf(to, from); out.set(new Uint8Array(this._ask(OP.readPixels, x, y, w, h, format, type, 0, to ? Math.min(out.length, 2 ** 31 - 1) : -1)));
   }
   getTexParameter(t, k) { const r = this._ask(OP.textureValue, t, k), v = new Float32Array(r)[0]; return k === K.TEXTURE_IMMUTABLE_FORMAT ? !!v : v; }
   getRenderbufferParameter(t, k) { return this._int(OP.renderbufferInt, t, k); }
@@ -274,7 +275,7 @@ class Calls2 extends Calls {
   compressedTexSubImage3D(target, level, x, y, z, w, h, d, format, data, from, count) { this._compressed(1, 3, target, level, 0, x, y, z, w, h, d, format, data, from, count); }
   drawBuffers(l) { this._drawBuffers(l); } invalidateFramebuffer(t, l) { this._put(OP.invalidateFramebuffer, t, l.length, ...l); } invalidateSubFramebuffer() {}
   drawRangeElements(mode, first, last, count, type, at) { this.drawElements(mode, count, type, at); }
-  clearBufferfv(b, i, v, from = 0) { const n = b === K.COLOR ? 4 : 1, p = this._call(OP.clearBufferfv, 2 + n); this._i[p] = b; this._i[p + 1] = i; for (let k = 0; k < n; k++) this._f[p + 2 + k] = v[from + k]; }
+  clearBufferfv(b, i, v, from = 0) { const n = Math.max(0, Math.min(b === K.COLOR ? 4 : 1, v.length - from)), p = this._call(OP.clearBufferfv, 2 + n); this._i[p] = b; this._i[p + 1] = i; for (let k = 0; k < n; k++) this._f[p + 2 + k] = v[from + k]; }
   clearBufferiv(b, i, v, from = 0) { this._put(OP.clearBufferiv, b, i, ...Array.from(v).slice(from, from + 4)); } clearBufferuiv(b, i, v, from = 0) { this._put(OP.clearBufferuiv, b, i, ...Array.from(v).slice(from, from + 4)); }
   vertexAttribI4iv(i, v) { this.vertexAttribI4i(i, v[0], v[1], v[2], v[3]); } vertexAttribI4uiv(i, v) { this.vertexAttribI4ui(i, v[0], v[1], v[2], v[3]); }
   getBufferSubData(target, at, to, from = 0, count = 0) { const out = bytesOf(to, from, count); out.set(new Uint8Array(this._ask(OP.bufferPart, target, at, out.length))); }

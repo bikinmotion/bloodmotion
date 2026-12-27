@@ -493,7 +493,7 @@ static float from_half(uint16_t h) {
 static int32_t gpu_show(uint32_t id, uint8_t *out, size_t room, int opaque) {
     Sheet *s = NULL; for (int i = 0; i < 64; i++) if (sheets[i].id == id) s = &sheets[i];
     WGPUTexture t = s ? s->now ? s->now : s->shown : NULL; if (!t || room < (size_t)s->w * s->h * 4) return 0;
-    uint32_t size = s->format == WGPUTextureFormat_RGBA16Float ? 8 : 4, row = (s->w * size + 255) & ~255u; uint64_t n = (uint64_t)row * s->h;
+    uint32_t size = s->format == WGPUTextureFormat_RGBA16Float ? 8 : 4, row = (s->w * size + 255) & ~255u; uint64_t n = (uint64_t)row * s->h; if (!n) return 0;
     if (n > basket_n) {
         if (basket) { wg.BufferDestroy(basket); wg.BufferRelease(basket); }
         basket = wg.DeviceCreateBuffer(device, &(WGPUBufferDescriptor){ .size = n, .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst }); basket_n = n;

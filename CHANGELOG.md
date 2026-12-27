@@ -11,6 +11,9 @@
 - A film no longer waits up to five minutes for a file from the web when an earlier render was stopped while it fetched that file.
 - A cache folder where nothing can be written, as for a user without a home, no longer makes a render fail or wait forever.
 - **Machines that count every byte a program sets aside** (`vm.overcommit_memory=2`) render too. JavaScriptCore set 5 GB aside in each process there, and renders ended with "A drawing process ended", or took more than twice as long because few processes had room.
+- **Mistakes in WebGL calls are answered as in Chrome.** A call that asks for more than its picture, array or buffer holds gets the same error there and does nothing. The program looks at every size in a call first now, so this version is worth taking, above all for those who render pages they did not write.
+- A part of a picture that is turned over on its way into a WebGL texture is the part that Chrome takes.
+- The first draw with indices on an antialiased canvas no longer leaves an error behind that the page did not make.
 
 ## 0.3.0
 

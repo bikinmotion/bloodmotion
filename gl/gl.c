@@ -47,6 +47,10 @@ enum { NO_KIND, BUFFER, TEXTURE, FRAMEBUFFER, RENDERBUFFER, VERTEX_ARRAY, PROGRA
 enum { ALPHA = 1, DEPTH = 2, STENCIL = 4, SMOOTH = 8, PREMULTIPLIED = 16, KEEP = 32, TWO = 64 };
 /* Where the pixels of a texture upload come from. PICTURE is what the host attached, premultiplied. IMAGE_DATA is straight RGBA in the buffer. */
 enum { NOTHING, ARRAY, BOUND_BUFFER, PICTURE, IMAGE_DATA };
+/* No picture is wider or higher than this. */
+enum { LARGEST = 1 << 16 };
+/* For sums of sizes that a page made up. */
+typedef __int128 Wide;
 
 typedef struct {
     uint32_t id; EGLContext egl;
@@ -62,6 +66,8 @@ typedef struct {
     GLuint feedback, corners, spreader, spreader_vao; int32_t using;
     struct { GLuint name; uint8_t kind, tells; } *names; uint32_t n_names;
     int align, row, skip_x, skip_y, rows, skip_z, flip, premultiply;
+    /* `loose`: this driver does not look itself whether corners and indices come from a buffer. */
+    int loose;
     GLenum mistake;
 } Ctx;
 static __thread Ctx *all[256];
@@ -72,11 +78,14 @@ static int can_flip, soft, same;
 static int holds, on_card;
 
 static __thread uint8_t *reply; static __thread size_t reply_len, reply_cap;
+/* Room for what a question gets, filled with zeros, and some more behind it. */
 static void *answer(size_t n) {
-    if (n > reply_cap) { reply_cap = n * 2; reply = realloc(reply, reply_cap); }
+    if (n + 4096 > reply_cap) { reply_cap = n + n / 2 + 4096; if (!(reply = realloc(reply, reply_cap))) { fprintf(stderr, "No memory left for WebGL.\n"); _exit(1); } }
     reply_len = n;
-    return n ? memset(reply, 0, n) : reply;
+    return memset(reply, 0, n);
 }
+/* A mistake of the page that was found before the driver saw it. */
+static int wrong(Ctx *c, GLenum e) { if (!c->mistake) c->mistake = e; return 0; }
 
 static int has(const char *list, const char *word) {
     size_t n = strlen(word);
@@ -283,6 +292,8 @@ static void drawing(Ctx *c) { if (c->draw != c->fbo) return; ready(c); promote(c
    vertex shader itself, which runs once more without drawing. */
 static int covers(Ctx *c, GLenum mode, int first, int count, GLenum type, const void *at) {
     if (count < 3 || count > 6 || (mode == GL_TRIANGLES ? count % 3 : count > 4) || !(mode == GL_TRIANGLES || mode == GL_TRIANGLE_STRIP || mode == GL_TRIANGLE_FAN)) return 0;
+    /* A driver of OpenGL ES 3.0 refuses indices while corners are written down, and the page would hear of it. */
+    if (type && !c->loose) return 0;
     if (c->watched || c->using <= 0 || (uint32_t)c->using >= c->n_names || !c->names[c->using].tells) return 0;
     if (gl.IsEnabled(GL_DEPTH_TEST) || gl.IsEnabled(GL_STENCIL_TEST) || gl.IsEnabled(GL_SAMPLE_COVERAGE) || gl.IsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE)) return 0;
     GLint had, had_buffer; int n = mode == GL_TRIANGLES ? count : (count - 2) * 3; float v[6][4], x[6], y[6];
@@ -372,18 +383,19 @@ static void reading(Ctx *c) { if (c->read == c->flat) settle(c); }
 /* A drawing buffer of w x h for canvas `id`. The second call for a canvas gives it a new size. Answers 0 when this machine has no usable driver. */
 static int32_t near_make(uint32_t id, int32_t w, int32_t h, int32_t flags) {
     Ctx *c = find(id);
+    w = w < 1 ? 1 : w > LARGEST ? LARGEST : w; h = h < 1 ? 1 : h > LARGEST ? LARGEST : h;
     if (c) { enter(c); if (c->has_store) drop_store(c); c->w = w; c->h = h; c->fresh = c->drawn = 0; return 1; }
     if (n_all == 256 || !open_driver()) return 0;
     egl.BindAPI(EGL_OPENGL_ES_API);
     EGLint safe[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT, EGL_TRUE, EGL_NONE }, plain[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE };
-    /* Like Chrome's: variables and textures nobody filled start at zero, and an index past the end of an array is held back in the shader itself. */
-    EGLint firm[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT, EGL_TRUE, 0x34F8 /* hardened */, EGL_TRUE, 0x3453 /* robust resource initialization */, EGL_TRUE, EGL_NONE };
-    EGLContext e = same ? egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, firm) : NULL;
+    /* Like Chrome's: variables and textures nobody filled start at zero, an index past the end of an array is held back in the shader itself, and a draw without a buffer is a mistake. */
+    EGLint firm[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT, EGL_TRUE, 0x34F8 /* hardened */, EGL_TRUE, 0x3453 /* robust resource initialization */, EGL_TRUE, 0x3452 /* client arrays */, EGL_FALSE, EGL_NONE };
+    EGLContext e = same ? egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, firm) : NULL; int loose = !e;
     if (!e) e = egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, safe);
     if (!e) e = egl.CreateContext(screen, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, plain);
     if (!e) return 0;
     c = all[n_all++] = calloc(1, sizeof *c);
-    c->id = id; c->egl = e; c->w = w; c->h = h; c->flags = flags; c->align = 4;
+    c->id = id; c->egl = e; c->w = w; c->h = h; c->flags = flags; c->align = 4; c->loose = loose;
     enter(c);
     can_flip = has((const char *)gl.GetString(GL_EXTENSIONS), "GL_ANGLE_pack_reverse_row_order");
     const char *who = (const char *)gl.GetString(GL_RENDERER); soft = who && strstr(who, "llvmpipe") != NULL;
@@ -412,7 +424,8 @@ static void near_drop(uint32_t id) {
 static GLuint name_of(Ctx *c, int32_t id) { return id > 0 && (uint32_t)id < c->n_names ? c->names[id].name : 0; }
 static int32_t id_of(Ctx *c, GLuint name, int kind) { if (name) for (uint32_t i = 1; i < c->n_names; i++) if (c->names[i].name == name && c->names[i].kind == kind) return i; return 0; }
 static void create(Ctx *c, uint32_t id, int kind, GLenum type) {
-    if (id >= c->n_names) { uint32_t n = id * 2 + 64; c->names = realloc(c->names, n * sizeof *c->names); memset(c->names + c->n_names, 0, (n - c->n_names) * sizeof *c->names); c->n_names = n; }
+    if (id > 1u << 24) return;
+    if (id >= c->n_names) { uint32_t n = id * 2 + 64; void *p = realloc(c->names, n * sizeof *c->names); if (!p) return; c->names = p; memset(c->names + c->n_names, 0, (n - c->n_names) * sizeof *c->names); c->n_names = n; }
     GLuint v = 0;
     switch (kind) {
     case BUFFER: gl.GenBuffers(1, &v); break;
@@ -453,21 +466,23 @@ static void bind_frame(Ctx *c, GLenum target, int32_t id) {
 }
 /* The page calls the parts of the drawing buffer by other names than a framebuffer object has. */
 static GLenum part(GLenum e) { return e == GL_BACK || e == GL_COLOR ? GL_COLOR_ATTACHMENT0 : e == GL_DEPTH ? GL_DEPTH_ATTACHMENT : e == GL_STENCIL ? GL_STENCIL_ATTACHMENT : e; }
+enum { PARTS = 17 };
+/* Not more than PARTS of them, which is more than any driver takes. */
 static const GLenum *parts(Ctx *c, GLenum target, int n, const int32_t *list) {
-    static __thread GLenum out[16];
+    static __thread GLenum out[PARTS];
     int own = target == GL_READ_FRAMEBUFFER ? c->read == c->flat : c->draw == c->fbo;
-    for (int i = 0; i < n && i < 16; i++) out[i] = own ? part(list[i]) : (GLenum)list[i];
+    for (int i = 0; i < n && i < PARTS; i++) out[i] = own ? part(list[i]) : (GLenum)list[i];
     return out;
 }
 
-/* Pixels */
+/* Pixels. What is not known here counts as the largest there is, as the driver may know it. */
 static int channels(GLenum f) {
     switch (f) {
-    case GL_RGBA: case GL_RGBA_INTEGER: return 4;
-    case GL_RGB: case GL_RGB_INTEGER: return 3;
+    case GL_RED: case GL_RED_INTEGER: case GL_ALPHA: case GL_LUMINANCE: case GL_DEPTH_COMPONENT: case GL_DEPTH_STENCIL: return 1;
     case GL_RG: case GL_RG_INTEGER: case GL_LUMINANCE_ALPHA: return 2;
+    case GL_RGB: case GL_RGB_INTEGER: return 3;
     }
-    return 1;
+    return 4;
 }
 static int pixel_bytes(GLenum f, GLenum t) {
     switch (t) {
@@ -475,9 +490,10 @@ static int pixel_bytes(GLenum f, GLenum t) {
     case GL_UNSIGNED_SHORT: case GL_SHORT: case GL_HALF_FLOAT: return channels(f) * 2;
     case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: return channels(f) * 4;
     case GL_UNSIGNED_SHORT_5_6_5: case GL_UNSIGNED_SHORT_4_4_4_4: case GL_UNSIGNED_SHORT_5_5_5_1: return 2;
+    case GL_UNSIGNED_INT_24_8: case GL_UNSIGNED_INT_2_10_10_10_REV: case GL_UNSIGNED_INT_10F_11F_11F_REV: case GL_UNSIGNED_INT_5_9_9_9_REV: return 4;
     case GL_FLOAT_32_UNSIGNED_INT_24_8_REV: return 8;
     }
-    return 4;
+    return channels(f) * 4;
 }
 static uint16_t half(float v) {
     union { float f; uint32_t u; } x = { v };
@@ -489,27 +505,30 @@ static uint16_t half(float v) {
 static uint8_t mul(uint8_t v, uint8_t a) { return (v * a + 127) / 255; }
 static uint8_t unmul(uint8_t v, uint8_t a) { int r = a ? (v * 255 + a / 2) / a : 0; return r > 255 ? 255 : r; }
 
-static uint8_t *room(size_t n) { static __thread uint8_t *p; static __thread size_t cap; if (n > cap) { free(p); cap = n; p = malloc(n); } return p; }
-/* RGBA bytes as the page asked for them. Answers NULL when the picture already is just that. */
-static const uint8_t *convert(Ctx *c, const uint8_t *src, int sw, int w, int h, GLenum format, GLenum type, int premultiplied) {
-    int same = premultiplied == !!c->premultiply;
-    if (!same) { same = 1; for (int y = 0; y < h && same; y++) for (int x = 0; x < w; x++) if (src[((size_t)y * sw + x) * 4 + 3] != 255) { same = 0; break; } }
-    int plain = format == GL_RGBA && type == GL_UNSIGNED_BYTE, bytes = pixel_bytes(format, type), n = channels(format);
-    if (same && plain && sw == w && !c->flip) return src;
-    uint8_t *out = room((size_t)w * h * bytes);
-    uint8_t *line = malloc(w * 4);
-    for (int y = 0; y < h; y++) {
-        const uint8_t *s = src + (size_t)(c->flip ? h - 1 - y : y) * sw * 4;
-        uint8_t *d = out + (size_t)y * w * bytes;
+static uint8_t *room(size_t n) { static __thread uint8_t *p; static __thread size_t cap; if (n > cap) { free(p); p = malloc(n); cap = p ? n : 0; } return p; }
+/* `w` x `h` pixels of a picture, RGBA bytes, for each of `deep` layers, as the page asked for them. The layers lie `apart` rows from each other. Chrome turns the whole picture over before it takes
+   a part of it. Gives NULL when there is no memory. */
+static const uint8_t *convert(Ctx *c, const uint8_t *src, int sw, int sh, int w, int h, int deep, int apart, GLenum format, GLenum type, int premultiplied) {
+#define ROW(i) (src + ((size_t)(c->flip ? sh - 1 - (c->skip_y + (int)(i / h) * apart + (int)(i % h)) : c->skip_y + (int)(i / h) * apart + (int)(i % h)) * sw + c->skip_x) * 4)
+    int same = premultiplied == !!c->premultiply, plain = format == GL_RGBA && type == GL_UNSIGNED_BYTE, n = channels(format); size_t rows = (size_t)h * deep, line = (size_t)w * pixel_bytes(format, type);
+    if (!same) { same = 1; for (size_t i = 0; i < rows && same; i++) { const uint8_t *s = ROW(i); for (int x = 0; x < w; x++) if (s[x * 4 + 3] != 255) { same = 0; break; } } }
+    if (same && plain && sw == w && !c->flip && (deep == 1 || apart == h)) return ROW((size_t)0);
+    uint8_t *out = room(rows * line), *other = malloc((size_t)w * 4);
+    if (!out || !other) { free(other); return NULL; }
+    /* Of other types nothing is written below. */
+    if (type != GL_UNSIGNED_BYTE && type != GL_FLOAT && type != GL_HALF_FLOAT && type != GL_UNSIGNED_SHORT_5_6_5 && type != GL_UNSIGNED_SHORT_4_4_4_4 && type != GL_UNSIGNED_SHORT_5_5_5_1) memset(out, 0, rows * line);
+    for (size_t i = 0; i < rows; i++) {
+        const uint8_t *s = ROW(i);
+        uint8_t *d = out + i * line;
         if (!same) {
             for (int x = 0; x < w * 4; x += 4) {
                 uint8_t a = s[x + 3];
-                for (int k = 0; k < 3; k++) line[x + k] = premultiplied ? unmul(s[x + k], a) : mul(s[x + k], a);
-                line[x + 3] = a;
+                for (int k = 0; k < 3; k++) other[x + k] = premultiplied ? unmul(s[x + k], a) : mul(s[x + k], a);
+                other[x + 3] = a;
             }
-            s = line;
+            s = other;
         }
-        if (plain) { memcpy(d, s, w * 4); continue; }
+        if (plain) { memcpy(d, s, line); continue; }
         for (int x = 0; x < w; x++, s += 4) {
             uint8_t v[4] = { s[0], s[1], s[2], s[3] };
             if (format == GL_ALPHA) v[0] = s[3];
@@ -524,14 +543,15 @@ static const uint8_t *convert(Ctx *c, const uint8_t *src, int sw, int w, int h, 
             if (type == GL_UNSIGNED_SHORT_5_5_5_1) ((uint16_t *)d)[x] = v[0] >> 3 << 11 | v[1] >> 3 << 6 | v[2] >> 3 << 1 | v[3] >> 7;
         }
     }
-    free(line);
+    free(other);
     return out;
+#undef ROW
 }
 /* Turns and multiplies the rows of a typed array, which GLES does not offer. */
 static const uint8_t *arrange(Ctx *c, const uint8_t *src, size_t stride, int w, int h, GLenum format, GLenum type) {
     int bytes = pixel_bytes(format, type), n = channels(format);
     uint8_t *out = room((size_t)w * h * bytes);
-    for (int y = 0; y < h; y++) {
+    for (int y = 0; out && y < h; y++) {
         uint8_t *d = out + (size_t)y * w * bytes;
         memcpy(d, src + (size_t)(c->flip ? h - 1 - y : y) * stride, (size_t)w * bytes);
         if (!c->premultiply || (format != GL_RGBA && format != GL_LUMINANCE_ALPHA)) continue;
@@ -557,51 +577,59 @@ static void old_format(GLint *internal, GLenum *format, GLenum *type) {
     if (*internal == GL_DEPTH_COMPONENT) *internal = *type == GL_UNSIGNED_SHORT ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
 }
 typedef struct { int32_t sub, dims; GLenum target; int32_t level, internal, x, y, z, w, h, d; GLenum format, type; int32_t from, size, sw, sh; uint8_t data[]; } Upload;
-static void upload(Ctx *c, const Upload *u, const uint8_t *picture, int pw, int ph) {
-    GLint internal = u->internal; GLenum format = u->format, type = u->type;
+/* `left` bytes come after `u`. What Chrome looks at before it asks its driver is looked at here, with the same answers. */
+static void upload(Ctx *c, const Upload *u, size_t left, const uint8_t *picture, int pw, int ph) {
+    GLint internal = u->internal, bound = 0; GLenum format = u->format, type = u->type;
     if (!(c->flags & TWO)) old_format(&internal, &format, &type);
-    int w = u->w, h = u->h, d = u->d, tight = 1;
-    const void *px = NULL;
-    if (u->from == PICTURE || u->from == IMAGE_DATA) {
-        int sw = u->from == PICTURE ? pw : u->sw, sh = u->from == PICTURE ? ph : u->sh;
-        const uint8_t *src = u->from == PICTURE ? picture : u->data;
-        if (w < 0) { w = sw; h = sh; }
-        if (!src || sw < 1 || w + c->skip_x > sw || h + c->skip_y > sh) return;
-        px = convert(c, src + ((size_t)c->skip_y * sw + c->skip_x) * 4, sw, w, h, format, type, u->from == PICTURE);
-    } else if (u->from == ARRAY) {
-        size_t bytes = pixel_bytes(format, type), line = (size_t)(c->row ? c->row : w) * bytes, stride = (line + c->align - 1) / c->align * c->align;
-        size_t start = (size_t)c->skip_y * stride + c->skip_x * bytes, sheet = u->dims == 3 ? (size_t)(c->rows ? c->rows : h) * stride : 0;
-        size_t need = w > 0 && h > 0 && d > 0 ? start + (d - 1 + (u->dims == 3 ? c->skip_z : 0)) * sheet + (h - 1) * stride + w * bytes : 0;
-        if (need > (size_t)u->size) return;
-        tight = u->dims == 2 && (c->flip || c->premultiply) && w > 0 && h > 0;
-        px = tight ? arrange(c, u->data + start, stride, w, h, format, type) : u->data;
-    } else if (u->from == BOUND_BUFFER) { px = (void *)(intptr_t)u->size; tight = 0; }
-    GLint bound = 0;
-    if (u->from != BOUND_BUFFER) { gl.GetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &bound); if (bound) gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0); }
+    gl.GetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &bound);
+    /* Layers from nowhere come from the start of the buffer when one is bound. */
+    int layers = u->dims == 3, from = u->from == NOTHING && layers && bound ? BOUND_BUFFER : u->from, drawn = from == PICTURE || from == IMAGE_DATA, sw = from == PICTURE ? pw : u->sw, sh = from == PICTURE ? ph : u->sh;
+    int w = u->w, h = u->h, d = layers ? u->d : 1, turned = c->flip || c->premultiply, tight = 1;
+    const uint8_t *src = from == PICTURE ? picture : u->data; const void *px = NULL;
+    if (u->sub && from == NOTHING) { wrong(c, layers || bound ? GL_INVALID_OPERATION : GL_INVALID_VALUE); return; }
+    if (drawn && w == -1 && h == -1) { w = sw; h = sh; }
+    if (w < 0 || h < 0 || d < 0 || w > LARGEST || h > LARGEST || d > LARGEST || (from == BOUND_BUFFER && u->size < 0) || (drawn && (!src || sw < 1 || sh < 1))) { wrong(c, GL_INVALID_VALUE); return; }
+    /* `across` pixels make a row of the source and `down` rows a layer. An upload may not take more than that of either. */
+    Wide bytes = pixel_bytes(format, type), across = c->row ? c->row : w, down = layers && c->rows ? c->rows : h, stride = (across * bytes + c->align - 1) / c->align * c->align, start = c->skip_y * stride + c->skip_x * bytes;
+    int fits = !!bound == (from == BOUND_BUFFER);
+    if (from == ARRAY || from == BOUND_BUFFER) fits = fits && c->skip_x + (Wide)w <= across && !(turned && (layers || bound)) && (!layers || c->skip_y + (Wide)h <= down);
+    if (from == ARRAY) fits = fits && u->size >= 0 && (size_t)u->size <= left && (!w || !h || !d || start + (d - 1 + (layers ? (Wide)c->skip_z : 0)) * down * stride + (h - 1) * stride + w * bytes <= u->size);
+    if (drawn) fits = fits && d > 0 && c->skip_x + (Wide)w <= sw && c->skip_y + (d - 1) * down + h <= sh && (from == PICTURE || (Wide)sw * sh * 4 <= (Wide)left);
+    if (!fits) { wrong(c, GL_INVALID_OPERATION); return; }
+    if (from == BOUND_BUFFER) { px = (void *)(intptr_t)u->size; tight = 0; }
+    else if (from == ARRAY) { tight = !layers && turned && w && h; px = tight ? arrange(c, src + (size_t)start, (size_t)stride, w, h, format, type) : src; }
+    else if (drawn && w && h) px = convert(c, src, sw, sh, w, h, d, (int)down, format, type, from == PICTURE);
+    /* No memory, which is also what Chrome says to a part of a picture without width or height. */
+    if (!px && (drawn || (from == ARRAY && w && h))) { wrong(c, GL_OUT_OF_MEMORY); return; }
     unpack(c, tight);
-    if (u->dims == 3) { if (u->sub) gl.TexSubImage3D(u->target, u->level, u->x, u->y, u->z, w, h, d, format, type, px); else gl.TexImage3D(u->target, u->level, internal, w, h, d, 0, format, type, px); }
+    if (layers) { if (u->sub) gl.TexSubImage3D(u->target, u->level, u->x, u->y, u->z, w, h, d, format, type, px); else gl.TexImage3D(u->target, u->level, internal, w, h, d, 0, format, type, px); }
     else if (u->sub) gl.TexSubImage2D(u->target, u->level, u->x, u->y, w, h, format, type, px);
-    else { gl.TexImage2D(u->target, u->level, internal, w, h, 0, format, type, px); if (!px && u->from != BOUND_BUFFER && !u->level && u->target == GL_TEXTURE_2D) deepen(c, internal, w, h, 1); }
-    if (bound) gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, bound);
+    else { gl.TexImage2D(u->target, u->level, internal, w, h, 0, format, type, px); if (from == NOTHING && !u->level && u->target == GL_TEXTURE_2D) deepen(c, internal, w, h, 1); }
 }
-static void compressed(const Upload *u) {
+static void compressed(Ctx *c, const Upload *u, size_t left) {
+    if (u->size < 0 || (size_t)u->size > left) { wrong(c, GL_INVALID_VALUE); return; }
     if (u->dims == 3 && u->sub) gl.CompressedTexSubImage3D(u->target, u->level, u->x, u->y, u->z, u->w, u->h, u->d, u->format, u->size, u->data);
     else if (u->dims == 3) gl.CompressedTexImage3D(u->target, u->level, u->internal, u->w, u->h, u->d, 0, u->size, u->data);
     else if (u->sub) gl.CompressedTexSubImage2D(u->target, u->level, u->x, u->y, u->w, u->h, u->format, u->size, u->data);
     else gl.CompressedTexImage2D(u->target, u->level, u->internal, u->w, u->h, 0, u->size, u->data);
 }
+/* Into a buffer (a[6]) from byte a[7] on, or into an array of the page that has a[7] bytes. */
 static void read_pixels(Ctx *c, const int32_t *a) {
-    GLenum type = a[5] == GL_HALF_FLOAT_OES ? GL_HALF_FLOAT : a[5];
+    GLenum type = a[5] == GL_HALF_FLOAT_OES ? GL_HALF_FLOAT : a[5]; GLint align, row, x, y, bound = 0; int w = a[2], h = a[3];
     reading(c);
-    if (a[6]) { gl.ReadPixels(a[0], a[1], a[2], a[3], a[4], type, (void *)(intptr_t)a[7]); return; }
-    GLint align, row, x, y;
+    if (w < 0 || h < 0 || a[7] < 0) { wrong(c, GL_INVALID_VALUE); return; }
+    gl.GetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &bound); if (!bound != !a[6]) { wrong(c, GL_INVALID_OPERATION); return; }
+    if (bound) { gl.ReadPixels(a[0], a[1], w, h, a[4], type, (void *)(intptr_t)a[7]); return; }
     gl.GetIntegerv(GL_PACK_ALIGNMENT, &align); gl.GetIntegerv(GL_PACK_ROW_LENGTH, &row); gl.GetIntegerv(GL_PACK_SKIP_PIXELS, &x); gl.GetIntegerv(GL_PACK_SKIP_ROWS, &y);
-    if (a[2] < 1 || a[3] < 1) return;
-    size_t bytes = pixel_bytes(a[4], type), stride = ((row ? row : a[2]) * bytes + align - 1) / align * align;
-    gl.ReadPixels(a[0], a[1], a[2], a[3], a[4], type, answer((y + a[3] - 1) * stride + (x + a[2]) * bytes));
+    if (!w || !h) return;
+    Wide bytes = pixel_bytes(a[4], type), across = row ? row : w, stride = (across * bytes + align - 1) / align * align, need = (y + (Wide)h - 1) * stride + (x + (Wide)w) * bytes;
+    if (x + (Wide)w > across || need > a[7]) { wrong(c, GL_INVALID_OPERATION); return; }
+    gl.ReadPixels(a[0], a[1], w, h, a[4], type, answer((size_t)need));
 }
 
 /* Programs */
+/* The text at the end of a call. One that goes on past the call counts as empty. */
+static const char *text_in(const int32_t *a, int words) { return words > 0 && memchr(a, 0, (size_t)words * 4) ? (const char *)a : ""; }
 static void text(const char *s) { size_t n = s ? strlen(s) : 0; memcpy(answer(n), s ? s : "", n); }
 /* Everything a page may ask about a linked program, in one answer. */
 static void describe_program(GLuint p, int ours) {
@@ -644,9 +672,9 @@ static void describe_program(GLuint p, int ours) {
     fprintf(page, "]}");
     fclose(page); text(all_of_it); free(all_of_it);
 }
-static void varyings(GLuint p, GLenum mode, int n, char *s) {
+static void varyings(GLuint p, GLenum mode, int n, const char *s, size_t left) {
     const char *list[64];
-    for (int i = 0; i < n && i < 64; i++) { list[i] = s; s += strlen(s) + 1; }
+    for (int i = 0; i < n && i < 64; i++) { const char *stop = left ? memchr(s, 0, left) : NULL; list[i] = stop ? s : ""; size_t k = stop ? stop - s + 1 : left; s += k; left -= k; }
     gl.TransformFeedbackVaryings(p, n < 64 ? n : 64, list, mode);
 }
 /* Links a program so that the corners it makes can be read, unless the page wants something of the kind itself. */
@@ -658,12 +686,14 @@ static void link_program(Ctx *c, int32_t id) {
     if (c->names[id].tells == 1) { gl.GetProgramiv(p, GL_LINK_STATUS, &good); if (!good) { gl.TransformFeedbackVaryings(p, 0, corner, GL_INTERLEAVED_ATTRIBS); c->names[id].tells = 0; gl.LinkProgram(p); } }
 }
 /* `n` numbers for a uniform of `size` parts; kind 0 is float, 1 int, 2 unsigned. */
-static void uniform(int at, int kind, int size, int n, const void *v) {
+static void uniform(Ctx *c, int at, int kind, int size, int n, const void *v) {
+    if (size < 1 || n < size || n % size) { wrong(c, GL_INVALID_VALUE); return; }
 #define SIZE(k) case k: if (kind == 0) gl.Uniform##k##fv(at, n / k, v); else if (kind == 1) gl.Uniform##k##iv(at, n / k, v); else gl.Uniform##k##uiv(at, n / k, v); break;
     switch (size) { SIZE(1) SIZE(2) SIZE(3) SIZE(4) }
 #undef SIZE
 }
-static void matrix(int at, int columns, int rows, int turned, int n, const float *v) {
+static void matrix(Ctx *c, int at, int columns, int rows, int turned, int n, const float *v) {
+    if (columns < 2 || columns > 4 || rows < 2 || rows > 4 || n < columns * rows || n % (columns * rows)) { wrong(c, GL_INVALID_VALUE); return; }
     n /= columns * rows;
 #define SHAPE(c, r, name) case c * 4 + r: gl.name(at, n, turned, v); break;
     switch (columns * 4 + rows) {
@@ -672,12 +702,18 @@ static void matrix(int at, int columns, int rows, int turned, int n, const float
     }
 #undef SHAPE
 }
+/* Only names that WebGL knows get through, and WebGL 1 knows the first five. */
 static void pixel_store(Ctx *c, GLenum what, int v) {
+    static const GLenum names[] = { GL_UNPACK_ALIGNMENT, GL_PACK_ALIGNMENT, 0x9240, 0x9241, 0x9243, GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SKIP_ROWS, GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_IMAGES,
+        GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS };
+    int two = !!(c->flags & TWO), at = 0, n = two ? 13 : 5; while (at < n && names[at] != what) at++;
+    if (at == n && !(two && v < 0)) { wrong(c, GL_INVALID_ENUM); return; }
+    if ((two && v < 0) || (at < 2 && v != 1 && v != 2 && v != 4 && v != 8) || (what == 0x9243 && v && v != 0x9244)) { wrong(c, GL_INVALID_VALUE); return; }
     switch (what) {
     case 0x9240: c->flip = !!v; break;
     case 0x9241: c->premultiply = !!v; break;
     case 0x9243: break;
-    case GL_UNPACK_ALIGNMENT: c->align = v == 1 || v == 2 || v == 8 ? v : 4; break;
+    case GL_UNPACK_ALIGNMENT: c->align = v; break;
     case GL_UNPACK_ROW_LENGTH: c->row = v; break;
     case GL_UNPACK_SKIP_PIXELS: c->skip_x = v; break;
     case GL_UNPACK_SKIP_ROWS: c->skip_y = v; break;
@@ -727,6 +763,28 @@ static void sample_counts(GLenum target, GLenum format) {
     GLint n = 0; gl.GetInternalformativ(target, format, GL_NUM_SAMPLE_COUNTS, 1, &n); int32_t *v = answer(n * 4); gl.GetInternalformativ(target, format, GL_SAMPLES, n, v);
     if (on_card) for (int i = 0; i < n; i++) if (v[i] == 4) { *(int32_t *)answer(4) = 4; return; }
 }
+/* Whether corners may come from byte `at` of the buffer that is bound. Drivers that are not `loose` see for themselves whether there is one. */
+static int placed(Ctx *c, int32_t at) {
+    GLint b = 1; if (at < 0) return wrong(c, GL_INVALID_VALUE);
+    if (at && c->loose) gl.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &b);
+    return b || wrong(c, GL_INVALID_OPERATION);
+}
+/* Whether everything a draw reads is in a buffer: the corners, and `count` indices from byte `at` on when they have a `type`. */
+static int fed(Ctx *c, int count, GLenum type, int32_t at) {
+    GLint n = 0, b = 0, one = type == GL_UNSIGNED_INT ? 4 : type == GL_UNSIGNED_SHORT ? 2 : 1; float on[4], of[4]; if (at < 0) return wrong(c, GL_INVALID_VALUE);
+    if (!c->loose) return 1;
+    if (type) {
+        gl.GetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &b); if (b) gl.GetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER, GL_BUFFER_SIZE, &n);
+        if (!b || at % one || (count > 0 && at + (Wide)count * one > n)) return wrong(c, GL_INVALID_OPERATION);
+    }
+    gl.GetIntegerv(GL_MAX_VERTEX_ATTRIBS, &n);
+    for (int i = 0; i < n; i++) { gl.GetVertexAttribfv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, on); gl.GetVertexAttribfv(i, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, of); if (on[0] && !of[0]) return wrong(c, GL_INVALID_OPERATION); }
+    return 1;
+}
+/* Whether the `words` at the end of a call hold so many bytes. Fewer than none is for the driver to refuse. */
+static int holds_all(int32_t bytes, int words) { return bytes <= (int64_t)words * 4; }
+/* Whether a clear has all the numbers that a driver reads. */
+static int enough(Ctx *c, GLenum buffer, int n) { return n >= (buffer == GL_COLOR ? 4 : 1) || wrong(c, GL_INVALID_VALUE); }
 /* Which of the page's objects is bound at `what`, as its number. */
 static int bound(Ctx *c, GLenum what, int kind) {
     GLint v = 0;
@@ -743,14 +801,16 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
 }
 
 /* Every call a page can put in the buffer. The letters tell webgl.js what the call takes: i a number, f a float, o one of the page's objects.
-   A dash means webgl.js writes this one itself. TWO_ calls exist in WebGL 2 only. */
+   A dash means webgl.js writes this one itself, and the letters behind it are what it has at least. A call with less than that is passed over. TWO_ calls exist in WebGL 2 only.
+   Nothing may be read past the `given` words of a call. */
 #define N(k) name_of(c, a[k])
 #define OFFSET(k) (void *)(intptr_t)a[k]
+#define TEXT(k) text_in(a + k, given - k)
 #define ANSWER(type) *(type *)answer(sizeof(type))
 #define CALLS(ONE_, TWO_) \
     ONE_(activeTexture, "i", gl.ActiveTexture(a[0])) \
     ONE_(attachShader, "oo", gl.AttachShader(N(0), N(1))) \
-    ONE_(bindAttribLocation, "-", gl.BindAttribLocation(N(0), a[1], (char *)(a + 2))) \
+    ONE_(bindAttribLocation, "-oi", gl.BindAttribLocation(N(0), a[1], TEXT(2))) \
     ONE_(bindBuffer, "io", gl.BindBuffer(a[0], N(1))) \
     ONE_(bindFramebuffer, "io", bind_frame(c, a[0], a[1])) \
     ONE_(bindRenderbuffer, "io", gl.BindRenderbuffer(a[0], N(1))) \
@@ -760,28 +820,28 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     ONE_(blendEquationSeparate, "ii", gl.BlendEquationSeparate(a[0], a[1])) \
     ONE_(blendFunc, "ii", gl.BlendFuncSeparate(a[0], a[1], a[0], a[1])) \
     ONE_(blendFuncSeparate, "iiii", gl.BlendFuncSeparate(a[0], a[1], a[2], a[3])) \
-    ONE_(bufferData, "-", gl.BufferData(a[0], a[1], a[3] ? a + 4 : NULL, a[2])) \
-    ONE_(bufferSubData, "-", gl.BufferSubData(a[0], a[1], a[2], a + 3)) \
+    ONE_(bufferData, "-iiii", if (!a[3] || holds_all(a[1], given - 4)) gl.BufferData(a[0], a[1], a[3] ? a + 4 : NULL, a[2])) \
+    ONE_(bufferSubData, "-iii", if (holds_all(a[2], given - 3)) gl.BufferSubData(a[0], a[1], a[2], a + 3)) \
     ONE_(clear, "i", clear_planes(c, a[0])) \
     ONE_(clearColor, "ffff", gl.ClearColor(f[0], f[1], f[2], f[3])) \
     ONE_(clearDepth, "f", gl.ClearDepthf(f[0])) \
     ONE_(clearStencil, "i", gl.ClearStencil(a[0])) \
     ONE_(colorMask, "iiii", gl.ColorMask(a[0], a[1], a[2], a[3])) \
-    ONE_(compileShader, "-", const char *s = (char *)(a + 1); gl.ShaderSource(N(0), 1, &s, NULL); gl.CompileShader(N(0))) \
-    ONE_(compressed, "-", compressed((Upload *)a)) \
+    ONE_(compileShader, "-o", const char *s = TEXT(1); gl.ShaderSource(N(0), 1, &s, NULL); gl.CompileShader(N(0))) \
+    ONE_(compressed, "-iiiiiiiiiiiiiiiii", compressed(c, (Upload *)a, (size_t)(given - 17) * 4)) \
     ONE_(copyTexImage2D, "iiiiiiii", reading(c); gl.CopyTexImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])) \
     ONE_(copyTexSubImage2D, "iiiiiiii", reading(c); gl.CopyTexSubImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])) \
-    ONE_(create, "-", create(c, a[0], a[1], a[2])) \
+    ONE_(create, "-oii", create(c, a[0], a[1], a[2])) \
     ONE_(cullFace, "i", gl.CullFace(a[0])) \
-    ONE_(discard, "-", discard(c, a[0])) \
+    ONE_(discard, "-o", discard(c, a[0])) \
     ONE_(depthFunc, "i", gl.DepthFunc(a[0])) \
     ONE_(depthMask, "i", gl.DepthMask(a[0])) \
     ONE_(depthRange, "ff", gl.DepthRangef(f[0], f[1])) \
     ONE_(detachShader, "oo", gl.DetachShader(N(0), N(1))) \
     ONE_(disable, "i", gl.Disable(a[0])) \
     ONE_(disableVertexAttribArray, "i", gl.DisableVertexAttribArray(a[0])) \
-    ONE_(drawArrays, "iii", shapes(c, a[0], a[1], a[2], 0, NULL, 0); gl.DrawArrays(a[0], a[1], a[2])) \
-    ONE_(drawElements, "iiii", shapes(c, a[0], 0, a[1], a[2], OFFSET(3), 0); gl.DrawElements(a[0], a[1], a[2], OFFSET(3))) \
+    ONE_(drawArrays, "iii", if (fed(c, 0, 0, 0)) { shapes(c, a[0], a[1], a[2], 0, NULL, 0); gl.DrawArrays(a[0], a[1], a[2]); }) \
+    ONE_(drawElements, "iiii", if (fed(c, a[1], a[2], a[3])) { shapes(c, a[0], 0, a[1], a[2], OFFSET(3), 0); gl.DrawElements(a[0], a[1], a[2], OFFSET(3)); }) \
     ONE_(enable, "i", gl.Enable(a[0])) \
     ONE_(enableVertexAttribArray, "i", gl.EnableVertexAttribArray(a[0])) \
     ONE_(framebufferRenderbuffer, "iiio", gl.FramebufferRenderbuffer(a[0], a[1], a[2], N(3))) \
@@ -804,19 +864,19 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     ONE_(stencilOpSeparate, "iiii", gl.StencilOpSeparate(a[0], a[1], a[2], a[3])) \
     ONE_(texParameterf, "iif", gl.TexParameterf(a[0], a[1], f[2])) \
     ONE_(texParameteri, "iii", gl.TexParameteri(a[0], a[1], a[2])) \
-    ONE_(upload, "-", upload(c, (Upload *)a, picture, pw, ph)) \
-    ONE_(uniform, "-", uniform(a[0], a[1], a[2], a[3], a + 4)) \
-    ONE_(uniformMatrix, "-", matrix(a[0], a[1], a[2], a[3], a[4], f + 5)) \
+    ONE_(upload, "-iiiiiiiiiiiiiiiii", upload(c, (Upload *)a, (size_t)(given - 17) * 4, picture, pw, ph)) \
+    ONE_(uniform, "-iiii", if (a[3] <= given - 4) uniform(c, a[0], a[1], a[2], a[3], a + 4)) \
+    ONE_(uniformMatrix, "-iiiii", if (a[4] <= given - 5) matrix(c, a[0], a[1], a[2], a[3], a[4], f + 5)) \
     ONE_(useProgram, "o", gl.UseProgram(N(0)); c->using = a[0]) \
     ONE_(validateProgram, "o", gl.ValidateProgram(N(0))) \
     ONE_(vertexAttrib4f, "iffff", gl.VertexAttrib4fv(a[0], f + 1)) \
-    ONE_(vertexAttribPointer, "iiiiii", gl.VertexAttribPointer(a[0], a[1], a[2], a[3], a[4], OFFSET(5))) \
+    ONE_(vertexAttribPointer, "iiiiii", if (placed(c, a[5])) gl.VertexAttribPointer(a[0], a[1], a[2], a[3], a[4], OFFSET(5))) \
     ONE_(viewport, "iiii", gl.Viewport(a[0], a[1], a[2], a[3])) \
     ONE_(vertexAttribDivisor, "ii", gl.VertexAttribDivisor(a[0], a[1])) \
-    ONE_(drawArraysInstanced, "iiii", shapes(c, a[0], a[1], a[2], 0, NULL, a[3] != 1); gl.DrawArraysInstanced(a[0], a[1], a[2], a[3])) \
-    ONE_(drawElementsInstanced, "iiiii", shapes(c, a[0], 0, a[1], a[2], OFFSET(3), a[4] != 1); gl.DrawElementsInstanced(a[0], a[1], a[2], OFFSET(3), a[4])) \
+    ONE_(drawArraysInstanced, "iiii", if (fed(c, 0, 0, 0)) { shapes(c, a[0], a[1], a[2], 0, NULL, a[3] != 1); gl.DrawArraysInstanced(a[0], a[1], a[2], a[3]); }) \
+    ONE_(drawElementsInstanced, "iiiii", if (fed(c, a[1], a[2], a[3])) { shapes(c, a[0], 0, a[1], a[2], OFFSET(3), a[4] != 1); gl.DrawElementsInstanced(a[0], a[1], a[2], OFFSET(3), a[4]); }) \
     ONE_(bindVertexArray, "o", gl.BindVertexArray(N(0))) \
-    ONE_(drawBuffers, "-", if (c->draw == c->fbo && (c->parted || a[0] != 1 || a[1] != GL_BACK)) { drawing(c); c->parted = 1; } gl.DrawBuffers(a[0], parts(c, GL_DRAW_FRAMEBUFFER, a[0], a + 1))) \
+    ONE_(drawBuffers, "-i", if (a[0] >= given) break; if (c->draw == c->fbo && (c->parted || a[0] != 1 || a[1] != GL_BACK)) { drawing(c); c->parted = 1; } gl.DrawBuffers(a[0] < PARTS ? a[0] : PARTS, parts(c, GL_DRAW_FRAMEBUFFER, a[0], a + 1))) \
     ONE_(clipControl, "ii", if (gl.ClipControl) gl.ClipControl(a[0], a[1])) \
     TWO_(beginQuery, "io", promote(c); c->watched++; gl.BeginQuery(a[0], N(1))) \
     TWO_(endQuery, "i", c->watched -= c->watched > 0; gl.EndQuery(a[0])) \
@@ -825,7 +885,7 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     TWO_(pauseTransformFeedback, "", gl.PauseTransformFeedback()) \
     TWO_(resumeTransformFeedback, "", gl.ResumeTransformFeedback()) \
     TWO_(bindTransformFeedback, "io", gl.BindTransformFeedback(a[0], N(1))) \
-    TWO_(transformFeedbackVaryings, "-", if (N(0)) c->names[a[0]].tells = 2; varyings(N(0), a[1], a[2], (char *)(a + 3))) \
+    TWO_(transformFeedbackVaryings, "-oii", if (N(0)) c->names[a[0]].tells = 2; varyings(N(0), a[1], a[2], (char *)(a + 3), (size_t)(given - 3) * 4)) \
     TWO_(bindBufferBase, "iio", gl.BindBufferBase(a[0], a[1], N(2))) \
     TWO_(bindBufferRange, "iioii", gl.BindBufferRange(a[0], a[1], N(2), a[3], a[4])) \
     TWO_(bindSampler, "io", gl.BindSampler(a[0], N(1))) \
@@ -833,13 +893,13 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     TWO_(samplerParameteri, "oii", gl.SamplerParameteri(N(0), a[1], a[2])) \
     TWO_(blitFramebuffer, "iiiiiiiiii", reading(c); drawing(c); gl.BlitFramebuffer(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9])) \
     TWO_(clearBufferfi, "iifi", drawing(c); gl.ClearBufferfi(a[0], a[1], f[2], a[3])) \
-    TWO_(clearBufferfv, "-", drawing(c); gl.ClearBufferfv(a[0], a[1], f + 2)) \
-    TWO_(clearBufferiv, "-", drawing(c); gl.ClearBufferiv(a[0], a[1], a + 2)) \
-    TWO_(clearBufferuiv, "-", drawing(c); gl.ClearBufferuiv(a[0], a[1], (GLuint *)a + 2)) \
+    TWO_(clearBufferfv, "-ii", if (enough(c, a[0], given - 2)) { drawing(c); gl.ClearBufferfv(a[0], a[1], f + 2); }) \
+    TWO_(clearBufferiv, "-ii", if (enough(c, a[0], given - 2)) { drawing(c); gl.ClearBufferiv(a[0], a[1], a + 2); }) \
+    TWO_(clearBufferuiv, "-ii", if (enough(c, a[0], given - 2)) { drawing(c); gl.ClearBufferuiv(a[0], a[1], (GLuint *)a + 2); }) \
     TWO_(copyBufferSubData, "iiiii", gl.CopyBufferSubData(a[0], a[1], a[2], a[3], a[4])) \
     TWO_(copyTexSubImage3D, "iiiiiiiii", reading(c); gl.CopyTexSubImage3D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])) \
     TWO_(framebufferTextureLayer, "iioii", gl.FramebufferTextureLayer(a[0], a[1], N(2), a[3], a[4])) \
-    TWO_(invalidateFramebuffer, "-", gl.InvalidateFramebuffer(a[0], a[1], parts(c, a[0], a[1], a + 2))) \
+    TWO_(invalidateFramebuffer, "-ii", if (a[1] <= given - 2) gl.InvalidateFramebuffer(a[0], a[1] < PARTS ? a[1] : PARTS, parts(c, a[0], a[1], a + 2))) \
     TWO_(readBuffer, "i", gl.ReadBuffer(*parts(c, GL_READ_FRAMEBUFFER, 1, a))) \
     TWO_(renderbufferStorageMultisample, "iiiii", gl.RenderbufferStorageMultisample(a[0], samples_for(a[1]), a[2] == GL_DEPTH_STENCIL ? GL_DEPTH24_STENCIL8 : a[2], a[3], a[4]); deepen(c, a[2], a[3], a[4], 0)) \
     TWO_(texStorage2D, "iiiii", gl.TexStorage2D(a[0], a[1], a[2], a[3], a[4]); if (a[0] == GL_TEXTURE_2D) deepen(c, a[2], a[3], a[4], 1)) \
@@ -847,40 +907,40 @@ static int attached(Ctx *c, GLenum target, GLenum at, GLenum what) {
     TWO_(uniformBlockBinding, "oii", gl.UniformBlockBinding(N(0), a[1], a[2])) \
     TWO_(vertexAttribI4i, "iiiii", gl.VertexAttribI4iv(a[0], a + 1)) \
     TWO_(vertexAttribI4ui, "iiiii", gl.VertexAttribI4uiv(a[0], (GLuint *)a + 1)) \
-    TWO_(vertexAttribIPointer, "iiiii", gl.VertexAttribIPointer(a[0], a[1], a[2], a[3], OFFSET(4))) \
+    TWO_(vertexAttribIPointer, "iiiii", if (placed(c, a[4])) gl.VertexAttribIPointer(a[0], a[1], a[2], a[3], OFFSET(4))) \
     TWO_(enableiOES, "ii", gl.Enablei(a[0], a[1])) \
     TWO_(disableiOES, "ii", gl.Disablei(a[0], a[1])) \
     TWO_(colorMaskiOES, "iiiii", gl.ColorMaski(a[0], a[1], a[2], a[3], a[4])) \
     TWO_(blendEquationSeparateiOES, "iii", gl.BlendEquationSeparatei(a[0], a[1], a[2])) \
     TWO_(blendFuncSeparateiOES, "iiiii", gl.BlendFuncSeparatei(a[0], a[1], a[2], a[3], a[4])) \
-    ONE_(attached, "-", face(c); ANSWER(int32_t) = attached(c, a[0], a[1], a[2]); aim(c)) \
-    ONE_(bound, "-", ANSWER(int32_t) = bound(c, a[0], a[1])) \
-    ONE_(bufferParameter, "-", gl.GetBufferParameteriv(a[0], a[1], answer(4))) \
-    ONE_(bufferPart, "-", buffer_part(a[0], a[1], a[2])) \
+    ONE_(attached, "-iii", face(c); ANSWER(int32_t) = attached(c, a[0], a[1], a[2]); aim(c)) \
+    ONE_(bound, "-ii", ANSWER(int32_t) = bound(c, a[0], a[1])) \
+    ONE_(bufferParameter, "-ii", gl.GetBufferParameteriv(a[0], a[1], answer(4))) \
+    ONE_(bufferPart, "-iii", buffer_part(a[0], a[1], a[2])) \
     ONE_(extensions, "-", text((char *)gl.GetString(GL_EXTENSIONS))) \
     ONE_(finish, "-", gl.Finish(); answer(0)) \
-    ONE_(floats, "-", gl.GetFloatv(a[0], answer(a[1] * 4)); hold_back_floats(a[0], (float *)reply)) \
-    ONE_(ints, "-", if (a[0] == GL_SAMPLES || a[0] == GL_SAMPLE_BUFFERS || a[0] == GL_DEPTH_BITS || a[0] == GL_STENCIL_BITS) face(c); else own(c); gl.GetIntegerv(a[0], answer(a[1] * 4)); hold_back(a[0], a[1], (int32_t *)reply); aim(c)) \
-    ONE_(fragData, "-", ANSWER(int32_t) = gl.GetFragDataLocation(N(0), (char *)(a + 1))) \
-    ONE_(frameStatus, "-", face(c); ANSWER(int32_t) = gl.CheckFramebufferStatus(a[0]); aim(c)) \
-    ONE_(indexed, "-", gl.GetIntegeri_v(a[0], a[1], answer(4)); if (a[2]) *(int32_t *)reply = id_of(c, *(GLint *)reply, a[2])) \
-    ONE_(isEnabled, "-", ANSWER(int32_t) = gl.IsEnabled(a[0])) \
+    ONE_(floats, "-ii", if (a[1] < 0 || a[1] > 64) break; gl.GetFloatv(a[0], answer(a[1] * 4)); hold_back_floats(a[0], (float *)reply)) \
+    ONE_(ints, "-ii", if (a[1] < 0 || a[1] > 64) break; if (a[0] == GL_SAMPLES || a[0] == GL_SAMPLE_BUFFERS || a[0] == GL_DEPTH_BITS || a[0] == GL_STENCIL_BITS) face(c); else own(c); gl.GetIntegerv(a[0], answer(a[1] * 4)); hold_back(a[0], a[1], (int32_t *)reply); aim(c)) \
+    ONE_(fragData, "-o", ANSWER(int32_t) = gl.GetFragDataLocation(N(0), TEXT(1))) \
+    ONE_(frameStatus, "-i", face(c); ANSWER(int32_t) = gl.CheckFramebufferStatus(a[0]); aim(c)) \
+    ONE_(indexed, "-iii", gl.GetIntegeri_v(a[0], a[1], answer(4)); if (a[2]) *(int32_t *)reply = id_of(c, *(GLint *)reply, a[2])) \
+    ONE_(isEnabled, "-i", ANSWER(int32_t) = gl.IsEnabled(a[0])) \
     ONE_(lastError, "-", ANSWER(int32_t) = mistake(c)) \
-    ONE_(program, "-", describe_program(N(0), N(0) && c->names[a[0]].tells == 1)) \
-    ONE_(programInt, "-", gl.GetProgramiv(N(0), a[1], answer(4))) \
-    ONE_(programLog, "-", gl.GetProgramInfoLog(N(0), 65535, NULL, answer(65536))) \
-    ONE_(queryValue, "-", gl.GetQueryObjectuiv(N(0), GL_QUERY_RESULT, answer(4))) \
-    ONE_(readPixels, "-", read_pixels(c, a)) \
-    ONE_(renderbufferInt, "-", gl.GetRenderbufferParameteriv(a[0], a[1], answer(4))) \
-    ONE_(sampleCounts, "-", sample_counts(a[0], a[1])) \
-    ONE_(samplerValue, "-", gl.GetSamplerParameterfv(N(0), a[1], answer(4))) \
-    ONE_(shaderInt, "-", gl.GetShaderiv(N(0), a[1], answer(4))) \
-    ONE_(shaderLog, "-", gl.GetShaderInfoLog(N(0), 65535, NULL, answer(65536))) \
-    ONE_(textureValue, "-", gl.GetTexParameterfv(a[0], a[1], answer(4))) \
-    ONE_(uniformValue, "-", if (a[2]) gl.GetUniformfv(N(0), a[1], answer(64)); else gl.GetUniformiv(N(0), a[1], answer(64))) \
-    ONE_(unpackValue, "-", ANSWER(int32_t) = unpack_value(c, a[0])) \
-    ONE_(vertexValue, "-", gl.GetVertexAttribfv(a[0], a[1], answer(16)); if (a[2]) *(int32_t *)reply = id_of(c, *(float *)reply, BUFFER)) \
-    ONE_(vertexOffset, "-", void *p; gl.GetVertexAttribPointerv(a[0], GL_VERTEX_ATTRIB_ARRAY_POINTER, &p); ANSWER(int32_t) = (intptr_t)p)
+    ONE_(program, "-o", describe_program(N(0), N(0) && c->names[a[0]].tells == 1)) \
+    ONE_(programInt, "-oi", gl.GetProgramiv(N(0), a[1], answer(4))) \
+    ONE_(programLog, "-o", gl.GetProgramInfoLog(N(0), 65535, NULL, answer(65536))) \
+    ONE_(queryValue, "-o", gl.GetQueryObjectuiv(N(0), GL_QUERY_RESULT, answer(4))) \
+    ONE_(readPixels, "-iiiiiiii", read_pixels(c, a)) \
+    ONE_(renderbufferInt, "-ii", gl.GetRenderbufferParameteriv(a[0], a[1], answer(4))) \
+    ONE_(sampleCounts, "-ii", sample_counts(a[0], a[1])) \
+    ONE_(samplerValue, "-oi", gl.GetSamplerParameterfv(N(0), a[1], answer(4))) \
+    ONE_(shaderInt, "-oi", gl.GetShaderiv(N(0), a[1], answer(4))) \
+    ONE_(shaderLog, "-o", gl.GetShaderInfoLog(N(0), 65535, NULL, answer(65536))) \
+    ONE_(textureValue, "-ii", gl.GetTexParameterfv(a[0], a[1], answer(4))) \
+    ONE_(uniformValue, "-oii", if (a[2]) gl.GetUniformfv(N(0), a[1], answer(64)); else gl.GetUniformiv(N(0), a[1], answer(64))) \
+    ONE_(unpackValue, "-i", ANSWER(int32_t) = unpack_value(c, a[0])) \
+    ONE_(vertexValue, "-iii", gl.GetVertexAttribfv(a[0], a[1], answer(16)); if (a[2]) *(int32_t *)reply = id_of(c, *(float *)reply, BUFFER)) \
+    ONE_(vertexOffset, "-i", void *p = NULL; gl.GetVertexAttribPointerv(a[0], GL_VERTEX_ATTRIB_ARRAY_POINTER, &p); ANSWER(int32_t) = (intptr_t)p)
 
 #define NUMBER(name, takes, ...) OP_##name,
 enum { CALLS(NUMBER, NUMBER) CALL_COUNT };
@@ -902,14 +962,14 @@ static const char *watch; static double spent;
 static struct Seen { int op, program, count, w, h, samples; uint32_t times; double ms; } seen[1024]; static int n_seen;
 static double worked(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void note(int op, const int32_t *a, int n) {
-    if (op < 0) return;
+    if (op < 0 || op > CALL_COUNT + 1) return;
     gl.Finish();
     struct Seen s = { .op = op, .ms = worked() - spent };
-    int draws = op == OP_drawArrays || op == OP_drawElements || op == OP_drawArraysInstanced || op == OP_drawElementsInstanced;
+    int draws = n > 2 && (op == OP_drawArrays || op == OP_drawElements || op == OP_drawArraysInstanced || op == OP_drawElementsInstanced), shader = n > 0 && op == OP_compileShader;
     if (draws) { GLint v[4]; gl.GetIntegerv(GL_VIEWPORT, v); s.w = v[2]; s.h = v[3]; gl.GetIntegerv(GL_CURRENT_PROGRAM, &s.program); gl.GetIntegerv(GL_SAMPLES, &s.samples); s.count = a[op == OP_drawElements || op == OP_drawElementsInstanced ? 1 : 2]; }
     if (op == OP_upload && n > 9) { s.w = a[8]; s.h = a[9]; }
-    if (op == OP_compileShader || op == OP_linkProgram) s.program = a[0];
-    if (op == OP_compileShader) { char to[4096]; snprintf(to, sizeof to, "%s.%d.glsl", watch, a[0]); FILE *f = fopen(to, "w"); if (f) { fputs((char *)(a + 1), f); fclose(f); } }
+    if (shader || (n > 0 && op == OP_linkProgram)) s.program = a[0];
+    if (shader) { char to[4096]; snprintf(to, sizeof to, "%s.%d.glsl", watch, a[0]); FILE *f = fopen(to, "w"); if (f) { fputs(text_in(a + 1, n - 1), f); fclose(f); } }
     int k = 0; while (k < n_seen && !(seen[k].op == s.op && seen[k].program == s.program && seen[k].count == s.count && seen[k].w == s.w && seen[k].h == s.h && seen[k].samples == s.samples)) k++;
     if (k == n_seen) { if (n_seen == 1024) return; seen[n_seen++] = s; seen[k].ms = 0; }
     seen[k].times++; seen[k].ms += s.ms;
@@ -936,10 +996,10 @@ static uint64_t near_run(uint32_t id, const uint8_t *calls, size_t n, const uint
     const int32_t *p = (const int32_t *)calls, *end = p + n / 4;
     if (!watch) watch = getenv("BM_GL") ? getenv("BM_GL") : "";
     if (*watch) spent = worked();
-    while (p + 2 <= end && p + 2 + p[1] <= end) {
-        const int32_t *a = p + 2; const float *f = (const float *)a;
+    while (end - p >= 2 && p[1] >= 0 && p[1] <= end - p - 2) {
+        const int32_t *a = p + 2, given = p[1]; const float *f = (const float *)a;
         switch (p[0]) {
-#define CASE(name, takes, ...) case OP_##name: { __VA_ARGS__; break; }
+#define CASE(name, takes, ...) case OP_##name: { if (given < (int)sizeof takes - 1 - (takes[0] == '-')) break; __VA_ARGS__; break; }
         CALLS(CASE, CASE)
 #undef CASE
         }
