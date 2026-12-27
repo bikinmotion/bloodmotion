@@ -79,19 +79,19 @@ static const struct { const char *kind, *name; int value; } words[] = { WORDS(X)
 
 /* The names of the calls in the first line, then a line of words for each kind. */
 static char *gpu_lists(void) {
-    static char out[16384]; size_t n = 0; const char *kind = "";
-#define X(name) n += snprintf(out + n, sizeof out - n, "%s" #name, n ? " " : "");
+    char *out = NULL; size_t n = 0; const char *kind = "", *gap = ""; FILE *f = open_memstream(&out, &n); if (!f) return NULL;
+#define X(name) fprintf(f, "%s" #name, gap); gap = " ";
     ORDERS(X)
 #undef X
-    for (size_t i = 0; i < sizeof words / sizeof *words && n < sizeof out; i++) {
-        if (strcmp(kind, words[i].kind)) n += snprintf(out + n, sizeof out - n, "\n%s", kind = words[i].kind);
-        n += snprintf(out + n, sizeof out - n, " %s=%d", words[i].name, words[i].value);
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
+        if (strcmp(kind, words[i].kind)) fprintf(f, "\n%s", kind = words[i].kind);
+        fprintf(f, " %s=%d", words[i].name, words[i].value);
     }
-    return out;
+    fclose(f); return out;
 }
 
 /* ---- the device ---- */
-static WGPUInstance dawn; static WGPUAdapter adapter; static int gpu_gone; static char gpu_about[4096];
+static WGPUInstance dawn; static WGPUAdapter adapter; static int gpu_gone; static char *gpu_about;
 /* What every device gets, and the first one. On a card all pages share it. The software driver works through the queue of a device in one row, so there each page has a device of its own. */
 static WGPUFeatureName can[66]; static int can_n; static WGPULimits most; static WGPUDevice first; static int each;
 static __thread WGPUDevice device; static __thread WGPUQueue line_up;
@@ -108,7 +108,6 @@ static void note_mistake(WGPUDevice const *d, WGPUErrorType type, WGPUStringView
     mistakes[mistakes_n++] = '0' + type; for (size_t i = 0; i < k; i++) mistakes[mistakes_n++] = m.data[i] == '\n' ? ' ' : m.data[i]; mistakes[mistakes_n++] = '\n';
 }
 static int wait_for(WGPUFuture f) { WGPUFutureWaitInfo w = { f, 0 }; return wg.InstanceWaitAny(dawn, 1, &w, UINT64_MAX) == WGPUWaitStatus_Success; }
-static WGPUStringView view_of(const char *s) { return (WGPUStringView){ s, strlen(s) }; }
 static WGPUAdapter new_adapter(void) {
     WGPUAdapter a = NULL;
     wait_for(wg.InstanceRequestAdapter(dawn, &(WGPURequestAdapterOptions){ .featureLevel = WGPUFeatureLevel_Core, .powerPreference = WGPUPowerPreference_HighPerformance, .backendType = WGPUBackendType_Vulkan },
@@ -156,14 +155,15 @@ static void open_gpu(int wish) {
     }
     if (!on_card) { setenv("VK_DRIVER_FILES", driver, 1); if (!gpu_try()) return; wg.AdapterGetInfo(adapter, &who); }
     /* Every page gets what the adapter can do, whatever it asked for. */
-    char *to = gpu_about, *end = gpu_about + sizeof gpu_about; WGPUSupportedWGSLLanguageFeatures tongue = { 0 };
-    to += snprintf(to, end - to, "%s\n%.*s\n%.*s\n%u %u\n", on_card ? "card" : "soft", (int)who.vendor.length, who.vendor.data, (int)who.architecture.length, who.architecture.data, who.subgroupMinSize, who.subgroupMaxSize);
-    for (size_t i = 0; i < sizeof words / sizeof *words; i++) if (!strcmp(words[i].kind, "FeatureName") && wg.AdapterHasFeature(adapter, words[i].value)) { can[can_n++] = words[i].value; to += snprintf(to, end - to, "%d ", words[i].value); }
-    to += snprintf(to, end - to, "\n"); wg.InstanceGetWGSLLanguageFeatures(dawn, &tongue); for (size_t i = 0; i < tongue.featureCount; i++) to += snprintf(to, end - to, "%d ", (int)tongue.features[i]);
-    to += snprintf(to, end - to, "\n"); if (wg.AdapterGetLimits(adapter, &most) != WGPUStatus_Success) return;
-#define X(name) to += snprintf(to, end - to, #name "=%llu ", (unsigned long long)most.name);
+    size_t n = 0; FILE *f = open_memstream(&gpu_about, &n); WGPUSupportedWGSLLanguageFeatures tongue = { 0 }; if (!f) return;
+    fprintf(f, "%s\n%.*s\n%.*s\n%u %u\n", on_card ? "card" : "soft", (int)who.vendor.length, who.vendor.data, (int)who.architecture.length, who.architecture.data, who.subgroupMinSize, who.subgroupMaxSize);
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) if (!strcmp(words[i].kind, "FeatureName") && wg.AdapterHasFeature(adapter, words[i].value)) { can[can_n++] = words[i].value; fprintf(f, "%d ", words[i].value); }
+    fputc('\n', f); wg.InstanceGetWGSLLanguageFeatures(dawn, &tongue); for (size_t i = 0; i < tongue.featureCount; i++) fprintf(f, "%d ", (int)tongue.features[i]);
+    fputc('\n', f); int known = wg.AdapterGetLimits(adapter, &most) == WGPUStatus_Success;
+#define X(name) fprintf(f, #name "=%llu ", (unsigned long long)most.name);
     LIMITS(X)
 #undef X
+    if (fclose(f) || !known) return;
     can[can_n++] = WGPUFeatureName_ImplicitDeviceSynchronization; if (wg.AdapterHasFeature(adapter, WGPUFeatureName_TransientAttachments)) can[can_n++] = WGPUFeatureName_TransientAttachments;
     if (!(first = new_device())) return;
     each = !on_card; snprintf(self.name, sizeof self.name, "%.*s", (int)who.device.length, who.device.data ? who.device.data : ""); self.state = on_card ? GOOD : ODD; opened = compared = now_ms() - t;

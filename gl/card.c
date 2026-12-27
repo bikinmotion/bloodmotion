@@ -344,7 +344,7 @@ int32_t kgl_splits(void) { return near_splits() && to_gl.bytes <= KEEPS && to_gp
 int32_t kgl_drawn_by(void) { return to_gpu.shown > 0 && to_gpu.card.state == ODD ? 2 : to_gl.shown > 0 || to_gpu.shown > 0; }
 
 /* The calls and words of WebGPU, or nothing where its library is not there. */
-uint64_t kgl_gpu_words(void) { page = &to_gpu; text(usable() ? gpu_lists() : ""); return reply_len; }
+uint64_t kgl_gpu_words(void) { page = &to_gpu; char *lists = usable() ? gpu_lists() : NULL; text(lists); free(lists); return reply_len; }
 int32_t kgl_gpu_likely(void) { page = &to_gpu; return likely(); }
 /* Hands over calls of WebGPU, with the picture that one of them needs. Gives how many bytes it answers with, when the last one is a question. */
 uint64_t kgl_gpu_run(const uint8_t *calls, size_t n, const uint8_t *picture, size_t picture_n, int32_t pw, int32_t ph, int32_t asks) {
