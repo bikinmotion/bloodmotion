@@ -55,7 +55,7 @@ columns-with-a-large-first-letter 0.999571
 container-queries 0.999985
 content-box-in-round-box 0.999509
 copies-of-a-style-follow 0.999658
-corner-shapes 0.992033
+corner-shapes 0.992353
 corners-none-tile 0.999948
 corners-turned-noise 0.999639
 corners-turned-noise-small 0.999764
@@ -139,6 +139,7 @@ gradient-inside-a-border 1.000000
 gradient-tiles 0.999947
 gradient-under-a-round-border 0.999206
 gradients 0.999770
+gradients-in-tiles 0.99973
 grain-filters 0.999879
 grain-svg 0.999978
 grid-area-out 0.999998
@@ -179,7 +180,7 @@ lines-wavy-double-dotted 0.997906
 lists-and-counters 0.999618
 logical-and-zoom 0.999993
 masks-in-a-round-box 0.999733
-masks-over-what-lies-behind 0.998046
+masks-over-what-lies-behind 0.998367
 module-that-waits-in-braces 1.000000
 mono-size 0.999933
 moved-box-fractions 0.999937

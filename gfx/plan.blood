@@ -498,6 +498,7 @@ fn Planner.plain(mut p: Planner, color: Color, blend: Blend) -> Option<Ink> {
 fn Planner.grad(mut p: Planner, move g: Grad, stops: [Stop]) -> Option<Ink> {
     let g = move g
     g.fade = p.fade
+    g.tiles = p.lens.tiles
     g.set_stops(stops)
     p.plan.grads.push(move g)
     .Some(.Grad { i: p.plan.grads.len() - 1 })

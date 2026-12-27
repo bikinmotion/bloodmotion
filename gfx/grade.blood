@@ -15,6 +15,8 @@ struct Grad {
     premul: bool
     opaque: bool
     fade: f32
+    /// Where the tiles of the page begin (`tiles_for`), for what is drawn straight on it.
+    tiles: Tiles
     from: Vec<f32>
     coef: Vec<f32>
 }
@@ -56,7 +58,7 @@ fn Grad.set_stops(mut g: Grad, stops: [Stop]) {
 }
 
 fn Grad.blank(kind: GradKind, inv: kilat.geom.Mat, spread: Spread, premul: bool) -> Grad {
-    Grad { kind, inv, scale: 1.0, bias: 0.0, dx: 0.0, dy: 0.0, spread, premul, opaque: false, fade: 1.0, from: [], coef: [] }
+    Grad { kind, inv, scale: 1.0, bias: 0.0, dx: 0.0, dy: 0.0, spread, premul, opaque: false, fade: 1.0, tiles: Tiles {}, from: [], coef: [] }
 }
 
 /// `inv` takes pixels to the paint's space.
@@ -207,6 +209,28 @@ fn Grad.mixed(g: Grad, t: simd<f32, 8>, hint: u64) -> (simd<f32, 8>, simd<f32, 8
     let m = ((v & one) << w32(5)) | ((u & one) << w32(4)) | ((v & two) << w32(2)) | ((u & two) << one) | ((v & four) >> one) | ((u & four) >> two)
     (float8(m) * f8(2.0 / 128.0) - f8(63.0 / 128.0)) * f8(1.0 / 255.0)
 }
+/// How far apart the tiles begin in which Chrome fills a page of this size, or 0 where one tile holds it all. Tiles are 256 pixels wide and high, or 512 where the page is short the other way, and share a rim of one pixel.
+fn tiles_for(w: u32, h: u32) -> Tiles { if w < 512 && h < 512 { Tiles {} } else { Tiles { x: apart(w, h), y: apart(h, w) } } }
+fn apart(long: u32, other: u32) -> i32 {
+    let size: u32 = if other < 256 { 512 } else { 256 }
+    if long <= size { 0 } else { size.to_i32() - 2 }
+}
+@derive(Copy)
+struct Tiles { x: i32 = 0, y: i32 = 0 }
+@inline(always) fn tile_of(v: i32, step: i32) -> i32 { if step == 0 { 0 } else { std.num.max(v - 1, 0) / step } }
+/// The steps for eight pixels from (x, y) on a page with such tiles, and the first x that needs other ones. The pattern begins anew with each tile.
+fn tiled8(tiles: Tiles, x: i32, y: i32) -> (simd<f32, 8>, i32) {
+    let (p, q) = (tiles.x, tiles.y)
+    let v = y - tile_of(y, q) * q
+    if p == 0 { return (dither8(x, v), 0x7fffffffi32) }
+    let (a, b) = (tile_of(x, p), tile_of(x + 7, p))
+    let one = dither8(x - a * p, v)
+    let edge = a * p + p + 1
+    if a == b { return (one, edge) }
+    let (o, two) = (std.simd.f32x8.to_array(one), std.simd.f32x8.to_array(dither8(x - b * p, v)))
+    for i in 0..8u64 { if x + i.to_i32() >= edge { o[i] = two[i] } }
+    (std.simd.f32x8.from_array(o), x)
+}
 /// Eight dithered colors, premultiplied, from (x, y).
 @inline(always) fn Grad.colors(g: Grad, x: i32, y: i32, mut hint: u64) -> (simd<f32, 8>, simd<f32, 8>, simd<f32, 8>, simd<f32, 8>) {
     let ramp = std.simd.f32x8.from_array([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
@@ -215,7 +239,7 @@ fn Grad.mixed(g: Grad, t: simd<f32, 8>, hint: u64) -> (simd<f32, 8>, simd<f32, 8
     let to = if hint + 1 < g.from.len() { g.from[hint + 1] } else { std.f32.INFINITY }
     let one = std.simd.boolx8.all((t >= f8(g.from[hint])) & (t < f8(to)))
     let (r, gr, b, a) = if one { g.piece(hint, t) } else { g.mixed(t, hint) }
-    let k = dither8(x, y)
+    let k = tiled8(g.tiles, x, y).0
     let zero = f8(0.0)
     if !g.premul { r = r * a; gr = gr * a; b = b * a }
     (std.simd.f32x8.max(zero, std.simd.f32x8.min(r + k, a)), std.simd.f32x8.max(zero, std.simd.f32x8.min(gr + k, a)), std.simd.f32x8.max(zero, std.simd.f32x8.min(b + k, a)), a)
@@ -304,8 +328,8 @@ fn Grad.shown(g: Grad, x: i32, y: i32, n: u64) -> (u64, u64) {
     let mx = std.simd.f32x8.fma(f8(py), f8(m.c), f8(m.e))
     let my = std.simd.f32x8.fma(f8(py), f8(m.d), f8(m.f))
     let (scale, bias) = (f8(g.scale), f8(g.bias))
-    // The pattern repeats after eight pixels, so one step serves the whole row.
-    let k = dither8(x + from.to_i32(), y)
+    // The pattern repeats after eight pixels, so one step serves a whole row, or on the page all of it that lies in one tile.
+    let (k, edge) = tiled8(g.tiles, x + from.to_i32(), y)
     let premul = g.premul
     let solid = g.opaque && v == 255
     // One t for the row makes one set of eight colors.
@@ -321,6 +345,7 @@ fn Grad.shown(g: Grad, x: i32, y: i32, n: u64) -> (u64, u64) {
     let (r, gr, b, a) = (zero, zero, zero, zero)
     let i = from
     while i < n {
+        if x + i.to_i32() + 7 >= edge { let (p, q) = tiled8(g.tiles, x + i.to_i32(), y); k = p; edge = q; ready = false }
         if !(still && ready) {
             let px = f8((x + i.to_i32()).to_f32()) + ramp
             let t = if plain {

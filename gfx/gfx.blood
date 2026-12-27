@@ -156,7 +156,7 @@ pub fn Raster.all_kept(r: Raster) -> Vec<bool> { Vec.filled<bool>(r.last.keys.le
 pub fn Raster.render(mut r: Raster, scene: Scene, w: u32, h: u32, background: Color, mut out: Vec<u8>) needs { std.tasks.Tasks } {
     let view = Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
     let ground = premul(background)
-    let plan = plan_ops(scene.ops, view, Lens.none(), ground, mut r.store)
+    let plan = plan_ops(scene.ops, view, Lens { tiles: tiles_for(w, h), ..Lens.none() }, ground, mut r.store)
     r.store.costs.begin()
     r.last.paint(plan, r.store, view, ground, mut out)
     r.store.costs.note("frame", view)
