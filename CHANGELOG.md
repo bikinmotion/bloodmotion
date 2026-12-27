@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.0
 
 - **WebGL looks as in HyperFrames.** On Linux with x86-64 it is drawn by ANGLE and SwiftShader, built from the sources of the Chrome that HyperFrames uses. The driver is part of the download. Elsewhere the EGL of the system draws, as before.
 - **Files from the web.** Pictures, clips, sounds, scripts, stylesheets and fonts behind an `http` address are fetched when they are needed and kept in `~/.cache/bloodmotion`. A font family that neither the page nor the font pack has comes from Google Fonts.
