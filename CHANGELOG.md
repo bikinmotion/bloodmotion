@@ -7,7 +7,8 @@
 - **Scripts start in the order of a HyperFrames render**, and clips without a size get that of the film.
 - **Filters** inside turned boxes and turned filters, masks over a backdrop, cards seen from the side, and boxes that overlap in 3D are drawn as in Chrome.
 - **Letters on canvases, in frames and in SVG picture files** are hinted as in Chrome, so particles made out of such letters stand where they do there. All letters have the edges Skia gives them.
-- **Gradients** have the same fine steps as in Chrome, pixel for pixel, outside of filters.
+- **Gradients** have the same fine steps as in Chrome, pixel for pixel, also inside filters. Repeated ones that are made smaller by different amounts across and down stay as crisp as there.
+- **Spread lines** (`text-align: justify`) get wider between the letters of Chinese and Japanese too, and the small letters of `<ruby>` take the free room above their line.
 - **Length and size of a film** are read as HyperFrames reads them, also when the page leaves them out.
 - Fewer processes when memory is short.
 
