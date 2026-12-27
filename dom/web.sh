@@ -1,8 +1,9 @@
 # Fetches files from the web into a folder. `get <address> <file> <n>` leaves the file and one of two marks, whose time says how long no one has to ask again: `<file>.til` when it is there, `<file>.no` when the web does not give it. `now` is when the page was opened, in seconds.
 # What a server promises never to change is kept as long as it says, and so are Google's font sheets. Everything else is asked for once in each run, and a server that knows its files answers that nothing has changed.
 # A server that cannot be reached is left alone for five minutes, so that work without a network does not wait for it every time.
-fresh() { [ "$(stat -c %Y "$1" 2> /dev/null || echo 0)" -gt "$now" ]; }
-til() { touch -d "@$(($(date +%s) + $2))" "$1"; }
+# Linux and macOS ask for the time of a file, and set it, each in its own way.
+fresh() { [ "$(stat -c %Y "$1" 2> /dev/null || stat -f %m "$1" 2> /dev/null || echo 0)" -gt "$now" ]; }
+til() { e=$(($(date +%s) + $2)); touch -t "$(date -r "$e" +%Y%m%d%H%M.%S 2> /dev/null || date -d "@$e" +%Y%m%d%H%M.%S)" "$1"; }
 get() {
   u=$1; f=$2; t=$f.$$.$3; h=${1#*://}; off=${2%/*}/off-${h%%[/?]*}; n=10; ok=
   while ! mkdir "$f.ask" 2> /dev/null; do [ -n "$(find "$f.ask" -maxdepth 0 -mmin -5 2> /dev/null)" ] || rmdir "$f.ask" 2> /dev/null; sleep 0.05; done
