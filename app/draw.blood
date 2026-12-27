@@ -160,12 +160,13 @@ fn shots_in(parts: [Part]) -> Vec<Shot> {
 /// How the processes share these frames.
 fn Stage.sharing(s: Stage, o: Order, f: Shape, shots: [Shot]) -> Rota needs { std.sys.Fs, kilat.js.Vm } fails { std.sys.IoError } {
     let size = f.w.to_f64() * f.h.to_f64()
-    let know = alike(shots.len(), size * DRAW_US, place_of(o.seat, o.jobs, shots.len()))
+    let know = alike(shots.len(), size * DRAW_US, .None)
     know.hand = size * HAND_US
     for i in 0..shots.len() {
         know.start[i] = i == 0 || shots[i - 1].part != shots[i].part
         know.early[i] = s.early[shots[i].at]
     }
+    know.place = place_in_pieces(o.seat, o.jobs, know.start)
     Rota.new("${o.work}/shots", know)?
 }
 /// Whether a new copy would be of use.
