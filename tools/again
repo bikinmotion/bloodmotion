@@ -28,17 +28,21 @@ other() { page a; film o a w1.webm --format webm && new w1.webm = 240; film o a 
   # What the engine cannot do is told every time, also when nothing is drawn.
   cp -r "$TOP/tests/export/faults" "$T/faults"; for i in 1 2; do film f faults/unsupported.html f$i.mp4; grep "^not supported" "$T/f$i.mp4.log" > "$T/f$i.txt"; done; new f2.mp4 = 0 && [ -s "$T/f1.txt" ] && same f1.txt f2.txt; }
 # As many processes as there are cores: one opens the page and splits. They compile shaders of their own, and nothing is left from an earlier film. When one of them dies, the render ends and says so.
+drawing() { if [ -n "$win" ]; then powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name = 'bloodmotion.exe'\" | Where-Object CommandLine -like '*piece*${T##*/}/d*' | ForEach-Object ProcessId" | tr -d '\r'; else pgrep -f "piece $T/d "; fi; }
+stop() { if [ -n "$win" ]; then taskkill //F //PID "$1" > /dev/null; else kill -9 "$1"; fi; }
 split() { mkdir -p "$T/g"; cp "$TOP/tests/again/gl.html" "$T/g/index.html"; cp "$TOP/tests/export/page/gsap.min.js" "$T/g/"; local n=$(nproc) k=0
   MESA_SHADER_CACHE_DIR=$T/shaders film off g gl-many.mp4 -w "$n"; film off g gl-one.mp4 -w 1; same gl-many.mp4 gl-one.mp4
-  page d "Scene two" 60; BLOODMOTION_CACHE=off "$APP" render "$T/d" -q delivery -w "$n" -o "$T/dead.mp4" > "$T/dead.log" 2>&1 & local p=$!
-  while kill -0 $p 2>/dev/null && [ "$(pgrep -f "piece $T/d " | wc -l)" -le $((n / 2)) ] && [ $k -lt 400 ]; do sleep 0.02; k=$((k + 1)); done
-  kill -9 "$(pgrep -f "piece $T/d " | tail -1)" && wait $p && echo "BAD  a render went on without one of its processes" || { [ -e "$T/dead.mp4" ] && echo "BAD  a render without one of its processes left a film" || echo "ok   dead.mp4: $(tail -1 "$T/dead.log")"; }; }
+  page d "Scene two" 300; BLOODMOTION_CACHE=off "$APP" render "$T/d" -q delivery -w "$n" -o "$T/dead.mp4" > "$T/dead.log" 2>&1 & local p=$!
+  local all; while kill -0 $p 2>/dev/null && { all=$(drawing) || :; } && [ "$(echo "$all" | wc -l)" -le $((n / 2)) ] && [ $k -lt 400 ]; do sleep 0.02; k=$((k + 1)); done
+  stop "$(echo "$all" | tail -1)" && wait $p && echo "BAD  a render went on without one of its processes" || { [ -e "$T/dead.mp4" ] && echo "BAD  a render without one of its processes left a film" || echo "ok   dead.mp4: $(tail -1 "$T/dead.log")"; }; }
 # Files from the web: each is asked for once in a film, also when every process opens the page for itself. Nobody waits for one who was stopped while asking, or for a folder where nothing can be written.
 web() { local w=$T/web at; mkdir -p "$w/site" "$w/page"; cp "$TOP/tests/export/page/gsap.min.js" "$w/site/g.js"; echo 'h1 { color: #fc0 }' > "$w/site/s.css"; for c in red blue; do ffmpeg -nostdin -v error -f lavfi -i "color=c=$c:s=64x64" -frames:v 1 "$w/site/$c.png"; done
   python3 -I -c "
-import functools, http.server
+import functools, http.server, threading
+one = threading.Lock()
 class Site(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *a): open('$w/asked', 'a').write(self.path + '\n')
+    def log_message(self, *a):
+        with one, open('$w/asked', 'a') as f: f.write(self.path + '\n')
 s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Site, directory='$w/site')); print(s.server_port, file=open('$w/port.new', 'w')); __import__('os').rename('$w/port.new', '$w/port'); s.serve_forever()" & local p=$!
   for _ in $(seq 100); do [ -f "$w/port" ] && break; sleep 0.1; done; at=http://127.0.0.1:$(cat "$w/port")
   cat > "$w/page/index.html" <<H
@@ -46,11 +50,11 @@ s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Site, di
 <script>const t = gsap.timeline({ paused: true }); t.to('h1', { x: 100, duration: 2 }); t.set('#i', { attr: { src: '$at/blue.png' } }, 1); window.__timelines = { main: t };</script></body></html>
 H
   asked() { local n; n=$(sort "$w/asked" | uniq -c | awk '{ print $1 }' | tr -d '\n'); [ "$n" = 1111 ] && echo "ok   $1 asks once" || echo "BAD  $1 asks $n times for its four files"; rm -f "$w/asked"; }
-  film off web/page web-all.mp4 && asked web-all.mp4; film off web/page web-three.mp4 -w 3 && asked web-three.mp4; same web-all.mp4 web-three.mp4; film w web/page web-kept.mp4 && asked web-kept.mp4
-  for f in "$T"/w/web/*.til; do touch -t 202601010000 "$f"; ln -s 999999 "${f%.til}.who"; done; local s=$SECONDS; film w web/page web-left.mp4 --start 0.5; [ $((SECONDS - s)) -lt 60 ] && echo "ok   web-left.mp4 waits for nobody" || echo "BAD  web-left.mp4 waited $((SECONDS - s)) s for a process that is gone"
+  film off web/page web-all.mp4 && asked web-all.mp4; film off web/page web-three.mp4 -w 3 && asked web-three.mp4; same web-all.mp4 web-three.mp4; film w web/page web-kept.mp4 && asked web-kept.mp4; same web-kept.mp4 web-all.mp4
+  for f in "$T"/w/web/*.til; do touch -t 202601010000 "$f"; if [ -n "$win" ]; then echo 999999 > "${f%.til}.who"; else ln -s 999999 "${f%.til}.who"; fi; done; local s=$SECONDS; film w web/page web-left.mp4 --start 0.5; [ $((SECONDS - s)) -lt 60 ] && echo "ok   web-left.mp4 waits for nobody" || echo "BAD  web-left.mp4 waited $((SECONDS - s)) s for a process that is gone"
   echo > "$w/file"; s=$SECONDS; BLOODMOTION_CACHE=$w/file/no timeout 100 "$APP" render "$w/page" -q draft --quiet -o "$T/web-nowhere.mp4" && [ $((SECONDS - s)) -lt 60 ] && same web-nowhere.mp4 web-all.mp4 || echo "BAD  a film needs a cache that can be written"
   kill $p; }
-export -f page chain fresh other split web
+export -f page chain fresh other drawing stop split web
 printf '%s\n' chain fresh web | xargs -P 3 -I{} bash -c '{}' > "$T/said"; other >> "$T/said"; timeout 200 bash -c split >> "$T/said" || echo "BAD  a render never ended" >> "$T/said"
 { same one-worker.mp4 one.mp4; same many.mp4 one.mp4; same word.mp4 word-new.mp4; same loud.mp4 loud-new.mp4; near long.mp4 long-new.mp4; } >> "$T/said"
 grep -v '^ok' "$T/said"; [ -z "$LOUD" ] || grep '^ok' "$T/said"; echo "$(grep -c '^ok' "$T/said") of $(grep -c . "$T/said") are right"; ! grep -q '^BAD' "$T/said"

@@ -11,7 +11,7 @@ main() {
     "Linux aarch64" | "Linux arm64") kind=linux-arm64;;
     "Darwin arm64") kind=macos-arm64;;
     "Darwin x86_64") stop "Macs with an Intel processor are not supported.";;
-    *) stop "there is no program for $(uname -sm). On Windows use install.ps1, which works through WSL2.";;
+    *) stop "there is no program for $(uname -sm). On Windows use install.ps1 in PowerShell.";;
   esac
   case $kind in
     linux-*) libc=$(getconf GNU_LIBC_VERSION 2> /dev/null | cut -d' ' -f2) || libc=

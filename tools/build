@@ -1,7 +1,7 @@
 #!/bin/bash
 # build [out]: compiles this checkout to out/bloodmotion, or to the path given. Two builds run at a time on this machine, the rest wait.
 . "$(dirname "$0")/env.sh"; cd "$TOP"; sh dom/build.sh
-to=${1:-out/bloodmotion}; log=$(mktemp); s=$(date +%s)
+to=${1:-out/bloodmotion${win:+.exe}}; log=$(mktemp); s=$(date +%s)
 # The build store grows with every change, and the disk is small. Starting over costs 40 s.
 [ "$(du -sm "$BLOOD_DB" 2>/dev/null | cut -f1)0" -lt 7000 ] || rm -rf "$BLOOD_DB"
 for l in "${STORE%/*}"/*/top; do [ -e "$l" ] || [ ! -L "$l" ] || rm -rf "${l%/top}"; done

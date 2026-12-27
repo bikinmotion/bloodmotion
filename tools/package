@@ -1,11 +1,16 @@
 #!/bin/bash
 # package [folder]: puts what a user needs into dist/bloodmotion/: the program, lib/, fonts/ and licences. With a folder it also writes the archive of a release there, named after this kind of machine.
-# On Linux it runs on Ubuntu 24.04 and others of that age with nothing but ffmpeg installed, on macOS from 15.0 on.
+# On Linux it runs on Ubuntu 24.04 and others of that age with nothing but ffmpeg installed, on macOS from 15.0 on, on Windows 10 and 11 (x86-64) from Git Bash.
 . "$(dirname "$0")/env.sh"; cd "$TOP"; set -e
-APP=${APP:-out/bloodmotion}; [ -x "$APP" ] || { echo "no program at $APP, run tools/build first"; exit 1; }
+end=${win:+.exe}
+APP=${APP:-out/bloodmotion$end}; [ -x "$APP" ] || { echo "no program at $APP, run tools/build first"; exit 1; }
 to=dist/bloodmotion; [ ! -e "$to" ] || rm -r "$to"; mkdir -p $to/licences
-install -m 755 "$APP" $to/bloodmotion
-if [ "$(uname)" = Darwin ]; then
+install -m 755 "$APP" $to/bloodmotion$end
+if [ -n "$win" ]; then
+  # Windows looks for libraries beside the program. lib/ has the shell that runs its commands, and the WebGL driver.
+  mkdir $to/lib; cp js/vendor/windows/dll/*.dll $to/; cp media/vendor/busybox.exe $to/lib/; cp -r gl/driver/windows $to/lib/gl; cp gl/driver/licences/{ANGLE,Abseil,SPIRV-Tools,SwiftShader,VulkanLoader}.txt $to/licences/
+  cp js/vendor/jsc/LICENSE $to/licences/JavaScriptCore.txt; cp js/vendor/windows/licences/*.txt $to/licences/; cp media/vendor/busybox-LICENSE.txt $to/licences/BusyBox.txt
+elif [ "$(uname)" = Darwin ]; then
   # JavaScriptCore is a part of macOS. Every change of the file breaks its signature, and without one it does not start.
   mkdir $to/lib; cp js/vendor/lib/libkstack.dylib $to/lib/; strip $to/bloodmotion
   # Only the way to lib/ stays, not the one into this checkout.
@@ -27,7 +32,8 @@ else
 fi
 cp -r fonts $to/fonts; cp LICENSE $to/licences/Apache-2.0.txt; cp NOTICE.md $to/licences/NOTICE.md; cp font/FTL.TXT $to/licences/FreeType.txt
 find $to -type f -exec chmod u+w {} +
-LD_LIBRARY_PATH= $to/bloodmotion --version
+LD_LIBRARY_PATH= $to/bloodmotion$end --version
 du -sh $to | cut -f1
+[ -z "$1" ] || [ -z "$win" ] || { mkdir -p "$1"; (cd dist; /c/Windows/System32/tar.exe -a -cf "bloodmotion-$(version)-windows-x86_64.zip" bloodmotion); mv dist/*.zip "$1/"; ls -l "$1"; exit; }
 [ -z "$1" ] || { mkdir -p "$1"; os=$(uname | tr A-Z a-z); [ $os != darwin ] || os=macos; arch=$(uname -m); [ "$arch" != aarch64 ] || arch=arm64
   COPYFILE_DISABLE=1 tar -C dist -czf "$1/bloodmotion-$(version)-$os-$arch.tar.gz" bloodmotion; ls -l "$1"; }

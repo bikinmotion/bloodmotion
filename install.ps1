@@ -1,30 +1,35 @@
-# Installs bloodmotion on Windows, through WSL2:
+# Installs bloodmotion on Windows 10 and 11 (x86-64), for this user:
 #   irm https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.ps1 | iex
-# The program runs in the Linux that WSL brings. A command `bloodmotion` for PowerShell and cmd passes everything on to it.
-# $env:BLOODMOTION_DISTRO names another Linux than the usual one, $env:BLOODMOTION_VERSION another version.
+# $env:BLOODMOTION_VERSION = '0.5.0' takes that version, $env:BLOODMOTION_HOME names another folder. Running it again updates.
 & {
-  $ErrorActionPreference = 'Stop'
-  $env:WSL_UTF8 = '1'
-  $pick = if ($env:BLOODMOTION_DISTRO) { @('-d', $env:BLOODMOTION_DISTRO) } else { @() }
-  $there = $false
-  if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { wsl.exe @pick -- true 2>$null | Out-Null; $there = $LASTEXITCODE -eq 0 }
-  if (-not $there) {
-    Write-Host 'bloodmotion needs WSL2 with Ubuntu 24.04. In a PowerShell opened as administrator run:'
-    Write-Host '  wsl --install -d Ubuntu-24.04'
-    Write-Host 'Restart if it asks for that, open Ubuntu once to make a user, then run this script again.'
-    return
-  }
-  $from = if ($env:BLOODMOTION_FROM) { $env:BLOODMOTION_FROM } else { 'https://github.com/bikinmotion/bloodmotion/releases/latest/download' }
-  $set = "BLOODMOTION_VERSION='$($env:BLOODMOTION_VERSION)' BLOODMOTION_FROM='$($env:BLOODMOTION_FROM)'"
-  wsl.exe @pick -- sh -c "curl -fsSL '$from/install.sh' -o /tmp/bloodmotion-install.sh && $set sh /tmp/bloodmotion-install.sh; r=`$?; rm -f /tmp/bloodmotion-install.sh; exit `$r"
-  if ($LASTEXITCODE -ne 0) { Write-Host 'bloodmotion was not installed.'; return }
-  $bin = Join-Path $env:LOCALAPPDATA 'bloodmotion'
-  New-Item -ItemType Directory -Force $bin | Out-Null
-  $words = if ($pick) { "-d $($env:BLOODMOTION_DISTRO) " } else { '' }
-  Set-Content -Encoding ascii (Join-Path $bin 'bloodmotion.cmd') "@wsl.exe $words-- ~/.local/bin/bloodmotion %*"
-  $path = [Environment]::GetEnvironmentVariable('Path', 'User')
-  if (($path -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', "$path;$bin".TrimStart(';'), 'User') }
+  $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+  $repo = 'https://github.com/bikinmotion/bloodmotion'
+  if (-not [Environment]::Is64BitOperatingSystem) { throw 'bloodmotion needs a 64 bit Windows.' }
+  $v = "$($env:BLOODMOTION_VERSION)".TrimStart('v')
+  if (-not $v) { $v = (Invoke-RestMethod 'https://api.github.com/repos/bikinmotion/bloodmotion/releases/latest').tag_name.TrimStart('v') }
+  $from = if ($env:BLOODMOTION_FROM) { $env:BLOODMOTION_FROM } else { "$repo/releases/download/v$v" }
+  $dir = if ($env:BLOODMOTION_HOME) { $env:BLOODMOTION_HOME } else { Join-Path $env:LOCALAPPDATA 'bloodmotion' }
+  $file = "bloodmotion-$v-windows-x86_64.zip"; $new = Join-Path $dir ".new-$PID"
+  New-Item -ItemType Directory -Force $new | Out-Null
+  try {
+    Write-Host "bloodmotion $v for Windows"
+    foreach ($f in $file, 'SHA256SUMS') { if (Test-Path -LiteralPath $from) { Copy-Item (Join-Path $from $f) $new } else { Invoke-WebRequest -UseBasicParsing "$from/$f" -OutFile (Join-Path $new $f) } }
+    $want = Get-Content (Join-Path $new 'SHA256SUMS') | ForEach-Object { $w = $_ -split '\s+\*?'; if ($w[1] -eq $file) { $w[0] } }
+    if (-not $want -or (Get-FileHash (Join-Path $new $file) -Algorithm SHA256).Hash -ne $want) { throw "The checksum of $file is wrong, nothing was installed." }
+    Expand-Archive (Join-Path $new $file) $new
+    & (Join-Path $new 'bloodmotion\bloodmotion.exe') --version | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'The program does not start on this machine, nothing was installed.' }
+    $to = Join-Path $dir $v; if (Test-Path $to) { Remove-Item -Recurse -Force $to }
+    Move-Item (Join-Path $new 'bloodmotion') $to
+  } finally { Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue }
+  # One command for every version. Earlier versions kept one here that went through WSL2.
+  $bin = Join-Path $dir 'bin'; New-Item -ItemType Directory -Force $bin | Out-Null
+  Remove-Item (Join-Path $dir 'bloodmotion.cmd') -ErrorAction SilentlyContinue
+  Set-Content -Encoding ascii (Join-Path $bin 'bloodmotion.cmd') "@`"%~dp0..\$v\bloodmotion.exe`" %*"
+  $path = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -and $_ -ne $dir -and $_ -ne $bin })
+  [Environment]::SetEnvironmentVariable('Path', (($path + $bin) -join ';'), 'User')
   if (($env:Path -split ';') -notcontains $bin) { $env:Path += ";$bin" }
+  Write-Host "installed: $bin\bloodmotion.cmd"
+  if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Write-Host 'ffmpeg is missing: winget install Gyan.FFmpeg, then open a new window' }
   Write-Host 'Try: bloodmotion doctor'
-  Write-Host 'Give files as relative paths, or as /mnt/c/... for C:\...'
 }
