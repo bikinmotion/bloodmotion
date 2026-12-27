@@ -12,7 +12,7 @@ The product is called bloodmotion. The packages keep their first name, `kilat.*`
 | `font` | font files, shaping, outlines, system fonts |
 | `gfx` | a list of drawing steps (`scene.blood`) to pixels, following Skia bit for bit where it can. `plan` turns steps into edges and clips, `walk` and `cover` find coverage, `paint` draws in bands on every core, `tile` redraws only what changed, `keep` holds shadows and filtered layers across frames |
 | `js` | JavaScriptCore as a coroutine: a script runs until it asks the host something |
-| `gl` | WebGL (`gl.c`, `webgl.js`) on the driver Chrome uses, which lies in `gl/driver` and is built by `gl/driver.py` |
+| `gl` | WebGL (`gl.c`, `webgl.js`) on the driver Chrome uses, which lies in `gl/driver` and is built by `gl/driver.py`. `card.c` sends the same calls to a process that holds a graphics card, `exact/` rewrites the shaders so that a card works them out like that driver, and `trial.c` looks whether it does |
 | `dom` | HTML, CSS, layout, SVG, canvas and the answers to scripts. `prelude.js` is the browser the page's scripts see and also the HyperFrames player. `layers.blood` copies how Chrome splits a page into composited layers, and `planes.blood` how it sorts and cuts the planes of a 3D scene |
 | `media` | video frames through FFmpeg. `mp4` reads the head of the usual MP4 files, so that ffprobe only starts for the others |
 | `h264` | the encoder of drafts and the writer of MP4 files. `coder` decides what each block of 16 x 16 pixels is made of, `guess` predicts it from its neighbours or the picture before, `turn` is the transform and the quantiser, `cavlc`, `bits` and `tables` write the numbers down, `head` says what a decoder has to know first, `film` puts the pieces and the sound into a file |
@@ -49,6 +49,7 @@ Run them from anywhere. They find their own checkout, so each git worktree has i
 | `tools/alike [--every n] <other program> <production or page>...` | whether two programs draw the same pixels, every 7th frame, and what the drawing costs in both. For a change that should only be faster | 20 s a film |
 | `tools/encoder <production or page>...` | our encoder against x264 on whole drafts, three rounds each: processor time, bytes, mean and lowest SSIM and PSNR | 80 s a film |
 | `tools/exact [film.mp4...]` | whether every picture a decoder makes of our H.264 is the one the encoder reckoned with, on 72 made up clips. `SECOND=<program>` adds another decoder: ffmpeg forgives streams that others refuse | 1 min |
+| `tools/card` | whether WebGL comes out the same when the process that holds the card draws it, and whether a film survives the end of that process. Without a card the software driver takes its place there. With one, its pictures are held against Chrome's | 30 s |
 | `tools/crowd <production or page>...` | the same film with 1, 2, 4 and 8 processes: what grows with their number is done again by each. On 8 cores only the last of these opens the page once for all | 1 min a film |
 | `tools/found [name...]` | what `check` says the engine cannot do, for the 70 productions | 5 min for all |
 | `tools/package [folder]` | `dist/bloodmotion/`, the folder to ship, and with a folder the archive of a release | 5 s |
@@ -75,7 +76,7 @@ A change to `dom/prelude.js`, `hf/` or `gl/webgl.js` has to be turned into Blood
 5. `tools/check`, `tools/build`, `tools/test`, `tools/pages`, `tools/score`. Nothing may fall. If a number falls for a good reason, say so in the commit message.
 6. Commit. Update `tests/pages.txt` and `tests/score.txt` when their numbers changed.
 
-`js/jsc.c` is linked from `js/vendor/lib/libkjs.a`, `gl/gl.c` from `gl/lib/libkgl.a`. After a change run `sh js/vendor/build.sh` or `sh gl/build.sh`, or nothing changes and nothing says so. Both libraries are in git: commit them with their source.
+`js/jsc.c` is linked from `js/vendor/lib/libkjs.a`, `gl/gl.c` with `gl/card.c` and `gl/trial.c` from `gl/lib/libkgl.a`. After a change run `sh js/vendor/build.sh` or `sh gl/build.sh`, or nothing changes and nothing says so. `sh gl/exact/build.sh` makes `gl/driver/card/libexact.so`. All three libraries are in git: commit them with their source.
 
 A change that makes things faster also needs the same pictures with and without `--full`, which draws every frame from nothing.
 
@@ -160,7 +161,19 @@ Blood 0.0.24. Its documentation is at https://github.com/anomalyco/blood, and ea
 - HyperFrames draws WebGL without a graphics card: ANGLE on SwiftShader. `gl/driver` is the same code, and only that gives the same pictures. Shaders like `fract(sin(x) * 43758.5)` turn the last bit of a sum into another picture. 126 expressions (`sin`, `exp`, `pow`, divisions, sums inside functions) come out with Chrome's bits, and Mesa's driver reached 46 of them. Copying Chrome's arithmetic into the shaders was tried and given up: it turns `x / 3.` into `x * (1. / 3.)` and `a*b + a*c` into `a * (b + c)` before it compiles, and Mesa changes the order again.
 - `gl/driver.py` builds it on Modal in four minutes and says what differs from Chrome's build. When HyperFrames moves to another Chrome, take the revision of ANGLE from the `DEPS` of that Chrome.
 - `gl.c` asks for a hardened context, as Chrome's is: variables and textures nobody filled are zero, and an index past the end of an array is held back.
-- `BM_GL_FROM=<folder>` takes the driver from elsewhere. `BM_GL_FROM=system` takes the one of the machine, which is the way to a graphics card. Mesa's software driver is faster on heavy shaders, with other noise.
+- `BM_GL_FROM=<folder>` takes the driver from elsewhere. `BM_GL_FROM=system` takes the one of the machine. Mesa's software driver is faster on heavy shaders, with other noise.
+
+### On a graphics card
+
+Only on Linux with x86-64, where Chrome's driver is. `render`, `check` and `snapshot` take a card by themselves, as HyperFrames does. `--no-browser-gpu` and `--docker` forbid it, `--browser-gpu` takes any card, `BM_GL_CARD=off|auto|on|soft` goes before all of them, and `soft` puts the software driver in the place of the card, for tests. `tools/pages` and everything else that is no film uses no card unless `BM_GL_CARD` says so.
+
+- **One process holds the card** (`bloodmotion hold`, started by the first page). A driver takes 0.2 seconds to open and does not survive the split of a process. The drawing processes send it their lists of WebGL calls over a socket and get pixels through shared memory. It keeps what the first page sent and repeats that for each copy, up to 1 GB. Beyond that every process opens the page for itself.
+- **Every shader is rewritten** on its way to the card by a Vulkan layer (`gl/exact`). `sin`, `exp`, `pow`, divisions, roots, `a * b + c` and the way of folding constants are those of SwiftShader, bit for bit, or noise like `fract(sin(x) * 43758.5)` turns into another picture. It uses SwiftShader's own copy of `spirv-opt`: a newer one joins `(a * 2.) * (b * 3.)`, and the last bit differs.
+- **A card has to pass a trial** (`gl/trial.c`): 72 functions of 256 numbers each. One wrong bit and the processor draws. One card of every generation of NVIDIA since 2016 was tried, and all pass: GTX 1060, V100, RTX 2060 SUPER, RTX 3060, RTX 4070 Ti SUPER and RTX 5070 Ti, with drivers from 580 to 620. AMD and Intel were never tried. The last two of these drew the same pixels as each other on 54 pages at three moments, the GTX 1060 others on 6 of them. When SwiftShader changes, `out/bloodmotion hold -1` prints the new sums.
+- When the card gives up, drawing processes end with 77 and `render` makes the film anew without it. Other commands start themselves again.
+- A page hears the limits of the software driver, not those of the card: four samples, 8192 pixels, lines of one pixel. More would be used, and the picture would be another one.
+- Copies of the page begin with 8 processes, because each repeats the page's calls one after the other. More follow while there is work.
+- `BM_TIME=1` says how long the card took to open and to repeat, `BM_GL_SHADERS=<folder>` writes every shader before and after.
 
 ## Clips and timelines
 
@@ -293,6 +306,7 @@ Fonts
 - `@font-face { src: local(...) }` is read but not used. An installed variable font is drawn at the asked weight, where Chrome takes the nearest named one
 
 WebGL
+- on a graphics card: colors that lie halfway between two of 256 steps go down where SwiftShader goes up, edges are cut at 1/256 of a pixel and not at 1/16, and pictures are smoothed with other fractions. So grain made from a position on the screen has another pattern and the same look. Of 39 public pages at four moments, 37 stay at SSIM 0.996 or more against the processor. The other two have grain all over (`vfx-liquid-glass` 0.955, `vfx-text-cursor` 0.341 in one frame)
 - WebGPU. About 36 items of the registry use it, and HyperFrames itself needs a graphics card for them
 
 Pictures
