@@ -356,7 +356,7 @@ pub fn Layout.put_picture(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f3
 // Block flow
 
 /// The items of flex and grid containers keep the margins of their content inside.
-priv fn Layout.is_item(l: Layout, s: Vec<Style>, b: u32) -> bool {
+pub fn Layout.is_item(l: Layout, s: Vec<Style>, b: u32) -> bool {
     let up = l.boxes[b.to_u64()].parent
     if up == NONE { return false }
     let k = s[l.boxes[up.to_u64()].style.to_u64()].inner

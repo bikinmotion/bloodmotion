@@ -219,7 +219,7 @@ progress-follows-the-film 1.000000
 quotation-marks 0.999329
 right-to-left 0.999805
 rows-as-wide-as-what-they-hold 0.999876
-ruby 0.911305
+ruby 0.998716
 safe-end 0.999995
 same-name-as-a-drawing 0.999618
 scaled-pattern 0.994898
@@ -242,6 +242,7 @@ sheets-in-folders 0.999986
 shrunk-to-nothing 0.999677
 sizes-by-the-last-digit 0.999868
 sizes-that-ignore-the-content 1.000000
+spread-between-square-letters 0.999623
 static-place 0.999995
 steps-beside-a-moment 1.000000
 sticky 0.998880

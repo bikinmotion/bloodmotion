@@ -1709,7 +1709,7 @@ priv fn Painter.word_box(o: Painter, l: Layout, f: Fonts, b: u32, fr: Frag, t: I
             let q = o.ink_boxes[g.ink.to_u64()]
             if !q.empty() { ink = ink.join(Hull { x0: q.x0 * k, y0: q.y0 * k, x1: q.x1 * k, y1: q.y1 * k }.whole().slide(pen + g.dx, base + g.dy)) }
         }
-        pen += g.adv + (if fr.extra > 0.0 && bx.text.byte(g.at.to_u64()) == ' ' { fr.extra } else { 0.0 })
+        pen += g.adv + (if fr.extra > 0.0 && opens(bx.text, g.at.to_u64()) { fr.extra } else { 0.0 })
     }
     if ink.empty() { return own }
     if t.stroke_w > 0.0 { ink = ink.grow(t.stroke_w / 2.0, t.stroke_w / 2.0) }
@@ -1746,7 +1746,7 @@ priv fn Painter.signs(mut o: Painter, l: Layout, f: Fonts, t: Inh, fr: Frag, x: 
         let c = next_char(bx.text, mut i)
         if takes_sign(c) { o.shaped(f, m.list, 0, m.list.len(), half, pen + (wide_ - t.letter) / 2.0 - m.mid, at, 0.0, t.sign, mat, .Solid(color)) }
         pen += wide_
-        if c == 32 { pen += fr.extra }
+        if fr.extra > 0.0 && opens(bx.text, byte.to_u64()) { pen += fr.extra }
     }
 }
 /// Spaces and punctuation go without.
@@ -1808,7 +1808,7 @@ pub fn Painter.shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, to: u64
             o.ops.push(.Picture { image: o.pics[g.pic.to_u64()], sx: 0.0, sy: 0.0, sw: e.image.w.to_f32(), sh: e.image.h.to_f32(), to: kilat.gfx.RRect { x: px + e.left * s, y: py - e.top * s, w: e.image.w.to_f32() * s, h: e.image.h.to_f32() * s }, smooth: true, alpha: paint_alpha(paint), mat: m, blend: .Over })
         } else if g.ink != NONE { glyphs.push(kilat.gfx.Glyph { outline: o.inks[g.ink.to_u64()], x: pen + g.dx, y: y + g.dy }) }
         pen += g.adv
-        if extra > 0.0 && text.byte(g.at.to_u64()) == ' ' { pen += extra }
+        if extra > 0.0 && opens(text, g.at.to_u64()) { pen += extra }
     }
     o.flush_part(f, face, t, part, mat, paint, mut glyphs)
 }
@@ -1867,7 +1867,7 @@ pub fn Painter.stroke_shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, 
             if !t.rough || !o.edges(f, [one], scale, t.size * g.part, kilat.gfx.Stroke { width: wide, join, miter }, false, fc.fake_slant, mat, paint) { o.stroke_glyph(f, one, scale, wide, join, fc.fake_slant, mat, paint) }
         }
         pen += g.adv
-        if extra > 0.0 && text.byte(g.at.to_u64()) == ' ' { pen += extra }
+        if extra > 0.0 && opens(text, g.at.to_u64()) { pen += extra }
     }
 }
 
@@ -1920,7 +1920,7 @@ priv fn Painter.deco_beside(mut o: Painter, l: Layout, f: Fonts, st: Style, fr: 
             let k = lu(st.inh.size * g.part) / face.units
             if ink_between(f.paths[g.ink.to_u64()], (band.0 - g.dy) / k, (band.1 - g.dy) / k, if face.fake_slant { 0.25 } else { 0.0 }) is .Some(q) { holes.push((pen + g.dx + q.0 * k - far, pen + g.dx + q.1 * k + far)) }
         }
-        pen += g.adv + (if fr.extra > 0.0 && bx.text.byte(g.at.to_u64()) == ' ' { fr.extra } else { 0.0 })
+        pen += g.adv + (if fr.extra > 0.0 && opens(bx.text, g.at.to_u64()) { fr.extra } else { 0.0 })
     }
     if holes.len() == 0 { o.deco_line(st.deco_line, x0, top, fr.w, thick, far_off, color, mat); return }
     holes.sort_by { a, b => (a.0 * 64.0).to_i32().cmp((b.0 * 64.0).to_i32()) }
