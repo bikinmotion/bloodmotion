@@ -211,16 +211,21 @@ const RealDate = Date;
 const FilmDate = function (...a) { return new.target ? Object.setPrototypeOf(a.length ? new RealDate(...a) : new RealDate(filmNow), FilmDate.prototype) : RealDate(); };
 FilmDate.prototype = RealDate.prototype; Object.setPrototypeOf(FilmDate, RealDate); FilmDate.now = () => filmNow;
 G.Date = FilmDate;
-const filmTo = ms => {
-  if (!rendering) { rendering = true; timers = []; if (ms > 0) filmTo(0); }
-  reseed(ms); for (const a of [...played]) run(() => a._seek(ms));
+// Fires the timers that are due by a moment of the film, and says whether there were any.
+const ring = ms => {
+  let any = false;
   for (let n = 0; n < 20000; n++) {
     let best = null; for (const t of timers) if (t.at <= ms + 1e-6 && (!best || t.at < best.at)) best = t;
     if (!best) break;
-    filmNow = best.at; if (best.every) best.at += best.every; else stopTimer(best.id);
+    any = true; filmNow = best.at; if (best.every) best.at += best.every; else stopTimer(best.id);
     firing++; run(() => typeof best.f === 'function' ? best.f(...best.a) : (0, eval)(String(best.f))); firing--;
   }
-  filmNow = ms; const list = frames; frames = []; for (const x of list) run(() => x.f(filmNow));
+  filmNow = ms; return any;
+};
+const filmTo = ms => {
+  if (!rendering) { rendering = true; timers = []; if (ms > 0) filmTo(0); }
+  reseed(ms); for (const a of [...played]) run(() => a._seek(ms));
+  ring(ms); const list = frames; frames = []; for (const x of list) run(() => x.f(filmNow));
   if (hosts.size) { slotsOld = true; fillSlots(); }
   if (smilOn ?? (smilOn = !!document.querySelector(SMIL))) run(smil);
   if (lookers.size) look();
@@ -1832,11 +1837,12 @@ const tellSeek = t => {
   open = false;
 };
 // Only a canvas that shows needs its pixels; the others keep their calls until someone looks. This comes in a call of its own, when promises have had their turn, and again while something is waited for.
+// Whoever still waits by then waits for a timer: a page that works through a jump in small steps, with a `setTimeout(f, 0)` after each. HyperFrames never jumps, so there this does not happen. 0: done, 1: still waiting, 2: still waiting, but something went on.
 const present = () => {
   world++;
-  if (waits) return true;
+  if (waits) return ring(filmNow) ? 2 : 1;
   for (const c of canvases) { const x = c._ctx; if (x._present) { x._present(c.isConnected && !c.closest('[data-kilat-off]')); continue; } if (!x._flush) continue; if (x._n === undefined || x._n.length > 2e6 || (c.isConnected && !c.closest('[data-kilat-off]'))) x._flush(); }
-  return false;
+  return 0;
 };
 // Shows the clips of a moment and hides the others.
 // One that takes up room in the flow of the page leaves it while it is hidden, unless it holds clips itself. So the others close up, and make room again when it comes.
@@ -2417,5 +2423,5 @@ const sounds = () => {
   chain('m', root.getAttribute('data-fx-chain'), []);
   return H(LOG, 'sound', out.join('\n'), bad.join(', '));
 };
-def(G, { __kilat: { host: H, set: SET, boot, settle: () => (anew(), 0) || H(LOG, 'tell', settle(3000) ? 1 : 0), frame, present: () => H(LOG, 'tell', present() ? 1 : 0), info: () => { const i = info(); const w = i.root.getAttribute('data-width'), h = i.root.getAttribute('data-height'); return H(LOG, 'info', +w || 0, +h || 0, i.d, +(i.root.getAttribute('data-fps') || 0)); }, reset: () => { main = null; }, reels: () => H(LOG, 'give', reels().join(' ')), at: () => now, clips: () => clips, timeOf, durationOf, hostStart, sounds, step: 0 } });
+def(G, { __kilat: { host: H, set: SET, boot, settle: () => (anew(), 0) || H(LOG, 'tell', settle(3000) ? 1 : 0), frame, present: () => H(LOG, 'tell', present()), info: () => { const i = info(); const w = i.root.getAttribute('data-width'), h = i.root.getAttribute('data-height'); return H(LOG, 'info', +w || 0, +h || 0, i.d, +(i.root.getAttribute('data-fps') || 0)); }, reset: () => { main = null; }, reels: () => H(LOG, 'give', reels().join(' ')), at: () => now, clips: () => clips, timeOf, durationOf, hostStart, sounds, step: 0 } });
 })();

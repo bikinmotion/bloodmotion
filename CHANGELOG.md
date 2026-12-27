@@ -20,6 +20,7 @@
 - **All pieces of a film begin at once.** A film of 15 seconds takes up to 9 % less time, as no encoder starts late.
 - **One drawing process per real core** on Linux machines with eight cores or more and two threads per core. Memory is the limit there, and more processes only waited for it. `--workers` still sets any number.
 - Textures made of see-through pictures, and of an `ImageBitmap`, have the colors that they have in Chrome.
+- A page that waits for a timer in the middle of a frame gets it, instead of losing the frame.
 
 ## 0.2.1
 

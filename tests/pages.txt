@@ -299,6 +299,7 @@ timeline-that-goes-back-in-a-longer-film 1.000000
 timeline-that-repeats-in-a-longer-film 1.000000
 timelines-in-a-list 1.000000
 timelines-of-inner-compositions 1.000000
+timers-while-a-frame-waits 0.999996
 trivial-3d 0.999908
 turned-cards-at-full-size 0.999018
 turned-letters-on-the-move 0.999672

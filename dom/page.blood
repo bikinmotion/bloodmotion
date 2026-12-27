@@ -137,8 +137,8 @@ pub fn Page.aim(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.task
     p.paint.turn += 1
     p.said = 0.0
     p.call("__kilat.frame($t)", "frame")
-    let k: u64 = 0
-    while p.said != 0.0 && k < 1000 { p.call("__kilat.present()", "present"); k += 1 }
+    let (idle, turns): (u64, u64) = (0, 0)
+    while p.said != 0.0 && idle < 1000 && turns < 100000 { p.call("__kilat.present()", "present"); turns += 1; idle = if p.said == 2.0 { 0 } else { idle + 1 } }
     if p.said != 0.0 { p.log.push("frame: something this page waits for at $t s never came") }
     p.paint.settle_shown()
     p.steps()
