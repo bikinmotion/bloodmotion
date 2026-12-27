@@ -215,8 +215,39 @@ fn cut_out(w: kilat.sound.Wave, at: u64, n: u64) -> kilat.sound.Wave {
     for i in 0..n { if at + i < w.l.len() { o.l[i] = w.l[at + i]; o.r[i] = w.r[at + i] } }
     o
 }
-/// How many processors this machine lets us use.
-fn cores() -> u64 needs { kilat.media.Pipe } { std.num.max(1u64, std.text.parse_u64(kilat.media.output("nproc 2>/dev/null || sysctl -n hw.ncpu").trim()) ?? 1) }
+/// How many processors this machine lets us use. A container may have a share of their time and no more (`docker run --cpus 2`), and `nproc` still counts all of them.
+fn cores() -> u64 needs { kilat.media.Pipe, std.sys.Fs } {
+    let all = std.num.max(1u64, std.text.parse_u64(kilat.media.output("nproc 2>/dev/null || sysctl -n hw.ncpu").trim()) ?? 1)
+    let share = share_of_time()
+    if share == 0 { all } else { std.num.min(all, share) }
+}
+/// The share of time that this process may use, in processors, or 0 when nothing holds it back. It lies in a group of processes, which lies in others, and the smallest share of them counts.
+fn share_of_time() -> u64 needs { std.sys.Fs } {
+    let path = ""
+    for l in told("/proc/self/cgroup").split("\n") { if l.starts_with("0::") { path = l[3..].trim().clone() } }
+    // In a container the path may be the one outside. Then only the last of these files is there.
+    let least = share_in(told("/sys/fs/cgroup$path/cpu.max"))
+    while path != "" {
+        path = path[0..(try std.text.rfind(path, "/")).ok() ?? 0].clone()
+        let next = share_in(told("/sys/fs/cgroup$path/cpu.max"))
+        if next > 0 && (least == 0 || next < least) { least = next }
+    }
+    // Older systems have two files for it.
+    if least > 0 { least } else { share_in("${told("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").trim()} ${told("/sys/fs/cgroup/cpu/cpu.cfs_period_us").trim()}") }
+}
+/// `said` holds how many microseconds of time there are in how many, such as `150000 100000`. `max` or `-1` stand for no limit.
+fn share_in(said: str) -> u64 {
+    let v = said.trim().split(" ")
+    let (quota, period) = (std.text.parse_u64(v[0]) ?? 0, if v.len() > 1 { std.text.parse_u64(v[1]) ?? 0 } else { 0 })
+    if quota == 0 || period == 0 { 0 } else { (quota + period - 1) / period }
+}
+/// What a small file says, or nothing.
+priv fn told(path: str) -> str needs { std.sys.Fs } { std.text.from_utf8((try std.sys.Fs.read(path)).ok() ?? []) ?? "" }
+test "a share of processor time counts in whole processors, and a part of one as a whole" {
+    assert share_in("200000 100000\n") == 2
+    assert share_in("150000 100000") == 2 && share_in("50000 100000") == 1
+    assert share_in("max 100000") == 0 && share_in("-1 100000") == 0 && share_in("") == 0
+}
 /// From how many cores on their second threads are left alone.
 priv const WIDE: u64 = 8
 /// The first thread of each core, when a render is better off with only those, or nothing. Drawing waits for memory, and with many copies all of them wait for the same one. On a Ryzen 9950X
