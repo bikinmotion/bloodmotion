@@ -181,6 +181,7 @@ fn op_key(op: Op, lens: Lens, s: Store) -> u64 {
         .ClipBox { rect, mat } => mix_place(mix_box(9, rect), lens.of(mat))
         .Push { layer } => {
             let k = mixb(mix_place(mix(mixf(10, layer.opacity), layer.blend.num()), lens.of(layer.mat)), layer.luma != layer.sheet)
+            if layer.sum { k = mix(k, 12) }
             mix_box(mix_nodes(mix_nodes(k, layer.filter, pics), layer.backdrop, pics), layer.within)
         }
         .Pop => 11

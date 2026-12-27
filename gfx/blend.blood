@@ -269,6 +269,34 @@ fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n
     }
 }
 
+/// Adds a row of colors, `v` times each, to sums of 16 bits: red and blue at `at`, green and alpha `far` bytes on. 255 times 255 just fits.
+/// Chrome adds up in half floats, which can lose one level over many layers.
+@overflow(wrap) fn add_row(mut d: [u8], at: u64, far: u64, s: [u8], sat: u64, n: u64, v: u32) {
+    let k = w16(v.to_u16())
+    let i: u64 = 0
+    while i < n {
+        let p = px_load(s, sat + i * 4)
+        if n - i < 8 { p = p.only(first(n - i)) }
+        let q = at + i * 4
+        std.simd.u16x16.store(std.simd.u16x16.sat_add(std.simd.u16x16.load(d, q), p.rb * k), mut d, q)
+        std.simd.u16x16.store(std.simd.u16x16.sat_add(std.simd.u16x16.load(d, q + far), p.ag * k), mut d, q + far)
+        i += 8
+    }
+}
+/// Rounds `n` such sums to colors.
+fn round_row(mut d: [u8], sums: [u8], far: u64, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        px_store(Px { rb: rounded(std.simd.u16x16.load(sums, i * 4)), ag: rounded(std.simd.u16x16.load(sums, i * 4 + far)) }, mut d, i * 4)
+        i += 8
+    }
+}
+/// A 255th, to the nearest and never more than 255.
+@inline(always) @overflow(wrap) fn rounded(v: simd<u16, 16>) -> simd<u16, 16> {
+    let v = lo16(v, w16(65025)) + w16(128)
+    (v + (v >> w16(8))) >> w16(8)
+}
+
 fn test_blend(b: Blend, s: u32, d: u32, cov: u32) -> u32 {
     let sv: Vec<u8> = Vec.filled<u8>(32 + PAD, 0)
     let dv: Vec<u8> = Vec.filled<u8>(32 + PAD, 0)
@@ -286,6 +314,23 @@ test "blend modes on opaque colors" {
     assert test_blend(.DstIn, 0x80000000, 0xffffffff, 255) == 0x80808080
     assert test_blend(.ColorDodge, 0xff000000, 0xff40a080, 255) == 0xff40a080
     assert test_blend(.Luminosity, 0xff808080, 0xff808080, 255) == 0xff808080
+}
+/// Twelve pixels of the sum of `times` layers, `v` of 255 each, whose first eleven pixels hold the byte 77 and the last one nothing.
+fn test_sum(times: u64, v: u32) -> Vec<u8> {
+    let layer: Vec<u8> = Vec.filled<u8>(12 * 4 + PAD, 77)
+    let sums: Vec<u8> = Vec.zeroed_u8(12 * 8 + PAD)
+    let out: Vec<u8> = Vec.zeroed_u8(12 * 4 + PAD)
+    let (total, to) = (sums.view_of_mut(), out.view_of_mut())
+    for _ in 0..times { add_row(mut total, 0, 48, layer, 0, 11, v) }
+    round_row(mut to, sums, 48, 12)
+    out
+}
+test "sums of faint layers are rounded once" {
+    for (times, v, all) in [(51u64, 5u32, 77u8), (255, 1, 77), (17, 5, 26), (3, 255, 231), (4, 255, 255), (9, 255, 255)] {
+        let out = test_sum(times, v)
+        for i in 0..44u64 { assert out[i] == all }
+        for i in 44..48u64 { assert out[i] == 0 }
+    }
 }
 test "a faded layer is added up before it is rounded" {
     let sv: Vec<u8> = Vec.filled<u8>(32, 255)

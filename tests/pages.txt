@@ -190,7 +190,7 @@ masks-over-what-lies-behind 0.998367
 module-that-waits-in-braces 1.000000
 mono-size 0.999933
 motion-blur 0.999275
-motion-blur-by-capture 0.996229
+motion-blur-by-capture 0.999785
 moved-box-fractions 0.999937
 names-twice-in-clips 1.000000
 names-twice-mounted 1.000000

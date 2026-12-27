@@ -193,7 +193,7 @@ fn Sum.op(mut q: Sum, op: Op, s: Store) {
         .Clip { path, even_odd, mat, crisp } => { q.word(8); q.place(mat); q.path(path); q.flag(even_odd); q.flag(crisp) }
         .ClipBox { rect, mat } => { q.word(9); q.place(mat); q.box(rect) }
         .Push { layer } => {
-            q.word(10); q.place(layer.mat); q.num(layer.opacity, HUE); q.word(layer.blend.num()); q.flag(layer.luma)
+            q.word(10); q.place(layer.mat); q.num(layer.opacity, HUE); q.word(layer.blend.num()); q.flag(layer.luma); q.flag(layer.sum)
             q.nodes(layer.filter, pics); q.nodes(layer.backdrop, pics); q.box(layer.within)
         }
         .Pop => q.word(11)

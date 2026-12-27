@@ -721,7 +721,7 @@ class HTMLAnchorElement extends HTMLElement { get href() { return this.getAttrib
 
 // Canvas: drawing calls are written into one list of numbers and handed over when something needs the pixels.
 const OPS = { save: 1, restore: 2, setTransform: 3, begin: 4, move: 5, line: 6, quad: 7, cubic: 8, arc: 9, ellipse: 10, rect: 11, close: 12, fill: 13, stroke: 14, clip: 15, fillRect: 16, strokeRect: 17, clearRect: 18, fillText: 19, strokeText: 20, image: 21,
-  style: 22, width: 23, cap: 24, join: 25, miter: 26, dash: 27, dashAt: 28, alpha: 29, blend: 30, shadow: 31, font: 32, align: 33, baseline: 34, smooth: 35, filter: 36, path: 37, arcTo: 38, roundRect: 39, spacing: 40, svgPath: 41, addPath: 42, words: 43, kerning: 44, wipeBlack: 46, blackBehind: 47, print: 48 };
+  style: 22, width: 23, cap: 24, join: 25, miter: 26, dash: 27, dashAt: 28, alpha: 29, blend: 30, shadow: 31, font: 32, align: 33, baseline: 34, smooth: 35, filter: 36, path: 37, arcTo: 38, roundRect: 39, spacing: 40, svgPath: 41, addPath: 42, words: 43, kerning: 44, wipeBlack: 46, blackBehind: 47, print: 48, deep: 49 };
 const BLENDS = 'source-over multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity lighter copy destination-in destination-out destination-over destination-atop source-in source-out source-atop xor'.split(' ');
 class CanvasGradient { constructor(k, a) { this.k = k; this.a = a; this.stops = []; } addColorStop(o, c) { if (!(o >= 0 && o <= 1)) throw new DOMException('The provided value is outside the range (0.0, 1.0).', 'IndexSizeError'); this.stops.push([o, String(c)]); } }
 class CanvasPattern { constructor(i, r) { this.i = i; this.r = r; this.m = [1, 0, 0, 1, 0, 0]; } setTransform(m) { this.m = m ? [m.a, m.b, m.c, m.d, m.e, m.f] : [1, 0, 0, 1, 0, 0]; } }
@@ -746,8 +746,8 @@ class Path2D { constructor(p) { this.n = []; this.s = []; if (typeof p === 'stri
 Object.assign(Path2D.prototype, pathCalls);
 const START = () => ({ m: [1, 0, 0, 1, 0, 0], fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, dash: [], lineDashOffset: 0, globalAlpha: 1, globalCompositeOperation: 'source-over', shadowColor: 'rgba(0, 0, 0, 0)', shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', imageSmoothingEnabled: true, imageSmoothingQuality: 'low', filter: 'none', letterSpacing: '0px', wordSpacing: '0px', direction: 'ltr', fontKerning: 'auto', fontStretch: 'normal', fontVariantCaps: 'normal', textRendering: 'auto' });
 class CanvasRenderingContext2D {
-  constructor(c) { this.canvas = c; this._reset(); }
-  _reset() { this._n = []; this._s = []; this._at = new Map(); this._st = START(); this._stack = []; this._n.push(0); }
+  constructor(c, deep) { this.canvas = c; this._deep = deep; this._reset(); }
+  _reset() { this._n = []; this._s = []; this._at = new Map(); this._st = START(); this._stack = []; this._n.push(0); if (this._deep) this._n.push(OPS.deep); }
   _p() { put(this._n, arguments); }
   // The same word is handed over once.
   _str(s) { s = String(s); let k = this._at.get(s); if (k === undefined) { this._at.set(s, k = this._s.length); this._s.push(s); } return k; }
@@ -789,7 +789,7 @@ class CanvasRenderingContext2D {
   getImageData(x, y, w, h) { this._flush(); return new ImageData(new Uint8ClampedArray(H(PIXELS, this.canvas._id, x, y, w, h)), w, h); }
   putImageData(d, x, y, dx = 0, dy = 0, dw = d.width, dh = d.height) { if (dw < 0) { dx += dw; dw = -dw; } if (dh < 0) { dy += dh; dh = -dh; } this._before(); this._flush(); H(PUTPIXELS, this.canvas._id, new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength), d.width, d.height, x, y, dx, dy, dw, dh); }
   _hit(a, line) { const p = a[0] instanceof Path2D ? a.shift() : null, x = +a[0], y = +a[1]; if (x - x !== 0 || y - y !== 0) return false; this._flush(); return !!H(HIT, this.canvas._id, new Float64Array(p ? p.n : 0), p ? p.s.join('\u0001') : '', x, y, a[2] === 'evenodd' ? 1 : 0, line); }
-  isPointInPath(...a) { return this._hit(a, 0); } isPointInStroke(...a) { return this._hit(a, 1); } getContextAttributes() { return { alpha: true, colorSpace: 'srgb', desynchronized: false, willReadFrequently: false }; } drawFocusIfNeeded() {} isContextLost() { return false; }
+  isPointInPath(...a) { return this._hit(a, 0); } isPointInStroke(...a) { return this._hit(a, 1); } getContextAttributes() { return { alpha: true, colorSpace: 'srgb', colorType: this._deep ? 'float16' : 'unorm8', desynchronized: false, toneMapping: { mode: 'standard' }, willReadFrequently: false }; } drawFocusIfNeeded() {} isContextLost() { return false; }
 }
 // A canvas without see-through places starts black, is wiped to black, and stays solid under all that is drawn. As a picture for another canvas it is nothing until something was drawn.
 const THINS = new Set(['copy', 'source-in', 'source-out', 'destination-in', 'destination-out', 'destination-atop', 'xor']);
@@ -840,7 +840,11 @@ class HTMLCanvasElement extends HTMLElement {
   _resize() { if (this._ctx?._same?.()) return; if (this._users) { const u = this._users; this._users = null; for (const c of u) c._flush(); } H(CANVAS, this._id, this.width, this.height); if (this._ctx) this._ctx._reset?.(); }
   getContext(k, attrs) {
     if (this._ctx) return this._kind === k || (this._kind === 'webgl' && k === 'experimental-webgl') ? this._ctx : null;
-    if (k === '2d') { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = attrs && attrs.alpha !== undefined && !attrs.alpha ? new SolidContext2D(this) : new CanvasRenderingContext2D(this); }
+    if (k === '2d') {
+      const type = attrs?.colorType;
+      if (type !== undefined && type !== 'unorm8' && type !== 'float16') throw new TypeError(`Failed to execute 'getContext' on '${this instanceof OffscreenCanvas ? 'OffscreenCanvas' : 'HTMLCanvasElement'}': Failed to read the 'colorType' property from 'CanvasContextCreationAttributesModule': The provided value '${type}' is not a valid enum value of type CanvasPixelFormat.`);
+      H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = new (attrs && attrs.alpha !== undefined && !attrs.alpha ? SolidContext2D : CanvasRenderingContext2D)(this, type === 'float16');
+    }
     if (/^(webgl2?|experimental-webgl)$/.test(k)) { H(CANVAS, this._id, this.width, this.height); const x = webgl().make(this, k, attrs); if (x) { this._kind = k === 'webgl2' ? k : 'webgl'; canvases.push(this); this._ctx = x; } return x; }
     if (k === 'webgpu' && G.navigator.gpu) { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = webgpu().make(this); }
     return null;

@@ -21,7 +21,7 @@ enum Form {
     Shade { i: u64 }
     /// Starts a layer that ends at step `end`. Its clip, blend and area say how it lands.
     /// `inside` says that no soft clip edge touches it.
-    Push { opacity: u32, luma: bool, end: u64, inside: bool }
+    Push { opacity: u32, luma: bool, sum: bool, end: u64, inside: bool }
     Pop
 }
 /// A kept coverage mask at a pixel position.
@@ -169,7 +169,7 @@ fn Planner.op(mut p: Planner, op: Op, mut s: Store) {
             let form = p.boxed(rect, mat)
             p.clip_to(form, false, key)
         }
-        .Push { layer } => p.push(byte_of(clamp01(layer.opacity)), layer.blend, layer.luma, key)
+        .Push { layer } => p.push(byte_of(clamp01(layer.opacity)), layer.blend, layer.luma, layer.sum, key)
         _ => if !room.empty() { p.shape(op, key, mut s) }
     }
 }
@@ -382,10 +382,10 @@ fn on_grid(f: Form) -> bool {
 }
 
 /// Starts a layer. What is inside it is clipped to the area only. The clip itself applies when the layer lands.
-fn Planner.push(mut p: Planner, opacity: u32, blend: Blend, luma: bool, key: u64) {
+fn Planner.push(mut p: Planner, opacity: u32, blend: Blend, luma: bool, sum: bool, key: u64) {
     let area = p.room()
     let at = p.plan.cmds.len()
-    p.add(.Push { opacity, luma, end: 0, inside: true }, area, .Solid { color: 0 }, blend, key)
+    p.add(.Push { opacity, luma, sum, end: 0, inside: true }, area, .Solid { color: 0 }, blend, key)
     p.open.push(.Layer { cmd: at, back: p.clip })
     p.plan.clips.push(Clip { up: 0, form: .Whole, out: false, area, hard: false, key: 0 })
     p.clip = p.plan.clips.len() - 1
@@ -402,7 +402,7 @@ fn Planner.pop(mut p: Planner) {
             let area = if unbounded(head.blend) { head.area } else { p.plan.used(cmd + 1) }
             let end = p.plan.cmds.len()
             p.plan.cmds[cmd].area = area
-            if head.form is .Push { opacity, luma, .. } { p.plan.cmds[cmd].form = .Push { opacity, luma, end, inside: p.inside(back, area) } }
+            if head.form is .Push { opacity, luma, sum, .. } { p.plan.cmds[cmd].form = .Push { opacity, luma, sum, end, inside: p.inside(back, area) } }
             p.add(.Pop, area, .Solid { color: 0 }, .Over, head.key)
         }
     }
@@ -445,7 +445,7 @@ fn Planner.add(mut p: Planner, form: Form, area: Area, ink: Ink, blend: Blend, k
 fn Planner.draw(mut p: Planner, form: Form, ink: Ink, blend: Blend, key: u64) {
     let area = p.room().meet(p.reach(form))
     if unbounded(blend) {
-        p.push(255, blend, false, mix(key, 1))
+        p.push(255, blend, false, false, mix(key, 1))
         p.add(form, area, ink, .Over, key)
         p.pop()
     } else if !area.empty() { p.add(form, area, ink, blend, key) }

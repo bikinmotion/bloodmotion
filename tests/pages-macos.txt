@@ -8,9 +8,9 @@
 3d-order 0.996868
 3d-ring-of-cards 0.998458
 3d-shift-pairs 0.999953
-3d-surface-beyond-a-clip 0.998557
+3d-surface-beyond-a-clip 0.998209
 3d-surface-cut-by-a-plane 0.997867
-3d-tiles 0.998269
+3d-tiles 0.998713
 a-fraction-under-one-scaled-axis 0.991884
 a-soft-gradient-alone-in-a-layer 0.999705
 all-unset-keeps-what-follows 0.992830
@@ -73,9 +73,12 @@ drawing-in-the-turn-of-a-tween 1.000000
 drawings-without-lengths-as-masks 0.998792
 drawings-without-lengths-behind-boxes 0.999043
 drawings-without-lengths-of-their-own 0.999885
+drawn-elements-in-time 1.000000
 drop-shadow-filters 1.000000
 easing-of-a-key-without-the-property 1.000000
-edges-on-whole-pixels 0.997616
+edges-on-whole-pixels 0.999728
+elements-drawn-on-canvases 0.999978
+elements-in-webgl-textures 0.624113
 em-under-animated-size 0.995284
 emoji-between-words 0.999783
 emoji-lines 0.996330
@@ -184,6 +187,8 @@ masks-in-a-round-box 0.999733
 masks-over-what-lies-behind 0.998367
 module-that-waits-in-braces 1.000000
 mono-size 0.999951
+motion-blur 0.999275
+motion-blur-by-capture 0.999785
 moved-box-fractions 0.999956
 names-twice-in-clips 1.000000
 names-twice-mounted 1.000000
@@ -211,6 +216,7 @@ pattern-small 1.000000
 pattern-turned 0.999445
 perspective-of-the-parent-alone 0.998392
 pictures-that-a-column-stretches 0.999214
+pictures-that-a-page-puts-together 0.999993
 pictures-that-a-row-stretches 0.999466
 pictures-without-lengths-of-their-own 0.998279
 pill-with-noise-background 0.999874
@@ -286,6 +292,7 @@ text-scaled 0.988631
 text-snap-scaled 0.966230
 text-stroke-shadow 0.999454
 textures-of-see-through-pictures 0.588216
+the-edge-of-elements-on-canvases 0.999999
 thin-lines-in-a-tilted-filter 0.997393
 tight-lines 0.999929
 tiles-in-scaled-group 0.999017
@@ -317,10 +324,14 @@ webgl-materials 0.670463
 webgl-pictures-and-shapes 0.440965
 webgpu-answers 0.622953
 webgpu-canvases 0.603569
+webgpu-elements 0.651906
 webgpu-reckoning 0.613293
 webgpu-shapes 0.651180
 webgpu-textures 0.499685
 what-a-box-holds 1.000000
+what-elements-on-canvases-hold 0.999943
+what-no-canvas-draws 0.999590
+where-drawn-elements-stand 0.999913
 which-3d-has-a-layer 0.999945
 words-of-an-address 0.999907
 wrap-pretty 0.991522

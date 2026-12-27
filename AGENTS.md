@@ -228,7 +228,7 @@ HyperFrames starts its Chrome with `CanvasDrawElement`. Chrome 158 knows only th
 - **Pictures.** A paint takes a picture of every drawable element (`Page.take_prints` in `dom/prints.blood`). It is the list of its drawing steps, with its own transform, opacity, filter, clip and mask and without those of its parents. `drawElementImage` puts these steps into the canvas, so letters stay sharp at any size. Textures of WebGL and WebGPU get theirs through a canvas that nobody sees (`onStage`). The rectangle it is drawn into cuts without soft edges, on the pixels that Skia takes (`scan_crisp` in `gfx/cover.blood`, `the-edge-of-elements-on-canvases`).
 - **Size.** An element is as large on the canvas as on the page, times the pixels of the canvas for each pixel it shows. How large it shows is that of the last paint, how many pixels it has is that of the moment.
 - **Time.** A film has one paint per frame, after the seek. What a page draws in `onUpdate` shows the element as the frame before left it, and what it draws in the `paint` event shows the frame itself (`drawn-elements-in-time`). So a jump goes to the frame before first (`before` in the prelude). `present` paints.
-- **HyperFrames uses it too.** With `data-motion-blur-tier="capture"` its motion blur takes a picture of each moving part and adds up many of them on a canvas (`motion-blur-by-capture`). For that it paints several times in a frame, until `__blur.busy()` says no.
+- **HyperFrames uses it too.** With `data-motion-blur-tier="capture"` its motion blur takes a picture of each moving part and adds up many of them on a canvas (`motion-blur-by-capture`). For that it paints several times in a frame, until `__blur.busy()` says no. The canvas has 16 bits a channel (`colorType: 'float16'`). Pictures that are added up on such a canvas one after the other share a sum (`Layer.sum` in `gfx/scene.blood`) and are rounded once: rounded one by one, thirty faint ones were up to 17 levels off.
 - A page can also put its picture together by itself when all has been painted (`pictures-that-a-page-puts-together`). It puts its own function around `__hf.seek`, and all that moves runs inside of it (`turns`). There it sets `__hf_page_composite_pending`, and then it is called at `__hf_page_composite_prepare` before the paint and at `__hf_page_composite_resolve` after it. HyperFrames gives pages `__hf` from the start, and the functions in it and in `__player` when their scripts are done.
 
 ## SVG files as pictures
@@ -339,7 +339,7 @@ WebGL
 - WebGPU on macOS and arm64. Canvases in `display-p3` are shown as if they were sRGB
 
 Canvases that draw elements
-- a canvas with `colorType: 'float16'` keeps 8 bits a channel. The motion blur by capture adds up its samples on one, and the middle of a long smear is up to 17 levels off (0.996 on `motion-blur-by-capture`)
+- a canvas with `colorType: 'float16'` has its 16 bits only for pictures that are added up (`lighter`). What else is drawn on it is rounded to 8. Chrome adds up in half floats, which can lose a level that ours keeps
 - `data-vfx-chain`, the effect chains in HyperFrames' runtime, which work on such pictures. No item of the registry uses them. `check` names them
 - edges of turned shapes that the cut goes through: Skia cuts the outline first, so a few pixels are up to 19 levels off
 
