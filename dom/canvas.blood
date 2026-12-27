@@ -387,7 +387,7 @@ priv fn Page.canvas_text(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, text: st
     p.paint.sync(p.fonts)
     let hold = std.mem.replace(mut p.paint.ops, [])
     let glyphs = p.fonts.shaped[id.to_u64()].list.clone()
-    if line { p.paint.stroke_shaped(p.fonts, glyphs, 0, glyphs.len(), pen.font, x, y, 0.0, text, m, pen.stroke.width, pen.stroke.join, paint) }
+    if line { p.paint.stroke_shaped(p.fonts, glyphs, 0, glyphs.len(), pen.font, x, y, 0.0, text, m, pen.stroke.width, pen.stroke.join, pen.stroke.miter, paint) }
     else { p.paint.shaped(p.fonts, glyphs, 0, glyphs.len(), pen.font, x, y, 0.0, text, m, paint) }
     let made = std.mem.replace(mut p.paint.ops, move hold)
     for q in made { s.ops.push(q.clone()) }
@@ -403,6 +403,7 @@ priv fn canvas_base(f: Fonts, list: u32, size: f32, how: u8) -> f32 {
     match how { 1 => up, 2 => above * 0.8, 3 => up - size / 2.0, 4 => -below, _ => up - size }
 }
 
+priv fn nearly(v: f32) -> f32 { std.f32.round(v * 1024.0) / 1024.0 }
 /// `measureText`: width, left, right, up, down of the ink, then ascent and descent of the font, and how far the baseline is below the given y.
 pub fn Page.measure_text(mut p: Page, font: str, text: str, spacing: f32, align: str, base: str, word: f32, kern: bool, rough: bool) -> [f64; 8] needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.rules()
@@ -415,10 +416,17 @@ pub fn Page.measure_text(mut p: Page, font: str, text: str, spacing: f32, align:
     let a = Area {}
     let pen: f32 = 0.0
     for g in p.fonts.shaped[id.to_u64()].list {
-        if g.ink != NONE { let k = t.size / p.fonts.faces[g.face.to_u64()].units; 
+        if g.ink != NONE {
+            let fc = p.fonts.faces[g.face.to_u64()]
             // Chrome gives each letter whole pixels.
             let q = Area {}
-            q.join(path_area(p.fonts.paths[g.ink.to_u64()]), kilat.geom.Mat { a: k, d: k })
+            if fit_of(fc, rough, t.size, kilat.geom.Mat {}) is .Some(v) {
+                p.paint.sync(p.fonts)
+                let id = p.paint.fitted(p.fonts, p.paint.inks[g.ink.to_u64()], v.0)
+                if p.paint.fits.paths.get_view(id) is .Some(path) { q.join(path_area(path), kilat.geom.Mat { a: v.1, d: v.1 }) }
+                // What rounding left of a whole pixel does not count.
+                if !q.empty() { q.l = nearly(q.l); q.t = nearly(q.t); q.r = nearly(q.r); q.b = std.f32.ceil(nearly(q.b)) }
+            } else { let k = t.size / fc.units; q.join(path_area(p.fonts.paths[g.ink.to_u64()]), kilat.geom.Mat { a: k, d: k }) }
             if !q.empty() { a.add(pen + g.dx + std.f32.floor(q.l), g.dy + std.f32.floor(q.t)); a.add(pen + g.dx + std.f32.ceil(q.r), g.dy + std.f32.round(q.b)) }
         }
         pen += g.adv

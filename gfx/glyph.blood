@@ -41,18 +41,18 @@ fn coarse(v: f32) -> u32 {
     b | (b >> 3) | (b >> 6)
 }
 /// Skia's correction of glyph coverage for a text luminance: contrast 0.2 and gamma 1.2, against a guessed opposite background.
-/// Eight tables of 256.
-fn tone_tables() -> Vec<u8> {
+/// Eight tables of 256. Skia keeps the gamma in steps of 1/64, as 76/64.
+fn tone_tables(gamma: f32) -> Vec<u8> {
     let t: Vec<u8> = []
     for i in 0u32..8 {
         let src = ((i << 5) | (i << 2) | (i >> 1)).to_f32() / 255.0
         let dst = 1.0 - src
-        let lin_src = std.f32.pow(src, 1.2)
-        let lin_dst = std.f32.pow(dst, 1.2)
+        let lin_src = std.f32.pow(src, gamma)
+        let lin_dst = std.f32.pow(dst, gamma)
         for k in 0u32..256 {
             let raw = k.to_f32() / 255.0
             let a = raw + (1.0 - raw) * 0.2 * lin_dst * raw
-            let seen = std.f32.pow(lin_src * a + (1.0 - a) * lin_dst, 1.0 / 1.2)
+            let seen = std.f32.pow(lin_src * a + (1.0 - a) * lin_dst, 1.0 / gamma)
             t.push(byte_of(clamp01((seen - dst) / (src - dst))).to_u8())
         }
     }
@@ -145,11 +145,29 @@ fn glyph_mask(path: kilat.geom.Path, mat: kilat.geom.Mat, tone: [u8]) -> Made {
     for i in 0..m.px.len() { m.px[i] = tone[m.px[i].to_u64()] }
     m
 }
+/// The same with Skia's own walk over the edges. `grid`: the points lie on 1/64 of a pixel.
+fn letter_mask(path: kilat.geom.Path, mat: kilat.geom.Mat, tone: [u8], grid: bool) -> Made {
+    let (own, rest) = if grid { sized(path, mat) } else { (path.clone(), mat) }
+    let list: Vec<Mono> = []
+    flatten(own, rest, mut list)
+    let rungs: Vec<Rung> = []
+    if is_bar(list) { return glyph_mask(path, mat, tone) }
+    let .Some(w) = walk_of(list, false, convex(own, rest), own.pts.len() / 2, mut rungs) else { return glyph_mask(path, mat, tone) }
+    let c = Cover.new()
+    let a = Accum.new()
+    scan_walk(w, rungs, w.box, mut a.walk, mut c)
+    let m = made_of(c, w.box)
+    for i in 0..m.px.len() { m.px[i] = tone[m.px[i].to_u64()] }
+    m
+}
 /// The coverage of edges over an area, a byte per pixel.
 fn mask_of(segs: [Seg], at: Area) -> Made {
     let c = Cover.new()
     let a = Accum.new()
     scan(segs, false, at, mut a, mut c)
+    made_of(c, at)
+}
+fn made_of(c: Cover, at: Area) -> Made {
     let px: Vec<u8> = Vec.zeroed_u8(at.w() * at.h())
     let o = px.view_of_mut()
     for y in at.y0..at.y1 { c.write_row(y, at.x0, mut o, (y - at.y0).to_u64() * at.w()) }
@@ -193,7 +211,7 @@ test "pen positions land on quarters along the line and on whole pixels across i
     assert r.x == -1 && r.fx == 0.75 && r.y == 0 && r.fy == 0.25
 }
 test "contrast tables lift light text and leave the ends alone" {
-    let t = tone_tables()
+    let t = tone_tables(1.2)
     for i in 0..8 { assert t[i * 256] == 0 && t[i * 256 + 255] == 255 }
     assert t[64] == 63 && t[7 * 256 + 64] == 81
     assert tone_of(.Solid { color: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.2 } }) == 7 && tone_of(.Solid { color: Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } }) == 0

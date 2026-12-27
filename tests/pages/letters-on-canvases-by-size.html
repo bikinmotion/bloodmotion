@@ -1,0 +1,9 @@
+<!-- at 0 -->
+<html><head><meta charset="utf-8"><style></style></head><body style="margin:0"><div data-composition-id="main" data-start="0" data-duration="4" data-width="960" data-height="960" style="position:absolute;left:0;top:0;width:960px;height:960px;overflow:hidden;background:#fff">
+<canvas id="c" width="960" height="960"></canvas>
+<script>
+const x = document.getElementById("c").getContext("2d");
+const fonts = ['$ Arial', 'italic $ C059', '$ monospace'], sizes = [9, 9.5, 10, 11, 12, 12.5, 13, 14, 15, 16, 17, 18, 18.5, 20, 22, 24, 26, 28, 30.5, 32, 36, 40, 44, 48, 56, 64, 72, 80], text = 'Hamburgefonstiv 0123456789 QWRxkz';
+fonts.forEach((f, i) => { x.save(); x.beginPath(); x.rect(i * 320, 0, 316, 960); x.clip(); let y = 0; for (const s of sizes) { y += s * 1.2; x.font = f.replace('$', s + 'px'); x.fillText(text, i * 320 + 4, Math.round(y - s * 0.25)); } x.restore(); });
+</script>
+</div></body></html>

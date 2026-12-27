@@ -196,7 +196,7 @@ An SVG file in `<img>`, a background, a mask or `drawImage` is a document of its
 
 ## Fonts by name
 
-HyperFrames sets `text-rendering: geometricPrecision` on every element of a page. That turns hinting off and changes where the baseline is rounded. It does not reach SVG files, frames and canvases (`Inh.rough`).
+HyperFrames sets `text-rendering: geometricPrecision` on every element of a page. That turns hinting off and changes where the baseline is rounded. It does not reach SVG files, frames and canvases (`Inh.rough`). Such letters look different there: `dom/fits.blood` hints them with `font/hint*.blood`, but only those of installed fonts that the page names, not web fonts, not fonts found for a missing character, and not turned or fake italic ones. They get their edges and tones from `Raster.add_letter`, their strokes are filled shapes. Chrome 158 reads fonts with Fontations (`skrifa`), not FreeType: where the two differ, follow `skrifa`.
 
 `dressFonts` finds the families a page asks for in the way HyperFrames does: in `font-family`, in the `font` shorthand over any number of lines, and in variables, also where a variable names only a kind of font such as `system-ui`.
 
@@ -284,7 +284,8 @@ SVG
 Fonts
 - bold for fallback faces that have no bold file, families outside the font pack, Noto CJK
 - Chrome 158 takes only the regular face of a family such as C059, whose files name no other weights, and other letters for the rest (`font-families`)
-- letters inside an `<iframe>`: Chrome's switch against hinting does not reach frames, so baseline and x-height sit on whole pixels there (the light auto-hinter of FreeType). The same goes for letters on a canvas, unless it says `textRendering = 'geometricPrecision'`, and for those in SVG files used as pictures. Pages that make particles out of the pixels of such letters place them all differently
+- text on a canvas has no right-to-left order, and `measureText` can be 0.001 to 0.002 px off: Chrome takes kerning at the full size and widths at a size cut to 1/64
+- `@font-face { src: local(...) }` is read but not used. An installed variable font is drawn at the asked weight, where Chrome takes the nearest named one
 
 WebGL
 - WebGPU. About 36 items of the registry use it, and HyperFrames itself needs a graphics card for them

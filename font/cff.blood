@@ -73,9 +73,16 @@ struct Plotter {
     done: bool
     global: Strings
     local: Strings
+    /// What the glyph says about its stems, for hinting only.
+    noted: bool
+    notes: Vec<CffNote>
+    /// An operator has been, so a width cannot come any more.
+    begun: bool
 }
 
-fn Font.cff_outline(f: Font, glyph: u64, mut out: kilat.geom.Path) {
+fn Font.cff_outline(f: Font, glyph: u64, mut out: kilat.geom.Path) { let _ = f.cff_plot(glyph, false, mut out) }
+/// Adds the outline and answers what the glyph says about its stems, when `noted`, and where its private DICT is.
+fn Font.cff_plot(f: Font, glyph: u64, noted: bool, mut out: kilat.geom.Path) -> (Vec<CffNote>, Span) {
     let d: [u8] = f.data
     let t = f.t.cff.at
     let names = Strings.read(d, t + be8(d, t + 2))
@@ -100,9 +107,13 @@ fn Font.cff_outline(f: Font, glyph: u64, mut out: kilat.geom.Path) {
         done: false
         global: Strings.read(d, texts.end)
         local: if subrs == 0 { Strings {} } else { Strings.read(d, private.at + subrs) }
+        noted
+        notes: []
+        begun: false
     }
     p.run(d, code, 0, mut out)
     if p.open { out.close() }
+    (p.notes, private)
 }
 
 priv fn private_dict(d: [u8], base: u64, owner: Span) -> Span {
@@ -164,10 +175,15 @@ fn Plotter.call(mut p: Plotter, d: [u8], subrs: Strings, depth: u64, mut out: ki
 
 fn Plotter.operator(mut p: Plotter, d: [u8], mut c: Cursor, op: u64, mut out: kilat.geom.Path) {
     match op {
-        1 | 3 | 18 | 23 => p.count_hints()
+        1 | 3 | 18 | 23 => {
+            if p.noted && (op == 1 || op == 18) { p.note_stems(out.verbs.len()) }
+            p.count_hints()
+        }
         19 | 20 => {
             p.count_hints()
-            c.at += (p.hints + 7) / 8
+            let len = (p.hints + 7) / 8
+            if p.noted { p.notes.push(CffNote { steps: out.verbs.len(), kind: if op == 19 { .Mask } else { .Counter }, at: c.at, len }) }
+            c.at += len
         }
         4 | 21 | 22 => p.start(op, mut out)
         5 => p.lines(p.args.len(), 0, mut out)
@@ -193,10 +209,23 @@ fn Plotter.operator(mut p: Plotter, d: [u8], mut c: Cursor, op: u64, mut out: ki
         _ => {}
     }
     p.args.clear()
+    p.begun = true
 }
 
 fn Plotter.count_hints(mut p: Plotter) {
     p.hints += p.args.len() / 2
+}
+/// Stems that lie flat, each by its distance from the one before and its width.
+@overflow(wrap)
+fn Plotter.note_stems(mut p: Plotter, steps: u64) {
+    let k: u64 = if !p.begun { p.args.len() % 2 } else { 0 }
+    let y: i32 = 0
+    while k + 2 <= p.args.len() {
+        let low = y + units16(p.args[k])
+        y = low + units16(p.args[k + 1])
+        p.notes.push(CffNote { steps, kind: .Stem, low, high: y })
+        k += 2
+    }
 }
 
 /// hmoveto, vmoveto and rmoveto. Their operands are the last ones, whatever a width puts before them.

@@ -524,7 +524,7 @@ pub fn Cascade.gather(mut c: Cascade, d: Doc, n: u32, which: u8) -> Vec<Decl> {
     let .Some(h) = c.hits[n.to_u64()] else { return out }
     if which == REAL {
         for r in h.ua { for x in c.ua.blocks[c.ua.rules[r.to_u64()].decls.to_u64()] { out.push(x.clone()) } }
-        hints(d, n, mut out)
+        hints(d, n, c.lone, mut out)
         for r in h.own { put_rule(c.sheet.blocks[c.sheet.rules[r.to_u64()].decls.to_u64()], mut out, mut late) }
         put_rule(d.nodes[n.to_u64()].inline, mut out, mut late)
     } else {
@@ -538,7 +538,7 @@ priv fn Cascade.gather_layers(mut c: Cascade, d: Doc, n: u32, which: u8) -> Vec<
     let out: Vec<Decl> = []
     let list: Vec<u32> = []
     if c.hits[n.to_u64()] is .Some(h) {
-        if which == REAL { for r in h.ua { for x in c.ua.blocks[c.ua.rules[r.to_u64()].decls.to_u64()] { out.push(x.clone()) } }; hints(d, n, mut out) }
+        if which == REAL { for r in h.ua { for x in c.ua.blocks[c.ua.rules[r.to_u64()].decls.to_u64()] { out.push(x.clone()) } }; hints(d, n, c.lone, mut out) }
         list = if which == REAL { h.own.clone() } else if which == BEFORE { h.before.clone() } else { h.after.clone() }
     } else { return out }
     let groups: Vec<Vec<Decl>> = []
@@ -575,14 +575,16 @@ priv fn is_svg_prop(s: str) -> bool {
         _ => false
     }
 }
-/// Attributes that act as weak declarations.
-priv fn hints(d: Doc, n: u32, mut out: Vec<Decl>) {
+/// Attributes that act as weak declarations. `lone`: in a drawing from a file.
+priv fn hints(d: Doc, n: u32, lone: bool, mut out: Vec<Decl>) {
     let x = d.nodes[n.to_u64()]
     if x.tag == "bdo" { out.push(Decl { prop: "unicode-bidi", value: "isolate-override", important: false }) }
     if x.tag == "bdi" && !d.has(n, "dir") { out.push(Decl { prop: "unicode-bidi", value: "plaintext", important: false }) }
     for a in x.attrs {
         if x.svg {
             if is_svg_prop(a.name) && !(x.tag == "text" && (a.name == "x" || a.name == "y")) && !(x.tag == "tspan" && (a.name == "x" || a.name == "y")) { out.push(Decl { prop: a.name.clone(), value: if x.tag == "svg" && (a.name == "width" || a.name == "height") && is_plain_number(a.value) && a.value != "" { "${a.value}px" } else { a.value.clone() }, important: false }) }
+            // On a page the rule of HyperFrames is stronger.
+            else if lone && a.name == "text-rendering" { out.push(Decl { prop: a.name.clone(), value: a.value.clone(), important: false }) }
         } else if (a.name == "width" || a.name == "height") && (x.tag == "img" || x.tag == "video" || x.tag == "iframe" || x.tag == "table" || x.tag == "td" || x.tag == "th" || x.tag == "object" || x.tag == "embed") {
             out.push(Decl { prop: a.name.clone(), value: if a.value.ends_with("%") { a.value.clone() } else { "${a.value}px" }, important: false })
         } else if a.name == "colspan" { out.push(Decl { prop: "-bm-over-cols", value: a.value.clone(), important: false }) }

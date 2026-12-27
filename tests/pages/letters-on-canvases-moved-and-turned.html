@@ -1,0 +1,42 @@
+<!-- at 0 -->
+<html><head><meta charset="utf-8"><style></style></head><body style="margin:0"><div data-composition-id="main" data-start="0" data-duration="4" data-width="960" data-height="960" style="position:absolute;left:0;top:0;width:960px;height:960px;overflow:hidden;background:#fff">
+<canvas id="c" width="960" height="960"></canvas>
+<script>
+const x = document.getElementById("c").getContext("2d");
+const F = ['Arial', '"DejaVu Serif"', '"Nimbus Roman"'];
+const row = (y, how) => F.forEach((f, i) => { x.save(); x.font = '19px ' + f; x.translate(i * 320 + 4, y); how(x, f); x.restore(); });
+const T = 'Hamburgefonst 2584';
+row(20, c => c.fillText(T, 0, 0));
+row(44, c => c.fillText(T, 0.3, 0.4));
+row(68, c => { c.translate(0.6, 0.5); c.fillText(T, 0, 0); });
+row(92, c => { c.letterSpacing = '1.3px'; c.fillText(T, 0, 0); });
+row(116, c => { c.textRendering = 'geometricPrecision'; c.fillText(T, 0.3, 0.4); });
+row(140, c => { c.textRendering = 'optimizeLegibility'; c.fillText(T, 0, 0); });
+row(164, c => { c.textRendering = 'optimizeSpeed'; c.fillText(T, 0, 0); });
+row(200, c => { c.scale(1.37, 1.37); c.fillText(T, 0, 0); });
+row(224, c => { c.scale(0.73, 0.73); c.fillText(T, 0, 0); });
+row(248, c => { c.scale(1.5, 1); c.fillText(T, 0, 0); });
+row(290, c => { c.scale(1, 1.9); c.fillText(T, 0, 0); });
+row(300, c => { c.scale(1, -1); c.fillText(T, 0, 0); });
+row(336, c => { c.translate(300, 0); c.scale(-1, 1); c.fillText(T, 0, 0); });
+row(370, c => { c.rotate(0.05); c.fillText(T, 0, 0); });
+row(420, c => { c.transform(1, 0, -0.3, 1, 0, 0); c.fillText(T, 0, 0); });
+row(450, c => { c.transform(1, 0.05, 0, 1, 0, 0); c.fillText(T, 0, 0); });
+row(490, c => { c.lineWidth = 1; c.strokeText(T, 0, 0); });
+row(520, c => { c.lineWidth = 0.4; c.strokeText(T, 0, 0); });
+row(550, c => { c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = '#c40'; c.strokeText(T, 0, 0); c.fillText(T, 0, 0); });
+row(580, (c, f) => { c.font = '700 19px ' + f; c.fillText(T, 0, 0); });
+row(604, (c, f) => { c.font = 'italic 19px ' + f; c.fillText(T, 0, 0); });
+row(628, (c, f) => { c.font = 'italic 700 19px ' + f; c.fillText(T, 0, 0); });
+row(652, (c, f) => { c.font = 'small-caps 19px ' + f; c.fillText(T, 0, 0); });
+row(676, c => { c.textAlign = 'center'; c.fillText(T, 150, 0); });
+row(700, c => { c.textBaseline = 'middle'; c.fillText(T, 0, 0); });
+row(724, c => { c.textBaseline = 'top'; c.fillText(T, 0, 0); });
+row(760, c => { c.fillText(T, 0, 0, 120); });
+row(784, c => { c.fillStyle = '#39f'; c.globalAlpha = 0.7; c.fillText(T, 0, 0); });
+row(960, c => { c.rotate(-Math.PI / 2); c.fillText(T, 2, 20); });
+row(960, c => { c.transform(0, -1, 1, 0, 0, 0); c.fillText(T, 2, 48); });
+row(800, c => { c.transform(0, 1, -1, 0, 70, 0); c.fillText(T, 0, 0); });
+row(900, (c, f) => { c.font = '300px ' + f; c.beginPath(); c.rect(110, -90, 200, 140); c.clip(); c.fillText('Rg', 80, 40); });
+</script>
+</div></body></html>
