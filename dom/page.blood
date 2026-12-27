@@ -53,6 +53,8 @@ pub struct Page {
     priv solid: u64
     /// Elements whose own declarations changed, and subtrees whose rules may match differently.
     priv soft: Vec<u32>
+    /// What `soft` holds. A list of 100,000 is too long to look through for each new one.
+    priv softened: Map<u32, bool>
     priv deep: Vec<u32>
     /// Selectors look at neighbours, so a class change reaches them too.
     /// The same for a change of children, which rules like `:first-child` see.
@@ -79,7 +81,7 @@ pub fn Page.open(base: str, pack: str, vw: f32, vh: f32) -> Page needs { std.sys
 fn Page.of(base: str, vw: f32, vh: f32, move fonts: Fonts) -> Page {
     Page {
         doc: Doc.new(), cascade: Cascade.new(vw, vh), lay: Layout.new(vw, vh), fonts: move fonts, files: Files { base: base.clone(), blobs: [], made: Map.new() }, paint: Painter.new()
-        canvases: Map.new(), nat: Natural { map: Map.new() }, vw, vh, log: [], info: [0.0, 0.0, 0.0, 0.0], said: 0.0, sound: ("", ""), prelude: "", before: "", wrong: [], gave: "", audit: "", sheet_old: true, style_old: true, box_old: true, resized: false, rooms_old: true, asked: Map.new(), full: false, counts: [0, 0, 0, 0], pics_old: true, placed: Map.new(), shifts: [], solid: 0, soft: [], deep: [], shape: 0, links: Map.new(), waves: [], films: Map.new(), reels: Map.new(), facts: Map.new(), crowded: false, lore: ("", ""), wanted: [], solo: 0, dark: []
+        canvases: Map.new(), nat: Natural { map: Map.new() }, vw, vh, log: [], info: [0.0, 0.0, 0.0, 0.0], said: 0.0, sound: ("", ""), prelude: "", before: "", wrong: [], gave: "", audit: "", sheet_old: true, style_old: true, box_old: true, resized: false, rooms_old: true, asked: Map.new(), full: false, counts: [0, 0, 0, 0], pics_old: true, placed: Map.new(), shifts: [], solid: 0, soft: [], softened: Map.new(), deep: [], shape: 0, links: Map.new(), waves: [], films: Map.new(), reels: Map.new(), facts: Map.new(), crowded: false, lore: ("", ""), wanted: [], solo: 0, dark: []
     }
 }
 /// Lets go of what lives outside of this program. The next page starts its scripts afresh.
@@ -175,7 +177,7 @@ priv fn Page.read_sheets(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.m
 }
 /// The text of a sheet that counts for some media only.
 priv fn on_media(media: str, move css: str) -> str { if media.trim() == "" { css } else { "@media $media{$css}" } }
-priv fn Page.soften(mut p: Page, n: u32) { if !p.soft.contains(n) { p.soft.push(n) } }
+priv fn Page.soften(mut p: Page, n: u32) { if !p.softened.contains(n) { p.softened.insert(n, true); p.soft.push(n) } }
 priv fn Page.deepen(mut p: Page, n: u32) { if !p.deep.contains(n) { p.deep.push(n) } }
 priv fn note_reach(s: Selector, least: u8, mut out: Map<str, u8>, mut shape: u8) {
     for i in 0..s.parts.len() {
@@ -236,14 +238,14 @@ pub fn Page.style(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pi
         p.counts[0] += 1
         p.cascade.update(p.doc, p.soft, p.deep)
         if p.look_at_fonts() { p.style_old = true; p.style(); return }
-        p.soft.clear()
+        p.soft.clear(); p.softened.clear()
         p.deep.clear()
         for x in p.cascade.shifted { p.shifts.push(x) }
         p.cascade.shifted.clear()
         if p.cascade.moved { p.box_old = true; p.cascade.moved = false }
         return
     }
-    p.soft.clear()
+    p.soft.clear(); p.softened.clear()
     p.deep.clear()
     p.counts[1] += 1
     p.pics_old = true
@@ -682,16 +684,18 @@ priv fn give_ids(v: Vec<u32>) needs { kilat.js.Vm, kilat.media.Pipe } { let o: V
 priv fn give_bool(v: bool) needs { kilat.js.Vm, kilat.media.Pipe } { kilat.js.Vm.reply_num(if v { 1.0 } else { 0.0 }) }
 
 /// Something about the tree changed: which parts must be worked out again.
-priv fn Page.touch(mut p: Page, n: u32) {
+priv fn Page.touch(mut p: Page, n: u32) { p.touch_for(n, NONE) }
+/// The children of `n` are others now. When only `child` is new, the others need no look: a list that grows by one at a time would be gone through each time.
+priv fn Page.touch_for(mut p: Page, n: u32, child: u32) {
     if !p.doc.inside(p.doc.html, n) { return }
     if p.shape == 4 { p.deepen(p.doc.html) } else if p.shape > 0 { p.deepen(n) } else {
-        let k = p.doc.nodes[n.to_u64()].first
+        let k = if child == NONE { p.doc.nodes[n.to_u64()].first } else { child }
         while k != NONE {
             if p.doc.nodes[k.to_u64()].kind == .Element && (k.to_u64() >= p.cascade.of.len() || p.cascade.of[k.to_u64()] == NONE) { p.soften(k) }
-            k = p.doc.nodes[k.to_u64()].next
+            k = if child == NONE { p.doc.nodes[k.to_u64()].next } else { NONE }
         }
     }
-    p.shifts.push(n)
+    if p.shifts.len() == 0 || p.shifts[p.shifts.len() - 1] != n { p.shifts.push(n) }
     p.pics_old = true
     p.paint.ids.clear()
     let at = n
@@ -722,9 +726,10 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             p.cascade.lose(p.doc, child)
             // A node that is already in the page leaves its old place first.
             let was = p.doc.nodes[child.to_u64()].parent
+            let one = p.doc.nodes[child.to_u64()].kind != .Fragment
             p.doc.insert(n, child, id_arg(3))
             if was != NONE && was != n { p.touch(was) }
-            p.touch(n)
+            if one { p.touch_for(n, child) } else { p.touch(n) }
         }
         4 => { if p.has_sheet(n) { p.sheet_old = true }; let up = p.doc.nodes[n.to_u64()].parent; if up != NONE { p.doc.detach(n); p.touch(up) } }
         5 => {
