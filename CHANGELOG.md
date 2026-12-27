@@ -22,6 +22,7 @@
 - Textures made of see-through pictures, and of an `ImageBitmap`, have the colors that they have in Chrome.
 - A page that waits for a timer in the middle of a frame gets it, instead of losing the frame.
 - `URLSearchParams` is complete, and a change of `searchParams` changes the address it belongs to.
+- `check` names canvases that draw the elements inside them (`drawElementImage`), which this program cannot do yet.
 
 ## 0.2.1
 

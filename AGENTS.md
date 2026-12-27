@@ -309,6 +309,7 @@ Fonts
 WebGL
 - on a graphics card: colors that lie halfway between two of 256 steps go down where SwiftShader goes up, edges are cut at 1/256 of a pixel and not at 1/16, and pictures are smoothed with other fractions. So grain made from a position on the screen has another pattern and the same look. Of 39 public pages at four moments, 37 stay at SSIM 0.996 or more against the processor. The other two have grain all over (`vfx-liquid-glass` 0.955, `vfx-text-cursor` 0.341 in one frame)
 - WebGPU. About 36 items of the registry use it, and HyperFrames itself needs a graphics card for them
+- `drawElementImage`, which draws elements into a canvas with `layoutsubtree`. HyperFrames turns it on in its Chrome, and 11 items of the registry use it. `check` names it
 
 Pictures
 - the choice of smaller picture levels under half size, tiles whose gradient is scaled differently in x and y
