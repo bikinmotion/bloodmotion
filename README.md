@@ -189,7 +189,7 @@ Everything is written in [Blood](https://github.com/anomalyco/blood): the HTML a
     tools/package        # dist/bloodmotion/, the folder to ship
 
 
-`tools/env.sh` says where Blood 0.0.22 and the reference pictures are looked for. Set `BLOOD_HOME` and `REF` to change that.
+`tools/env.sh` says where Blood and the reference pictures are looked for. Set `BLOOD_HOME` and `REF` to change that. `workspace.blood` names the version of Blood, and `tools/blood toolchain install <version>` brings it here.
 
 </details>
 

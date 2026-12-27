@@ -556,7 +556,10 @@ fn Loom.ready(mut l: Loom, k: u64, at: Area, want: u32) {
         if read[i] == 0 || (g.x0 == at.x0 && g.x1 == at.x1 && g.skein.lanes == lanes_for(read[i])) { continue }
         let xs: Vec<f32> = []
         for j in 0..at.w() { xs.push((((at.x0 + j.to_i32()).to_f32() + 0.5 - g.m.e) / g.m.a + 0.5) * g.n.fx) }
-        l.noises[i] = Cloud { skein: g.n.skein(xs, lanes_for(read[i])), x0: at.x0, x1: at.x1, ..g }
+        let made = g.n.skein(xs, lanes_for(read[i]))
+        l.noises[i].skein = made
+        l.noises[i].x0 = at.x0
+        l.noises[i].x1 = at.x1
     }
 }
 /// The channels of both sides that a mix needs for `want` of its result. The last four modes look at all colors for each of them.

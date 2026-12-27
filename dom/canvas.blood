@@ -170,7 +170,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                     let mat = kilat.geom.Mat {}
                     let paint: kilat.gfx.Paint = if stops.len() == 0 { .Solid(rgba(0.0, 0.0, 0.0, 0.0)) } else if kind == 1 { .Linear { x0: f(n, at), y0: f(n, at + 1), x1: f(n, at + 2), y1: f(n, at + 3), stops, spread: .Pad, premul: false, mat } }
                         else if kind == 2 { .Radial { fx: f(n, at), fy: f(n, at + 1), fr: f(n, at + 2), cx: f(n, at + 3), cy: f(n, at + 4), r: f(n, at + 5), stops, spread: .Pad, premul: false, mat } }
-                        else { .Conic { cx: f(n, at + 1), cy: f(n, at + 2), from: f(n, at) + 1.5707964, stops, spread: .Pad, premul: false, mat } }
+                        else { .Conic { cx: f(n, at + 1), cy: f(n, at + 2), from: f(n, at), stops, spread: .Pad, premul: false, mat } }
                     tint = .Some(.Paint(paint))
                 }
                 if tint is .Some(q) { if stroke { c.pen.line = q.clone() } else { c.pen.fill = q.clone() } }

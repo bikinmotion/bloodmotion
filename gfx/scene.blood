@@ -19,7 +19,7 @@ pub enum Paint {
     Linear { x0: f32, y0: f32, x1: f32, y1: f32, stops: Vec<Stop>, spread: Spread, premul: bool, mat: kilat.geom.Mat }
     /// From the circle (fx, fy, fr) to the circle (cx, cy, r), as in SVG and canvas.
     Radial { fx: f32, fy: f32, fr: f32, cx: f32, cy: f32, r: f32, stops: Vec<Stop>, spread: Spread, premul: bool, mat: kilat.geom.Mat }
-    /// `from` in radians, 0 is up, clockwise. Stops run 0 to 1 over the full turn.
+    /// `from` in radians, 0 is to the right, clockwise. Stops run 0 to 1 over the full turn.
     Conic { cx: f32, cy: f32, from: f32, stops: Vec<Stop>, spread: Spread, premul: bool, mat: kilat.geom.Mat }
     /// Image pixels are the paint's own space. Outside the image is empty on an axis that does not repeat.
     /// `drawn` says that the image is a drawing kept as pixels, which Skia samples more finely.

@@ -1,7 +1,11 @@
 # env.sh: what every tool needs. Source it from a script in tools/.
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 SUITE=${SUITE:-/opt/judge}
-export PATH=${BLOOD_HOME:-$SUITE/engine-refs/blood-home}/bin:$PATH
+# Blood hands each checkout to the version that its workspace.blood pins, out of ~/.blood/toolchains.
+export PATH=${BLOOD_HOME:-$HOME/.blood}/bin:$PATH
+# Blood refuses a build store inside the checkout and never frees the one it picks outside. This one lies next to a link to its checkout, so tools/build can tell when the checkout is gone.
+STORE=$HOME/.cache/bloodmotion-build/${TOP//\//_}; export BLOOD_DB=$STORE/db
+[ "$STORE/top" -ef "$TOP" ] || { mkdir -p "$STORE"; ln -sfn "$TOP" "$STORE/top"; }
 # The program looks for JavaScriptCore in lib/ next to itself. Blood refuses links inside a package, so the folder is made here.
 mkdir -p "$TOP/out/lib"; ln -sf ../../js/vendor/jsc/libjavascriptcoregtk-4.1.so "$TOP/out/lib/libjavascriptcoregtk-4.1.so.0"
 export LD_LIBRARY_PATH=$TOP/out/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}

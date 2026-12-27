@@ -26,7 +26,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         }
         if args[0] == "encode" && args.len() >= 4 { encode_raw(args)?; return }
         if args.len() == 3 && args[0] == "sound" {
-            let p = open_page(args[1], "", false, "", 1.0, false)?
+            let p = open_page(args[1], "", false, "", 1.0, false) catch { e => { give_up(e); return } }
             let said = heard(mut p)
             let mix = kilat.sound.Mix.read(said)
             mix.alone(args[2], p.info[2])?
@@ -71,7 +71,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         }
         if times.len() == 0 { times.push(0.0) }
         let t0 = std.perf.now_ns()
-        let p = open_page(file, prelude, full, before, 1.0, false)?
+        let p = open_page(file, prelude, full, before, 1.0, false) catch { e => { give_up(e); return } }
         p.paint.tell = tell
         p.cascade.tell = tell
         if costs { p.paint.raster.count_costs() }
@@ -111,7 +111,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             for z in 0..head.len() { img.push(head.byte(z)) }
             let q: u64 = 0
             while q + 3 < px.len() { img.push(px[q]); img.push(px[q + 1]); img.push(px[q + 2]); q += 4 }
-            std.sys.Fs.write("$out-$i.ppm", img)?
+            std.sys.Fs.write("$out-$i.ppm", img) catch { e => give_up(e) }
         }
         if costs { for l in p.paint.raster.costs() { std.sys.Stdio.eprintln("cost $l") } }
         // One picture of the engine, for looking at what a layer holds: width, height, then its raw pixels.
@@ -123,6 +123,9 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         for l in p.log { std.sys.Stdio.eprintln("page: $l") }
     }
 }
+
+/// An error that leaves main shows nothing but the name of its type, so what happened to which file is told here.
+fn give_up(e: std.sys.IoError) needs { std.sys.Stdio, std.sys.Process } { std.sys.Stdio.eprintln("$e"); std.sys.Process.exit(1u8) }
 
 fn command(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
     let o = order(args)?

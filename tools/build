@@ -3,7 +3,9 @@
 . "$(dirname "$0")/env.sh"; cd "$TOP"; sh dom/build.sh
 to=${1:-out/bloodmotion}; log=$(mktemp); s=$(date +%s)
 # The build store grows with every change, and the disk is small. Starting over costs 40 s.
-[ "$(du -sm .blood 2>/dev/null | cut -f1)0" -lt 7000 ] || rm -rf .blood
+[ "$(du -sm "$BLOOD_DB" 2>/dev/null | cut -f1)0" -lt 7000 ] || rm -rf "$BLOOD_DB"
+for l in "${STORE%/*}"/*/top; do [ -e "$l" ] || [ ! -L "$l" ] || rm -rf "${l%/top}"; done
+rm -rf .blood  # the store of Blood 0.0.22
 [ "$(du -sm ~/.cache/blood 2>/dev/null | cut -f1)0" -lt 20000 ] || blood cache prune --max-gb 1 > /dev/null 2>&1
 slot build 2 nice -n 5 timeout 1500 blood build kilat.app.main -o "$to.new" --opt "${OPT:-3}" --symbols > "$log" 2>&1; r=$?
 grep -E '^\[|error|warning|^ok' "$log" | sort -u | cut -c1-400 | head -40; [ $r = 0 ] || tail -3 "$log" | cut -c1-300

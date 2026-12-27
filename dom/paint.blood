@@ -1411,7 +1411,7 @@ pub fn grad_paint(g: Grad, x: f32, y: f32, w: f32, h: f32, now: kilat.gfx.Color)
             let k = if rx > 0.0 { ry / rx } else { 1.0 }
             .Radial { fx: 0.0, fy: 0.0, fr: rx * a, cx: 0.0, cy: 0.0, r: most(rx * z, 0.0001), stops, spread, premul: true, mat: kilat.geom.Mat.mul(mat, kilat.geom.Mat { a: 1.0, d: k, e: cx, f: cy }) }
         }
-        .Conic => .Conic { cx: g.x.of(w), cy: g.y.of(h), from: g.angle * 0.017453292, stops: conic_stops(g, now), spread, premul: true, mat }
+        .Conic => .Conic { cx: g.x.of(w), cy: g.y.of(h), from: (g.angle - 90.0) * 0.017453292, stops: conic_stops(g, now), spread, premul: true, mat }
     }
 }
 priv fn conic_stops(g: Grad, now: kilat.gfx.Color) -> Vec<kilat.gfx.Stop> {

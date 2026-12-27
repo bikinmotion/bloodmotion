@@ -484,8 +484,7 @@ fn Planner.ink(mut p: Planner, paint: Paint, mat: kilat.geom.Mat, blend: Blend, 
             p.grad(Grad.radial(fx, fy, fr, cx, cy, r, inv, spread, premul), stops)
         }
         .Conic { cx, cy, from, stops, spread, premul, mat: own } => {
-            let inv = kilat.geom.Mat.invert(kilat.geom.Mat.mul(mat, own))?
-            p.grad(Grad.conic(cx, cy, from, inv, spread, premul), stops)
+            p.grad(Grad.conic(cx, cy, from, kilat.geom.Mat.mul(mat, own), spread, premul)?, stops)
         }
         .Pattern { image, repeat_x, repeat_y, smooth, alpha, mat: own, drawn } => p.pattern(image, repeat_x, repeat_y, smooth, drawn, alpha, kilat.geom.Mat.mul(mat, own), blend, mut s)
     }

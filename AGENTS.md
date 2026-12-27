@@ -29,7 +29,8 @@ Run them from anywhere. They find their own checkout, so each git worktree has i
 | Command | What it does | Time |
 |---|---|---|
 | `tools/check` | types and ownership | 10 s |
-| `tools/build` | `out/bloodmotion` | 40 s from nothing |
+| `tools/build` | `out/bloodmotion`. What it keeps for the next build lies in `~/.cache/bloodmotion-build`, and goes with the checkout | 40 s from nothing |
+| `tools/blood <word...>` | Blood itself, in the version of this checkout: `bench`, `profile`, `pkg` | |
 | `tools/test [package...]` | unit tests | 1 min |
 | `tools/pages [name...]` | the small pages of `tests/pages` against Chrome's stored pictures, and what moved against `tests/pages.txt` | 20 s |
 | `tools/page <file> [t]` | one page in Chrome and here: difference per cell, and `out/page.png` | 10 s |
@@ -63,7 +64,7 @@ A change to `dom/prelude.js`, `hf/` or `gl/webgl.js` has to be turned into Blood
 
 **The encoder.** A draft in h264 goes through `h264/` unless a bitrate, a cap or a distance of key frames is asked for. Everything else goes through x264. `BM_ENCODER=x264` turns our encoder and our MP4 writer off, so the two can be compared at any time. The bytes of a piece may not depend on who drew its frames: what the engine knows about unchanged tiles (`Raster.kept`) only saves looking, and a unit test holds that. After a change in `h264/` run `tools/exact`, and `tools/encoder` for what it does to time, size and looks. The numbers in `Taste` were weighed over ten films. Judge a change of them on films that took no part, and look at slow gradients too: SSIM of real films does not show bands. On 2026-12-26 five films took 2.1 times less processor time than x264, at 0.85 to 1.04 times its size.
 
-**To see where time goes.** `BM_TIME=1 out/bloodmotion render ...` prints what each drawing process spent on opening, scripts, drawing, planes and handing over. `BM_SAMPLES=<file>` writes what JavaScriptCore's own profiler saw, and counts the questions that scripts ask the engine. `--sums` prints a checksum of every picture instead of writing it, `--dry` leaves the drawing out. For one function, `blood bench` runs `pub fn bench_*(mut b: std.perf.Bencher) -> u64` of a package, and `blood profile <function> --lines --release` says which lines are hot. Link-time optimisation brought nothing and a profile of real renders 0 to 10 %, so the build uses neither.
+**To see where time goes.** `BM_TIME=1 out/bloodmotion render ...` prints what each drawing process spent on opening, scripts, drawing, planes and handing over. `BM_SAMPLES=<file>` writes what JavaScriptCore's own profiler saw, and counts the questions that scripts ask the engine. `--sums` prints a checksum of every picture instead of writing it, `--dry` leaves the drawing out. For one function, `tools/blood bench` runs `pub fn bench_*(mut b: std.perf.Bencher) -> u64` of a package, and `tools/blood profile <function> --lines --release` says which lines are hot. Link-time optimisation brought nothing and a profile of real renders 0 to 10 %, so the build uses neither.
 
 ## How to change something
 
@@ -116,7 +117,9 @@ For quick work on the scripts without a build: `SCRIPTS=1 sh dom/build.sh` write
 
 ## Blood, the parts that surprise
 
-Blood 0.0.22. Its documentation is at https://github.com/anomalyco/blood.
+Blood 0.0.24. Its documentation is at https://github.com/anomalyco/blood, and each version brings its own in `~/.blood/toolchains/v<version>/share/skill`.
+
+**Another version of Blood.** `tools/blood toolchain install <version>`, write it into `workspace.blood` and its checksums into `.github/blood.sha256`, then `tools/blood pkg update`. The default of `~/.blood` has to stay at the oldest version that a checkout still names: it starts the others, and a newer one refuses older checkouts. Then compare whole films with `tools/alike` against a program of the old version. The sines of 0.0.23 and 0.0.24 are nearer to glibc's, which Chrome uses, and changed 101 of 9801 pictures by a few levels. `tools/score` saw none of them. If a page gets worse from that, look for a step that Skia does in another order: conic gradients had one that an old error of the sine had hidden (`conic-gradients-with-hard-stops`).
 
 - The file starts with `namespace x`. There is no `use`, no `let mut`, no `/* */`. A plain `let` can be assigned again.
 - `if x is .Some(v)`, `let .Some(v) = o else { return }`. `Vec.pop()` raises. `std.text.find` and `rfind` raise when nothing is found: `(try std.text.find(a, b)).ok()`.
@@ -128,6 +131,7 @@ Blood 0.0.22. Its documentation is at https://github.com/anomalyco/blood.
 - `if left { w.l } else { w.r }` as an argument copies the whole list. Write `w.l.view_of()` in both arms. This once made up 80 % of the AAC encoder.
 - Closures are passed as literals, not stored. A `mut` argument must be a place, so bind it first: `let to = v.view_of_mut()`.
 - Taking a struct apart moves it.
+- `Thing { x: 1, ..g }` takes the owned parts of `g`, and 0.0.24 refuses that when `g` is only a view of something in a list. Set the fields in place instead: `l.things[i].x = 1`.
 - `std.simd.u32x8.to_f32` and `i32x8.to_f32` go lane by lane through a called function, which made them the dearest line of several filters. Use `float8` (below 2^23), `float8_any` or `float8_signed` from `gfx/pixel.blood`.
 - A small float prints with an exponent (`5.0e-4`), and ffmpeg reads another time in that. Times for ffmpeg go through `kilat.media.plain`.
 - A failed assert does not show its values. `std.sys.Stdio.eprintln` before it, inside `provide { std.sys.Host }`, does.

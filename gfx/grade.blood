@@ -91,12 +91,14 @@ fn Grad.radial(fx: f32, fy: f32, fr: f32, cx: f32, cy: f32, r: f32, inv: kilat.g
     }
     g
 }
-fn Grad.conic(cx: f32, cy: f32, from: f32, inv: kilat.geom.Mat, spread: Spread, premul: bool) -> Grad {
-    let turn = from - 1.5707964
-    let s = std.f32.sin(turn)
-    let c = std.f32.cos(turn)
-    let unit = kilat.geom.Mat { a: c, c: s, e: -(cx * c + cy * s), b: -s, d: c, f: cx * s - cy * c }
-    Grad.blank(.Conic, kilat.geom.Mat.mul(unit, inv), spread, premul)
+/// Skia takes a sine or cosine next to zero for zero.
+fn snapped(v: f32) -> f32 { if std.f32.abs(v) <= 0.00024414062 { 0.0 } else { v } }
+/// `mat` leads from the gradient to pixels. In the steps of Skia, which decide on which side of a hard stop a point of the diagonal falls: turn around the center, invert the whole, then move the center to zero.
+fn Grad.conic(cx: f32, cy: f32, from: f32, mat: kilat.geom.Mat, spread: Spread, premul: bool) -> Option<Grad> {
+    let (s, c) = (snapped(std.f32.sin(from)), snapped(std.f32.cos(from)))
+    let round = kilat.geom.Mat { a: c, c: -s, e: s * cy + (1.0 - c) * cx, b: s, d: c, f: -s * cx + (1.0 - c) * cy }
+    let inv = kilat.geom.Mat.invert(kilat.geom.Mat.mul(mat, round))?
+    .Some(Grad.blank(.Conic, kilat.geom.Mat.mul(kilat.geom.Mat.shift(-cx, -cy), inv), spread, premul))
 }
 
 @inline(always) fn f8(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
@@ -425,7 +427,7 @@ test "a linear gradient runs between its ends and holds beyond them" {
     assert test_grad(g, 0, 0) == 0xff000000 && test_grad(g, 150, 0) == 0xff0000ff && test_grad(g, 60, 5) == 0xff000081
 }
 test "a conic gradient starts at the top and goes clockwise" {
-    let g = Grad.conic(50.0, 50.0, 0.0, kilat.geom.Mat.id(), .Pad, true)
+    let .Some(g) = Grad.conic(50.0, 50.0, -1.5707964, kilat.geom.Mat.id(), .Pad, true) else { assert false; return }
     g.set_stops(test_stops())
     assert test_grad(g, 50, 0) & 255 < 3 && test_grad(g, 99, 50) & 255 == 64 && test_grad(g, 49, 0) & 255 > 252
 }
