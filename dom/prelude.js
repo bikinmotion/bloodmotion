@@ -6,10 +6,10 @@ const G = globalThis, R = G.__host; delete G.__host;
 const SET = G.__kilat_set || {}; delete G.__kilat_set;
 const MAKE=1, TEXT=2, INSERT=3, DETACH=4, ATTR=5, SETATTR=6, DROPATTR=7, KIND=8, LINK=9, GETTEXT=10, SETTEXT=11, HTML=12, SETHTML=13, OUTER=14, SELECT=15, MATCHES=16,
   SETSTYLE=17, GETSTYLE=18, CSSTEXT=19, COMPUTED=20, RECT=21, SIZES=22, CLONE=23, BYID=24, ATTRS=25, BBOX=26, LENGTH=27, POINT=28, CTM=29, CANVAS=30, DRAW=31, MEASURE=32, LOG=33,
-  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, FILE=90;
+  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, BARE=72, FILE=90;
 // Many scripts ask the same things over and over. An answer holds until a call that may change it: `world` counts all of those, `shape` the ones that move
 // nodes or texts, and `marks` those and changes of attributes that a kept selector names.
-const CALM = new Uint8Array(64); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT]) CALM[k] = 1;
+const CALM = new Uint8Array(96); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT, BARE]) CALM[k] = 1;
 for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, KEEPBYTES, MOTION, KEYS, SCROLLTO]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
 let world = 0, shape = 0, marks = 0; const named = new Set(['id', 'data-start', 'data-duration', 'data-end', 'data-playback-start', 'data-media-start', 'data-playback-rate']), seen = new Map();
 // Time alone changes what is computed (`world`), but neither the tree (`shape`) nor what selectors find (`marks`).
@@ -823,7 +823,7 @@ class HTMLCanvasElement extends HTMLElement {
 const canvases = [];
 // WebGL is loaded by the first page that names it.
 let gl = null;
-const webgl = () => { if (!gl) { gl = __run(H(WEBGL_JS), 'webgl.js')((id, ...a) => H(WEBGL, id, ...a)); for (const n in gl.classes) Object.defineProperty(G, n, { value: gl.classes[n], writable: true, configurable: true }); } return gl; };
+const webgl = () => { if (!gl) { gl = __run(H(WEBGL_JS), 'webgl.js')((id, ...a) => H(WEBGL, id, ...a), bareOf); for (const n in gl.classes) Object.defineProperty(G, n, { value: gl.classes[n], writable: true, configurable: true }); } return gl; };
 for (const n of ['WebGLRenderingContext', 'WebGL2RenderingContext']) Object.defineProperty(G, n, { get: () => webgl().classes[n], set(v) { Object.defineProperty(G, n, { value: v, writable: true, configurable: true }); }, configurable: true });
 class OffscreenCanvas extends HTMLCanvasElement { constructor(w, h) { const c = document.createElement('canvas'); Object.setPrototypeOf(c, OffscreenCanvas.prototype); c.width = w; c.height = h; return c; }
   transferToImageBitmap() { const b = bitmapOf(this, 0, 0, this.width, this.height, this.width, this.height); if (this._kind === '2d') this._ctx.reset(); return b; } convertToBlob(o = {}) { return Promise.resolve(new Blob([pngOf(this, o.type)], { type: o.type === 'image/jpeg' ? o.type : 'image/png' })); } }
@@ -831,12 +831,26 @@ class OffscreenCanvas extends HTMLCanvasElement { constructor(w, h) { const c = 
 class ImageBitmap { get width() { return this._bitmap ? this._bitmap.width : 0; } get height() { return this._bitmap ? this._bitmap.height : 0; } close() { this._bitmap = null; } }
 const sizeOf = i => [i.naturalWidth || i.videoWidth || i.width, i.naturalHeight || i.videoHeight || i.height];
 const bitmapOf = (from, x, y, w, h, tw, th, flip) => { const c = document.createElement('canvas'); c.width = tw; c.height = th; const g = c.getContext('2d'); if (flip) g.setTransform(1, 0, 0, -1, 0, th); g.drawImage(from, x, y, w, h, 0, 0, tw, th); g._flush(); const b = new ImageBitmap(); b._bitmap = c; return b; };
+// The pixels of a picture that is see-through somewhere, with the colors that stand in its file. The engine keeps pictures with their colors multiplied, and by then a pixel that shows nothing has lost its own. A texture gets them all the same. Null for any other picture.
+const bareOf = s => {
+  if (s instanceof ImageBitmap) return s._bare || null; if (!(s instanceof HTMLImageElement)) return null;
+  const src = s.currentSrc; if (s._own?.src !== src) { const b = H(BARE, s._id), width = b ? s.naturalWidth : 0; s._own = { src, picture: width ? { data: new Uint8Array(b), width, height: b.byteLength / 4 / width } : null }; }
+  return s._own.picture;
+};
+const cutOut = (p, x, y, w, h, flip) => {
+  if (!flip && !x && !y && w === p.width && h === p.height) return p;
+  const data = new Uint8Array(w * h * 4), from = Math.max(0, x), to = Math.min(p.width, x + w);
+  for (let r = 0; r < h; r++) { const k = y + (flip ? h - 1 - r : r); if (k >= 0 && k < p.height && to > from) data.set(new Uint8Array(p.data.buffer, p.data.byteOffset + (k * p.width + from) * 4, (to - from) * 4), (r * w + from - x) * 4); }
+  return { data, width: w, height: h };
+};
 const makeBitmap = (s, a) => {
   const o = typeof a[a.length - 1] === 'object' && a[a.length - 1] || {}, at = typeof a[0] === 'number' ? a : null;
   if (s instanceof Blob) { const i = document.createElement('img'); i.src = URL.createObjectURL(s); if (!i.naturalWidth) throw new DOMException('The source image could not be decoded.', 'InvalidStateError'); s = i; }
-  else if (s instanceof ImageData) { const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').putImageData(s, 0, 0); s = c; } else if (s instanceof ImageBitmap) s = s._bitmap;
+  const own = o.premultiplyAlpha !== 'none' ? null : s instanceof ImageData ? s : bareOf(s);
+  if (s instanceof ImageData) { const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').putImageData(s, 0, 0); s = c; } else if (s instanceof ImageBitmap) s = s._bitmap;
   const [W, H1] = sizeOf(s), [x, y, w, h] = at || [0, 0, W, H1], tw = o.resizeWidth ?? (o.resizeHeight ? Math.round(w * o.resizeHeight / h) : w), th = o.resizeHeight ?? (o.resizeWidth ? Math.round(h * o.resizeWidth / w) : h);
-  return bitmapOf(s, x, y, w, h, tw, th, o.imageOrientation === 'flipY');
+  const flip = o.imageOrientation === 'flipY', b = bitmapOf(s, x, y, w, h, tw, th, flip); if (own && tw === w && th === h) b._bare = cutOut(own, x, y, w, h, flip);
+  return b;
 };
 // The pixels of a canvas as a PNG file without compression.
 let crcs = null;

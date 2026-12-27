@@ -1,6 +1,6 @@
 // WebGLRenderingContext and WebGL2RenderingContext on the calls that gl.c replays. Made on the first use of WebGL in a page.
 // `ask(id, what, ...)` reaches the host: 0 the list of calls, 1 make or resize, 2 run a buffer, 3 show the picture, 4 drop.
-(ask => {
+((ask, bareOf) => {
 'use strict';
 const LIST = 0, MAKE = 1, RUN = 2, SHOW = 3, DROP = 4;
 const words = s => { const o = {}, l = s.split(' '); for (let i = 0; i < l.length; i += 2) o[l[i]] = l[i + 1] === '-1' ? -1 : parseInt(l[i + 1], 16); return o; };
@@ -105,7 +105,7 @@ class Calls {
     const hide = (k, value) => Object.defineProperty(this, k, { value, writable: true });
     this.canvas = canvas; this.drawingBufferColorSpace = 'srgb'; this.unpackColorSpace = 'srgb';
     hide('_attrs', attrs); hide('_version', version); hide('_objects', [null]); hide('_free', []); hide('_lost', false); hide('_given', new Map()); hide('_all', null);
-    hide('_at', 0); hide('_size', ''); hide('_program', null); hide('_loose', []); hide('_state', { frame: false, cut: false, off: false, near: false, mark: false, color: true, depth: true, front: true, behind: true, busy: 0, parts: true, wiped: -1 }); hide('_i', null); hide('_f', null); hide('_b', null); this._room(1 << 14);
+    hide('_at', 0); hide('_size', ''); hide('_program', null); hide('_loose', []); hide('_state', { frame: false, cut: false, off: false, near: false, mark: false, color: true, depth: true, front: true, behind: true, busy: 0, parts: true, wiped: -1, multiply: false, turned: false }); hide('_i', null); hide('_f', null); hide('_b', null); this._room(1 << 14);
   }
   // Whether the driver is the one that Chrome draws with. It needs no help to come to the same pixels.
   get _chromes() { const value = latin(new Uint8Array(this._ask(OP.extensions))).includes('GL_CHROMIUM_'); Object.defineProperty(this, '_chromes', { value }); return value; }
@@ -218,10 +218,15 @@ class Calls {
   // Textures and pixels
   _upload(sub, dims, target, level, internal, x, y, z, w, h, d, format, type, source, from) {
     let kind = NOTHING, size = 0, sw = 0, sh = 0, bytes = null, node = 0;
+    // A bitmap comes as it was made, whatever the page has set for turning it over and for its alpha.
+    if (source?._bitmap) {
+      const { turned, multiply } = this._state, own = bareOf(source), set = (up, by) => { this.pixelStorei(K.UNPACK_FLIP_Y_WEBGL, up); this.pixelStorei(K.UNPACK_PREMULTIPLY_ALPHA_WEBGL, by); };
+      set(false, !own); this._upload(sub, dims, target, level, internal, x, y, z, w, h, d, format, type, own || source._bitmap); set(turned, multiply); return;
+    }
     if (typeof source === 'number') { kind = BOUND_BUFFER; size = source; }
     else if (ArrayBuffer.isView(source) || source instanceof ArrayBuffer) { kind = ARRAY; bytes = bytesOf(source, from); size = bytes.length; }
-    else if (source && source.data) { kind = IMAGE_DATA; bytes = bytesOf(source.data); size = bytes.length; sw = source.width; sh = source.height; }
-    else if (source) { kind = PICTURE; source = source._bitmap || source; source._ctx?._flush?.(); node = source._id; }
+    else if (source && (source.data || !this._state.multiply && (source = bareOf(source) || source).data)) { kind = IMAGE_DATA; bytes = bytesOf(source.data); size = bytes.length; sw = source.width; sh = source.height; }
+    else if (source) { kind = PICTURE; source._ctx?._flush?.(); node = source._id; }
     const p = this._call(OP.upload, 17 + (bytes ? bytes.length + 3 >> 2 : 0)), I = this._i;
     I[p] = sub; I[p + 1] = dims; I[p + 2] = target; I[p + 3] = level; I[p + 4] = internal; I[p + 5] = x; I[p + 6] = y; I[p + 7] = z; I[p + 8] = w; I[p + 9] = h; I[p + 10] = d; I[p + 11] = format; I[p + 12] = type; I[p + 13] = kind; I[p + 14] = size; I[p + 15] = sw; I[p + 16] = sh;
     if (bytes) this._b.set(bytes, (p + 17) * 4);
@@ -326,6 +331,7 @@ also(Calls, 'bindFramebuffer', (s, target, f) => { if (target !== K.READ_FRAMEBU
 also(Calls, 'deleteFramebuffer', (s, f) => { if (f) s.frame = false; });
 const turned = on => (s, what) => { if (what === K.SCISSOR_TEST) s.cut = on; else if (what === K.RASTERIZER_DISCARD) s.off = on; else if (what === K.DEPTH_TEST) s.near = on; else if (what === K.STENCIL_TEST) s.mark = on; };
 also(Calls, 'enable', turned(true)); also(Calls, 'disable', turned(false));
+also(Calls, 'pixelStorei', (s, what, v) => { if (what === K.UNPACK_PREMULTIPLY_ALPHA_WEBGL) s.multiply = !!v; else if (what === K.UNPACK_FLIP_Y_WEBGL) s.turned = !!v; });
 also(Calls, 'colorMask', (s, r, g, b, a) => { s.color = !!(r && g && b && a); }); also(Calls, 'depthMask', (s, on) => { s.depth = !!on; });
 const whole = v => (v & 255) === 255;
 also(Calls, 'stencilMask', (s, v) => { s.front = s.behind = whole(v); }); also(Calls, 'stencilMaskSeparate', (s, side, v) => { if (side !== K.BACK) s.front = whole(v); if (side !== K.FRONT) s.behind = whole(v); });

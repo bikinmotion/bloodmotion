@@ -16,15 +16,13 @@ pub fn Page.webgl(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.
         let calls = kilat.js.bytes(3)
         let from = kilat.js.num(4).to_u32()
         let id = if from == 0 { NONE } else { p.picture_of(from) }
-        if from != 0 && p.canvases.get_view(from) is .Some(c) { id = c.image }
         let out: Vec<u8> = if id == NONE { kilat.gl.run(n, calls, [], 0, 0) } else { let img = p.paint.raster.image(id); kilat.gl.run(n, calls, img.px, img.w, img.h) }
         kilat.js.Vm.reply_bytes(out)
         return
     }
     if what == 4.0 { kilat.gl.drop(n); return }
     if kilat.gl.fresh(n) {
-        let (id, w, h) = (NONE, 0u32, 0u32)
-        if p.canvases.get_view(n) is .Some(c) { id = c.image; w = c.w; h = c.h }
+        let (id, w, h) = p.sheet(n)
         if id != NONE {
             let px: Vec<u8> = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
             kilat.gl.read(n, mut px)
@@ -34,9 +32,23 @@ pub fn Page.webgl(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.
     }
     if kilat.js.num(3) == 1.0 { kilat.gl.end(n) }
 }
+/// The pixels of picture `n` with the colors that stand in its file, for textures. Null when it is see-through nowhere: then they are what the page shows.
+pub fn Page.bare(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.js.Vm, kilat.media.Pipe } {
+    let id = p.picture_of(n)
+    if id == NONE || !see_through(p.paint.raster.image(id).px) { kilat.js.Vm.reply_null(); return }
+    let bytes = p.files.read(p.doc.attr(n, "src")) ?? []
+    let m = (try image.decode(bytes.view_of(), image.Caps { max_pixels: 64_000_000 })).ok()
+    if m is .Some(q) { kilat.js.Vm.reply_bytes(q.pixels) } else { kilat.js.Vm.reply_null() }
+}
+priv fn see_through(px: [u8]) -> bool {
+    let k: u64 = 3
+    while k < px.len() { if px[k] != 255 { return true }; k += 4 }
+    false
+}
+/// The picture of canvas `n` and its size.
+priv fn Page.sheet(p: Page, n: u32) -> (u32, u32, u32) { if p.canvases.get_view(n) is .Some(c) { (c.image, c.w, c.h) } else { (NONE, 0, 0) } }
 priv fn Page.blacken(mut p: Page, n: u32) needs { std.tasks.Tasks } {
-    let (id, w, h) = (NONE, 0u32, 0u32)
-    if p.canvases.get_view(n) is .Some(c) { id = c.image; w = c.w; h = c.h }
+    let (id, w, h) = p.sheet(n)
     if id == NONE { return }
     let px: Vec<u8> = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
     for i in 0..w.to_u64() * h.to_u64() { px[i * 4 + 3] = 255 }

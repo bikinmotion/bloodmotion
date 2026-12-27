@@ -290,6 +290,7 @@ text-raised 0.996016
 text-scaled 0.999973
 text-snap-scaled 0.999999
 text-stroke-shadow 0.999341
+textures-of-see-through-pictures 0.999967
 thin-lines-in-a-tilted-filter 0.997393
 tight-lines 0.999929
 tiles-in-scaled-group 0.999017
