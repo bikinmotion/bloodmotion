@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- at 1.5 played -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0}#root{position:relative;width:480px;height:270px;background:#14212b;overflow:hidden}i{position:absolute;left:0;top:0;width:18px;height:18px;border-radius:9px}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="480" data-height="270"></div>
+<script>
+// Balls that a script moves step by step. When it is far behind, it takes a break after every fourth step, with a timer, and the frame waits for that. Whoever goes there frame by frame never sees the break.
+const root = document.getElementById('root'), balls = Array.from({ length: 24 }, (_, i) => { const e = document.createElement('i'); e.style.background = `hsl(${i * 15} 80% 60%)`; root.append(e); return { e, x: 20 + i * 18, y: 30 + i % 5 * 20, vx: 60 - i * 5, vy: i * 7 }; }); let done = 0;
+const step = () => { for (const b of balls) { b.vy += 400 / 30; b.x += b.vx / 30; b.y += b.vy / 30; if (b.y > 252) { b.y = 504 - b.y; b.vy *= -.8; } if (b.x < 0 || b.x > 462) { b.vx = -b.vx; b.x += b.vx / 15; } } done++; };
+const go = async t => { const n = Math.round(t * 30); for (let k = 1; done < n; k++) { step(); if (k % 4 === 0) await new Promise(f => setTimeout(f, 0)); } for (const b of balls) b.e.style.transform = `translate(${b.x}px, ${b.y}px)`; };
+addEventListener('hf-seek', e => e.detail.waitUntil(go(e.detail.time)));
+window.__timelines = window.__timelines || {};
+</script></body></html>

@@ -130,6 +130,8 @@ const letters = e => {
 };
 let seen = -1, sheets = '';
 const LETTERS = [[/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, 'right-to-left text'], [/[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/, 'letters that trade places (Indic, Khmer, Burmese)']];
+// A canvas can draw the elements inside it, which HyperFrames turns on in Chrome. Pages ask with `in` whether it can, and that leaves no trace.
+const paintsElements = !!G.CanvasRenderingContext2D && 'drawElementImage' in G.CanvasRenderingContext2D.prototype;
 const look = () => {
   const styles = [...document.querySelectorAll('style')].map(s => s.textContent);
   for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || '', t = h && H(READ, h); if (t) styles.push(t.replace(/url\(\s*(['"]?)(?!data:|#|\/|[a-z][a-z0-9+.-]*:)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${h.replace(/[^\/]*$/, '')}${u}${q})`)); else if (h && t === null) note('file', WEB.test(h) ? 'not loaded from the net: ' + h.replace(/[?#].*$/, '') : 'not found: ' + h, 'link'); }
@@ -145,6 +147,7 @@ const look = () => {
       if (tag === 'template' && e.hasAttribute('shadowrootmode') && !words.has('shadowrootmode')) note('element', 'declarative shadow DOM', place(e.parentElement || e));
       if (svg ? SVG[tag] : LOOKS[tag]) { const f = svg ? 1 : LOOKS[tag]; if (!tags.has(tag) && (f === 1 || f(e)) && (svg || shown(e))) note('element', tag, place(e)); }
       if (tag === 'iframe' && shown(e)) frame(e);
+      if (tag === 'canvas' && !paintsElements && e.hasAttribute('layoutsubtree')) note('canvas', 'drawElementImage', place(e));
       if (!svg && tag === 'li' && !props.has('list-style-type') && shown(e) && LIST(e) && !props.has('list-style')) note('element', 'list markers', place(e));
       const src = tag === 'img' ? e.getAttribute('src') : tag === 'image' || tag === 'feImage' || tag === 'use' ? e.getAttribute('href') || e.getAttribute('xlink:href') : null; if (src) address(src, place(e), tag);
       if (tag === 'use' && src && !src.startsWith('#')) note('element', 'use of another file', place(e));

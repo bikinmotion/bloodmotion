@@ -3,3 +3,8 @@ webgl-effects 0.998980
 webgl-features 0.994208
 webgl-materials 0.998623
 webgl-pictures-and-shapes 0.999629
+webgpu-answers 0.622953
+webgpu-canvases 0.603569
+webgpu-reckoning 0.613293
+webgpu-shapes 0.651180
+webgpu-textures 0.499685

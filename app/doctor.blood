@@ -1,11 +1,13 @@
 /// `doctor`: is everything there that a render needs?
 namespace kilat.app
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.4.0"
 
 struct Fact { name: str, ok: bool, detail: str, hint: str, optional: bool }
 
-pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, kilat.js.Vm, kilat.media.Pipe } {
+priv fn after_space(s: str) -> str { let i = (try std.text.find(s, " ")).ok(); if i is .Some(k) { s[k + 1..].clone() } else { "" } }
+
+pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     let v: Vec<Fact> = []
     let mac = kilat.media.output("uname -s").trim() == "Darwin"
     let arm = kilat.media.output("uname -m").trim() != "x86_64"
@@ -33,8 +35,23 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
     v.push(Fact { name: "System fonts", ok: sys > 0, detail: "$sys files", hint: "Pages that name a font of the system (Arial, serif, emoji) need one, on Ubuntu: apt-get install fonts-liberation fonts-noto-color-emoji", optional: true })
     let curl = kilat.media.output("command -v curl > /dev/null && curl --version | head -1 | cut -d' ' -f1-2").trim().clone()
     v.push(Fact { name: "Web", ok: curl != "", detail: if curl == "" { "no curl" } else { curl }, hint: "Only pages that name files on the web, or fonts outside the font pack, need it, on Ubuntu: apt-get install curl", optional: true })
-    let gl = kilat.media.output("ldconfig -p 2>/dev/null | grep -c libEGL.so.1").trim() != "0"
-    v.push(Fact { name: "WebGL", ok: gl, detail: if gl { "libEGL found" } else { "no libEGL" }, hint: if mac { "Pages with WebGL are not drawn on macOS yet. All other pages are." } else { "Only pages with WebGL need it, on Ubuntu: apt-get install libegl1 libgles2 libgl1-mesa-dri" }, optional: true })
+    kilat.gl.card(kilat.gl.NO_CARD, false, false, true)
+    let gl = kilat.gl.make(1, 16, 16, 0)
+    v.push(Fact { name: "WebGL", ok: gl, detail: if gl { "drawn by the processor" } else { "no driver" }, hint: if mac { "Pages with WebGL are not drawn on macOS yet. All other pages are." } else { "Only pages with WebGL need it. Its driver lies in lib/gl next to the program on x86-64. Elsewhere, on Ubuntu: apt-get install libegl1 libgles2 libgl1-mesa-dri" }, optional: true })
+    if !mac && !arm {
+        // The card has to show what it can do, as it does for a film. Both kinds open at the same time.
+        kilat.gl.card(kilat.gl.GOOD_CARD, false, false, true)
+        kilat.gl.Gl.soon("webgl data-requires-webgpu")
+        let said = kilat.gl.about(false)
+        let name = after_space(said)
+        let there = kilat.media.output("ls /dev/nvidiactl /dev/dri/renderD* 2>/dev/null").trim() != ""
+        let (ok, detail, hint) = if said.starts_with("good") { (true, "$name draws WebGL", "") } else if !there { (true, "none, the processor draws WebGL", "") }
+            else if said.starts_with("odd") { (false, "$name draws other pixels than the processor, so it is not used", "The processor draws WebGL. --browser-gpu takes the card all the same.") }
+            else { (false, "there is one, but it cannot draw WebGL", "The processor draws WebGL, which is slower. The card needs its Vulkan driver. That of NVIDIA also needs libEGL and libXext, on Ubuntu: apt-get install libegl1 libxext6, and in a container the setting NVIDIA_DRIVER_CAPABILITIES=all.") }
+        v.push(Fact { name: "Graphics card", ok, detail, hint, optional: true })
+        let gpu = kilat.gl.about(true)
+        v.push(Fact { name: "WebGPU", ok: !gpu.starts_with("none"), detail: if gpu.starts_with("good") { "drawn by ${after_space(gpu)}" } else if gpu.starts_with("odd") { "drawn by the processor, which takes long" } else { "no driver" }, hint: "Only pages with WebGPU need it. Its driver lies in lib/gl next to the program.", optional: true })
+    } else { v.push(Fact { name: "WebGPU", ok: false, detail: "no driver", hint: "Pages with WebGPU are only drawn on Linux on x86-64 yet. All other pages are drawn here too.", optional: true }) }
     kilat.js.Vm.open()
     v.push(Fact { name: "JavaScriptCore", ok: true, detail: "started", hint: "", optional: false })
     let ok = true

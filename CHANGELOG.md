@@ -1,5 +1,20 @@
 # Changes
 
+## 0.4.0
+
+- **WebGL on a graphics card**, on Linux with x86-64. A card is used by itself when it works out shaders like the processor, bit for bit. All six cards of NVIDIA that were tried do, from the GTX 1060 to the RTX 5070 Ti. 39 public WebGL pages took 38 seconds in place of 288. `--browser-gpu`, `--no-browser-gpu` and `--docker` mean what they mean in HyperFrames, and `doctor` tells about the card. When a card gives up in the middle, the film is made anew without it.
+- **WebGPU**, on Linux with x86-64, also for three.js. It runs on Dawn, the library that Chrome has for it, which is part of the download. The 36 shader pages of HyperFrames' catalog come out with the same bytes as in HyperFrames, on a graphics card and without one. Without a card the processor draws pages that have `data-requires-webgpu` on their root, which takes longer. `doctor` says who draws.
+- Textures made of see-through pictures, and of an `ImageBitmap`, have the colors that they have in Chrome.
+- A page that waits for a timer in the middle of a frame gets it, instead of losing the frame.
+- `URLSearchParams` is complete, and a change of `searchParams` changes the address it belongs to.
+- `check` names canvases that draw the elements inside them (`drawElementImage`), which this program cannot do yet.
+- A film no longer waits up to five minutes for a file from the web when an earlier render was stopped while it fetched that file.
+- A cache folder where nothing can be written, as for a user without a home, no longer makes a render fail or wait forever.
+- **Machines that count every byte a program sets aside** (`vm.overcommit_memory=2`) render too. JavaScriptCore set 5 GB aside in each process there, and renders ended with "A drawing process ended", or took more than twice as long because few processes had room.
+- **Mistakes in WebGL calls are answered as in Chrome.** A call that asks for more than its picture, array or buffer holds gets the same error there and does nothing. The program looks at every size in a call first now, so this version is worth taking, above all for those who render pages they did not write.
+- A part of a picture that is turned over on its way into a WebGL texture is the part that Chrome takes.
+- The first draw with indices on an antialiased canvas no longer leaves an error behind that the page did not make.
+
 ## 0.3.0
 
 - **WebGL looks as in HyperFrames.** On Linux with x86-64 it is drawn by ANGLE and SwiftShader, built from the sources of the Chrome that HyperFrames uses. The driver is part of the download. Elsewhere the EGL of the system draws, as before.

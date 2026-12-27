@@ -1,6 +1,7 @@
 #!/bin/bash
 # test [package | 'package.name of a test'...]: unit tests, by default all packages that have some. One line per package. A single test runs in release, with half an hour of time.
-. "$(dirname "$0")/env.sh"; cd "$TOP"; sh dom/build.sh; bad=0; [ $# -gt 0 ] || set -- geom font gfx h264 sound media dom app
+# The test of js runs a script. Nobody has tried that on macOS yet, so it is left out there.
+. "$(dirname "$0")/env.sh"; cd "$TOP"; sh dom/build.sh; bad=0; [ $# -gt 0 ] || set -- geom font $([ "$(uname)" = Darwin ] || echo js) gfx h264 sound media dom app
 for m in "$@"; do
   one=(); [ "${m#*.}" = "$m" ] || one=(--release "--timeout=kilat.$m=1700")
   o=$(slot build 2 nice -n 5 timeout 1800 blood test "kilat.$m" --engine native "${one[@]}" 2>&1); r=$?

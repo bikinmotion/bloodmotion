@@ -1,6 +1,6 @@
 namespace kilat.app
 
-const USAGE: str = "bloodmotion render [folder or page.html] [-c page] [-o film.mp4] [-q draft|looks|standard|high|delivery] [-f 30] [--format mp4|webm|mov|gif|png-sequence]\n    --start 1 --end 3, --resolution 4k, --crf, --video-bitrate, --max-bitrate, --buffer-size, --keyframe-interval, --chroma-subsampling 444, --prores-profile, --codec h265\n    --variables JSON, --variables-file, --strict-variables, --batch rows.json, -w 8, --quiet, --json, --strict\n    --progress  tells how many frames are drawn while it works\n    --no-cache  draws everything again instead of taking the unchanged parts of the last render\nbloodmotion <page.html> --at <seconds>[,<seconds>...] --out <name>   writes name-<k>.ppm\n    --full      draws every frame from nothing, to check the quick way against it\n    --eval JS   runs a script at each moment, --log lists the drawing steps, --layers tells why a layer is drawn again\n    --dry       draws nothing and tells numbers for what every frame shows, with --log for every drawing step too\n    --played    goes from moment to moment as a render does"
+const USAGE: str = "bloodmotion render [folder or page.html] [-c page] [-o film.mp4] [-q draft|looks|standard|high|delivery] [-f 30] [--format mp4|webm|mov|gif|png-sequence]\n    --start 1 --end 3, --resolution 4k, --crf, --video-bitrate, --max-bitrate, --buffer-size, --keyframe-interval, --chroma-subsampling 444, --prores-profile, --codec h265\n    --variables JSON, --variables-file, --strict-variables, --batch rows.json, -w 8, --quiet, --json, --strict\n    --progress  tells how many frames are drawn while it works\n    --no-cache  draws everything again instead of taking the unchanged parts of the last render\n    --no-browser-gpu  keeps WebGL off the graphics card, --browser-gpu also takes one that draws a little differently\nbloodmotion <page.html> --at <seconds>[,<seconds>...] --out <name>   writes name-<k>.ppm\n    --full      draws every frame from nothing, to check the quick way against it\n    --eval JS   runs a script at each moment, --log lists the drawing steps, --layers tells why a layer is drawn again\n    --dry       draws nothing and tells numbers for what every frame shows, with --log for every drawing step too\n    --played    goes from moment to moment as a render does"
 
 pub fn main() fails { std.sys.IoError, std.Malformed } { provide { std.sys.Host, std.tasks.PoolTasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } { run(std.os.args())? } }
 
@@ -9,12 +9,14 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.s
     if args.len() == 0 { std.sys.Stdio.eprintln(USAGE); std.sys.Process.exit(2u8) }
     if args[0] == "--help" || args[0] == "-h" || args[0] == "help" { say(USAGE); return }
     if args[0] == "doctor" { let ok = doctor(has_word(args, "json")); std.sys.Process.exit(if ok { 0u8 } else { 1u8 }) }
+    // The process that holds the graphics card, or WebGPU, for the pages of a film. They start it themselves (`gl/card.c`).
+    if args[0] == "hold" { let wish = if args.len() > 1 { args[1].clone() } else { "0" }; std.sys.Process.exit(kilat.gl.Gl.hold((std.num.parse_f64(wish) ?? 0.0).to_i32(), if args.len() > 2 && args[2] == "gpu" { 1i32 } else { 0i32 }).to_u8()) }
     if args[0] == "--version" || args[0] == "version" { say("bloodmotion $VERSION"); return }
     if args[0] == "render" || args[0] == "piece" || args[0] == "check" || args[0] == "snapshot" {
         let json = has_word(args, "json")
         command(args) catch {
             Wrong { title, hint } => { let w = Wrong { title, hint }; w.tell(json); std.sys.Process.exit(if w.title.ends_with(" failed") { 1u8 } else { 2u8 }) }
-            _ => { std.sys.Stdio.eprintln("a file could not be read or written"); std.sys.Process.exit(1u8) }
+            _ => { if !stopped_by_another(args) { std.sys.Stdio.eprintln("a file could not be read or written") }; std.sys.Process.exit(1u8) }
         }
         return
     }
@@ -127,6 +129,8 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.s
     drop_web(p)
 }
 
+/// Whether this process draws for a film that another one gave up. That one has said why.
+fn stopped_by_another(args: Vec<str>) -> bool needs { std.sys.Fs } { for i in 1..args.len() { if args[i - 1] == "--work" { return there("${args[i]}/broken") } }; false }
 /// An error that leaves main shows nothing but the name of its type, so what happened to which file is told here.
 fn give_up(e: std.sys.IoError) needs { std.sys.Stdio, std.sys.Process } { std.sys.Stdio.eprintln("$e"); std.sys.Process.exit(1u8) }
 
