@@ -17,12 +17,12 @@ else
   # The way to lib/ is a DT_RPATH, which also holds for the libraries that JavaScriptCore needs, so none of them has to be changed.
   patchelf --remove-rpath $to/bloodmotion; patchelf --force-rpath --set-rpath '$ORIGIN/lib' $to/bloodmotion
   install -m 644 js/vendor/jsc/libjavascriptcoregtk-4.1.so $to/lib/libjavascriptcoregtk-4.1.so.0
-  # What JavaScriptCore needs and a bare Ubuntu 24.04 lacks. The rest (libc, libstdc++, libsystemd, compression) is part of every installation.
-  for l in libicudata.so.74 libicui18n.so.74 libicuuc.so.74 libglib-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libgmodule-2.0.so.0 libatomic.so.1; do install -m 644 "$(readlink -f $libs/$l)" $to/lib/$l; done
+  # What JavaScriptCore needs and a bare Ubuntu 24.04 lacks, and libselinux, which libgio needs and Arch does not have. The rest (libc, libstdc++, libsystemd, compression) is part of every installation.
+  for l in libicudata.so.74 libicui18n.so.74 libicuuc.so.74 libglib-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libgmodule-2.0.so.0 libatomic.so.1 libselinux.so.1; do install -m 644 "$(readlink -f $libs/$l)" $to/lib/$l; done
   # What WebGL is drawn with, on x86-64. libGLESv2 finds the other two beside itself. Elsewhere the system's EGL draws.
   if [ "$(uname -m)" = x86_64 ]; then mkdir $to/lib/gl; install -m 644 gl/driver/*.so* gl/driver/*.json $to/lib/gl/; for l in gl/driver/licences/*.txt; do cp $l $to/licences/; done; fi
   cp js/vendor/jsc/LICENSE $to/licences/JavaScriptCore.txt
-  for l in libicu74 libglib2.0-0t64 libatomic1; do cp /usr/share/doc/$l/copyright $to/licences/${l%74}.txt; done
+  for l in libicu74 libglib2.0-0t64 libatomic1 libselinux1; do cp /usr/share/doc/$l/copyright $to/licences/${l%74}.txt; done
   for l in LGPL-2.1 GPL-3; do cp /usr/share/common-licenses/$l $to/licences/$l.txt; done
 fi
 cp -r fonts $to/fonts; cp LICENSE $to/licences/Apache-2.0.txt; cp NOTICE.md $to/licences/NOTICE.md; cp font/FTL.TXT $to/licences/FreeType.txt

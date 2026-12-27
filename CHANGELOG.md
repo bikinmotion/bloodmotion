@@ -10,6 +10,7 @@
 - **Gradients** have the same fine steps as in Chrome, pixel for pixel, outside of filters.
 - **Length and size of a film** are read as HyperFrames reads them, also when the page leaves them out.
 - Fewer processes when memory is short.
+- **Starts on Arch Linux** and others that come without `libselinux.so.1`. The library is part of the download now ([#18](https://github.com/bikinmotion/bloodmotion/issues/18)).
 
 ## 0.2.1
 
