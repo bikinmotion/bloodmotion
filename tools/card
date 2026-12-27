@@ -28,7 +28,7 @@ alone; say $? "nothing stays behind after that"
 for c in off soft; do BM_GL_CARD=$c "$APP" snapshot tests/pages/$f.html --at 0,0.5,1,1.5 --no-end -o "$T/snap-$c" > /dev/null 2>&1; BM_GL_CARD=$c "$APP" check tests/pages/$f.html --json > "$T/check-$c" 2>/dev/null; done
 [ -n "$(ls "$T/snap-off" 2>/dev/null)" ] && diff -r "$T/snap-off" "$T/snap-soft" > /dev/null; say $? "snapshot"
 [ -s "$T/check-off" ] && cmp -s "$T/check-off" "$T/check-soft"; say $? "check"
-if "$APP" doctor 2>/dev/null | grep "Graphics card" | grep -q "draws WebGL$"; then
+if "$APP" doctor 2>/dev/null | grep "Graphics card" | grep -v "the processor draws" | grep -q "draws WebGL$"; then
   "$APP" doctor 2>/dev/null | grep "Graphics card"
   cat > "$T/limits.html" <<'H'
 <!doctype html><div data-composition-id="main" data-start="0" data-duration="1" data-width="64" data-height="64"><canvas id="c"></canvas></div><script>
