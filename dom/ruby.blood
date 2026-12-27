@@ -58,7 +58,7 @@ priv fn Layout.has_before(l: Layout, b: u32) -> bool {
 /// Where an em begins over the baseline, in the middle of what the font takes for a line.
 priv fn em_top(m: kilat.font.Metrics) -> f32 { (m.ascent - m.descent + 1.0) / 2.0 }
 /// Small letters take the room of their em, right on top of the em of the words. Wide ones reach half of theirs over the text beside them.
-pub fn Page.size_rubies(mut p: Page) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.size_rubies(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     for x in p.lay.rubies.clone() {
         let (q, k, w) = (x.0.to_u64(), x.1.to_u64(), x.2.to_u64())
         let (low, high) = (p.cascade.pool[p.lay.boxes[w].style.to_u64()].clone(), p.cascade.pool[p.lay.boxes[k].style.to_u64()].clone())

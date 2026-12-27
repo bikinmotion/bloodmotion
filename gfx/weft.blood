@@ -214,9 +214,10 @@ fn Loom.spin(l: Loom, s: Store, k: u64, y: i32, lo: u64, hi: u64, mut o: [u8], m
             let x = p
             while x < q {
                 let m = b.load(map, thin, x)
-                let us = std.simd.i32x8.to_array(cut8(steps8(left + x.to_i32()) + f8(sx) * (channel8(m, cx) - f8(0.5))).1)
-                let vs = std.simd.i32x8.to_array(cut8(f8(y.to_f32() + 0.5) + f8(sy) * (channel8(m, cy) - f8(0.5))).1)
-                for n in 0..8u64 { std.bytes.store_u32_le_slice(mut o, (x + n) * 4, f.pixel(us[n], vs[n])) }
+                // Right between two pixels Skia takes the one before, so this is the next whole number less one, and that is worked out from the other side.
+                let us = std.simd.i32x8.to_array(cut8(f8(0.0) - steps8(left + x.to_i32()) - f8(sx) * (channel8(m, cx) - f8(0.5))).1)
+                let vs = std.simd.i32x8.to_array(cut8(f8(-0.5 - y.to_f32()) - f8(sy) * (channel8(m, cy) - f8(0.5))).1)
+                for n in 0..8u64 { std.bytes.store_u32_le_slice(mut o, (x + n) * 4, f.pixel(-1 - us[n], -1 - vs[n])) }
                 x += 8
             }
             (p, q)

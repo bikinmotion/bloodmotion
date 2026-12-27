@@ -85,7 +85,7 @@ pub fn Painter.frame(mut o: Painter, f: Fonts, st: Style, border: [f32; 4], box:
     for k in 0..4u64 { if r.outsets.len() == 4 { let q = r.outsets[k]; out[k] = if q.0 == 0 { q.1.px * border[k] } else { q.1.px } } }
     let (x, y) = (round(box.x - out[3]), round(box.y - out[0]))
     let (w, h) = (round(box.x + box.w + out[1]) - x, round(box.y + box.h + out[2]) - y)
-    let (id, nw, nh) = if r.img is .Url(u) { if o.images.by_url.lookup(u) is .Some(p) { (p.id, p.w, p.h) } else { (NONE, 0.0f32, 0.0f32) } } else { (NONE, w, h) }
+    let (id, nw, nh) = if r.img is .Url(u) { if o.images.by_url.lookup(u) is .Some(p) { let q = o.images.sized(p, w, h); (p.id, q.0, q.1) } else { (NONE, 0.0f32, 0.0f32) } } else { (NONE, w, h) }
     if r.img is .Url(_) && (id == NONE || nw <= 0.0 || nh <= 0.0) { return false }
     let (cut, wide): ([f32; 4], [f32; 4]) = ([0.0; 4], border)
     for k in 0..4u64 {

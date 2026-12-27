@@ -21,6 +21,11 @@ fn look8(lut: [u8], from: u64, v: simd<f32, 8>) -> simd<f32, 8> {
     for i in 0..8 { o[i] = lut[from + k[i].to_u64()].to_f32() / 255.0 }
     std.simd.f32x8.from_array(o)
 }
+/// Do the steps make something of an empty pixel?
+fn lights(tail: [Tone]) -> bool {
+    for t in tail { let on = match t { .Matrix { m } => m[19] > 0.0, .Table { lut } => lut[768] > 0, _ => false }; if on { return true } }
+    false
+}
 /// Eight premultiplied pixels after all steps.
 fn toned(tail: [Tone], curves: [f32], v: Px8) -> Px8 {
     let p = v
@@ -87,14 +92,17 @@ fn Surf.settle(mut d: Surf, s: Store) needs { std.tasks.Tasks } {
     if d.at.empty() { return }
     let stride = d.at.w() * 4
     let to = d.px.view_of_mut()
-    let g = Grain.of(tail, s.curves)
+    let (g, all) = (Grain.of(tail, s.curves), lights(tail))
+    // Beyond the last column stays empty what fills up the eights.
+    let pad = d.pad.to_u64()
     std.tasks.par_for_chunks_mut(mut to, stride * STRIP, |_: u64, mut o: [u8]| -> () {
         let i: u64 = 0
         while i < o.len() {
             let v = std.simd.u32x8.load(o, i)
-            if std.simd.u32x8.reduce_max(v) != 0 { std.simd.u32x8.store(g.toned(tail, s.curves, Px8.of(v)).bytes(), mut o, i) }
+            if all || std.simd.u32x8.reduce_max(v) != 0 { std.simd.u32x8.store(g.toned(tail, s.curves, Px8.of(v)).bytes(), mut o, i) }
             i += 32
         }
+        if all && pad > 0 { let end = stride; while end <= o.len() { std.slice.fill(mut o[end - pad * 4..end], 0); end += stride } }
     })
 }
 /// The pixels after all steps in 16 bits a channel. Each strip of rows has the red and green of its pixels first, then their blue and alpha.
@@ -102,16 +110,18 @@ fn Surf.deep(d: Surf, s: Store) -> Vec<u8> needs { std.tasks.Tasks } {
     let out: Vec<u8> = Vec.zeroed_u8(d.px.len() * 2)
     if d.px.len() == 0 { return out }
     let to = out.view_of_mut()
-    let g = Grain.of(d.tail, s.curves)
+    let (g, all) = (Grain.of(d.tail, s.curves), lights(d.tail))
+    let pad = d.pad.to_u64()
     std.tasks.par_for_chunks_mut(mut to, d.at.w() * 8 * STRIP, |j: u64, mut o: [u8]| -> () {
         let from = j * STRIP * d.at.w() * 4
         let half = o.len() / 2
         let i: u64 = 0
         while i < half {
             let v = std.simd.u32x8.load(d.px, from + i)
-            if std.simd.u32x8.reduce_max(v) != 0 { g.toned(d.tail, s.curves, Px8.of(v)).deep(mut o, i, half + i) }
+            if all || std.simd.u32x8.reduce_max(v) != 0 { g.toned(d.tail, s.curves, Px8.of(v)).deep(mut o, i, half + i) }
             i += 32
         }
+        if all && pad > 0 { let end = d.at.w() * 4; while end <= half { std.slice.fill(mut o[end - pad * 4..end], 0); std.slice.fill(mut o[half + end - pad * 4..half + end], 0); end += d.at.w() * 4 } }
     })
     out
 }
@@ -130,7 +140,7 @@ fn deep_row(v: u64, wide: u64, all: u64) -> (u64, u64) {
 fn Surf.turn(d: Surf, m: kilat.geom.Mat, to: Area, s: Store) -> Vec<u8> needs { std.tasks.Tasks } {
     let out: Vec<u8> = Vec.zeroed_u8(to.w() * to.h() * 8)
     let all = out.view_of_mut()
-    let g = Grain.of(d.tail, s.curves)
+    let (g, lit) = (Grain.of(d.tail, s.curves), lights(d.tail))
     let wide = d.sheet().stride
     let ramp = std.simd.f32x8.from_array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
     std.tasks.par_for_chunks_mut(mut all, to.w() * 8 * STRIP, |j: u64, mut o: [u8]| -> () {
@@ -167,7 +177,7 @@ fn Surf.turn(d: Surf, m: kilat.geom.Mat, to: Area, s: Store) -> Vec<u8> needs { 
                     for k in 0..8u64 { a[k] = d.pixel(us[k], vs[k]); b[k] = d.pixel(us[k] + 1, vs[k]); c[k] = d.pixel(us[k], vs[k] + 1); e[k] = d.pixel(us[k] + 1, vs[k] + 1) }
                 }
                 let (pa, pb, pc, pe) = (std.simd.u32x8.from_array(a), std.simd.u32x8.from_array(b), std.simd.u32x8.from_array(c), std.simd.u32x8.from_array(e))
-                if std.simd.u32x8.reduce_max(pa | pb | pc | pe) == 0 { continue }
+                if !lit && std.simd.u32x8.reduce_max(pa | pb | pc | pe) == 0 { continue }
                 let (h, t) = (u - fu, v - fv)
                 let top = Px8.between(Px8.of(pa), Px8.of(pb), h)
                 let low = Px8.between(Px8.of(pc), Px8.of(pe), h)

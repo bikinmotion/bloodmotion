@@ -24,6 +24,8 @@ pub struct Inh {
     pub italic: bool = false
     /// Text of a page in a frame, which has fonts of its own.
     pub framed: bool = false
+    /// `text-rendering` is not `geometricPrecision`. HyperFrames sets that on every element of a page, but not in files of drawings, pages in frames and on canvases.
+    pub rough: bool = false
     pub stretch: f32 = 100.0
     /// 0 normal, 1 a multiple of the font size, 2 px.
     pub line_kind: u8 = 0
@@ -41,6 +43,8 @@ pub struct Inh {
     pub edge_down: u8 = 0
     /// `text-emphasis`: the sign, whether it stands below, and its colour, which is the text's own as long as alpha is under 0.
     pub sign: str = ""
+    /// `quotes`, empty for the marks of the language.
+    pub quotes: str = ""
     pub sign_low: bool = false
     pub sign_c: kilat.gfx.Color = kilat.gfx.Color { r: 0.0, g: 0.0, b: 0.0, a: -1.0 }
     /// 0 none, 1 upper, 2 lower, 3 capitalize.
@@ -229,6 +233,12 @@ pub struct Style {
     pub clip_x: bool = false
     /// `contain`: 1 for layout, 2 when its paint ends at the padding box too.
     pub tight: u8 = 0
+    /// Its size does not come from what is inside: 1 for the width alone, 2 for both. `contain-intrinsic-size` says what counts instead.
+    pub bound: u8 = 0
+    pub taken_w: f32 = 0.0
+    pub taken_h: f32 = 0.0
+    /// `content-visibility`: 1 for `auto`, 2 for `hidden`.
+    pub skips: u8 = 0
     /// `text-box-trim`: 1 cuts the first line, 2 the last, 3 both.
     pub trim: u8 = 0
     pub clip_y: bool = false
@@ -239,6 +249,8 @@ pub struct Style {
     pub grow: f32 = 0.0
     pub shrink: f32 = 1.0
     pub basis: Len = Len { kind: 1 }
+    /// The basis is a share of the box around it, even one of nothing.
+    pub basis_share: bool = false
     pub order: i32 = 0
     pub justify_content: Pos = .Normal
     pub align_content: Pos = .Normal
@@ -294,6 +306,8 @@ pub struct Style {
     pub isolate: bool = false
     /// `will-change` names something that makes a stacking context.
     pub will: bool = false
+    /// It names something that makes the element hold absolute boxes (1), and fixed ones too (2).
+    pub will_hold: u8 = 0
     /// It names `transform`, or `opacity`, `filter` or a backdrop, which give the element a layer of its own.
     pub will_move: bool = false
     /// An animation still moves it.
@@ -754,7 +768,7 @@ pub fn apply_early(mut st: Style, prop: str, s: str, up: Inh, u: Units) -> bool 
         "font-weight" => put_weight(mut st.inh, s, up.weight)
         // Chrome slants only from 14 degrees on.
         "font-style" => st.inh.italic = if s.starts_with("oblique ") { num_or(s[8..].clone(), u, 14.0) >= 14.0 } else { s != "normal" }
-        "font-stretch" | "font-width" => st.inh.stretch = match s { "condensed" => 75.0, "expanded" => 125.0, "semi-condensed" => 87.5, "semi-expanded" => 112.5, "extra-condensed" => 62.5, "ultra-condensed" => 50.0, "normal" => 100.0, _ => 100.0 * num_or(s, u, 1.0) }
+        "font-stretch" => st.inh.stretch = match s { "condensed" => 75.0, "expanded" => 125.0, "semi-condensed" => 87.5, "semi-expanded" => 112.5, "extra-condensed" => 62.5, "ultra-condensed" => 50.0, "normal" => 100.0, _ => 100.0 * num_or(s, u, 1.0) }
         "direction" => st.inh.rtl = s == "rtl"
         "accent-color" => st.inh.accent = if read_color(s) is .Some(c) { Option<kilat.gfx.Color>.Some(solid(c, up.color)) } else { .None }
         "writing-mode" => st.inh.mode = match s { "vertical-rl" | "tb-rl" | "tb" => 1, "vertical-lr" => 2, "sideways-rl" => 3, "sideways-lr" => 4, _ => 0 }
@@ -885,7 +899,7 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
         "flex-flow" => for w in words(s) { if w.contains("wrap") { apply(mut st, "flex-wrap", w, u) } else { apply(mut st, "flex-direction", w, u) } }
         "flex-grow" => st.grow = num_or(s, u, 0.0)
         "flex-shrink" => st.shrink = num_or(s, u, 1.0)
-        "flex-basis" => st.basis = if s == "content" { Len { kind: MAX_CONTENT } } else { len_or(s, u, auto()) }
+        "flex-basis" => put_basis(mut st, s, u)
         "order" => st.order = num_or(s, u, 0.0).to_i32()
         "justify-content" => st.justify_content = read_pos(s)
         "align-content" => st.align_content = read_pos(s)
@@ -936,16 +950,34 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
         "transform-style" => st.keep_3d = s == "preserve-3d"
         "backface-visibility" | "-webkit-backface-visibility" => st.hide_back = s == "hidden"
         "filter" | "-webkit-filter" => st.filter = read_filters(s, u)
-        "backdrop-filter" | "-webkit-backdrop-filter" => st.backdrop = read_filters(s, u)
+        "backdrop-filter" => st.backdrop = read_filters(s, u)
         "mix-blend-mode" => st.blend = read_blend(s)
-        "contain" => { let w = words(s); st.tight = if w.contains("paint") || w.contains("content") || w.contains("strict") { 2 } else if w.contains("layout") { 1 } else { 0 } }
+        "contain" => {
+            let w = words(s)
+            st.tight = if w.contains("paint") || w.contains("content") || w.contains("strict") { 2 } else if w.contains("layout") { 1 } else { 0 }
+            st.bound = if w.contains("size") || w.contains("strict") { 2 } else if w.contains("inline-size") { 1 } else { 0 }
+        }
+        "content-visibility" => st.skips = match s { "auto" => 1, "hidden" => 2, _ => 0 }
+        "contain-intrinsic-width" | "contain-intrinsic-inline-size" => st.taken_w = taken_len(s, u).0
+        "contain-intrinsic-height" | "contain-intrinsic-block-size" => st.taken_h = taken_len(s, u).0
+        "contain-intrinsic-size" => { let v = taken_len(s, u); st.taken_w = v.0; st.taken_h = v.1 }
         "text-box-trim" => st.trim = read_trim(s)
         "text-box" => { st.trim = if s == "normal" { 0 } else { read_trim(s) }; if s != "normal" && st.trim == 0 { st.trim = 3 }; put_edge(mut st.inh, s) }
         "isolation" => st.isolate = s == "isolate"
         "will-change" => {
-            st.will = s.contains("transform") || s.contains("opacity") || s.contains("filter") || s.contains("z-index")
-            st.will_move = s.contains("transform")
-            st.will_fade = s.contains("opacity") || s.contains("filter")
+            st.will = false; st.will_hold = 0; st.will_move = false; st.will_fade = false
+            for x in split(s, ',') {
+                match if x.starts_with("-webkit-") { x[8..].clone() } else { x.clone() } {
+                    // Only the word `transform` gives a layer of its own.
+                    "transform" => { st.will = true; st.will_hold = 2; st.will_move = true }
+                    "translate" | "rotate" | "scale" | "perspective" | "offset-path" | "offset-position" | "transform-style" | "contain" => { st.will = true; st.will_hold = 2 }
+                    "filter" | "backdrop-filter" => { st.will = true; st.will_hold = 2; st.will_fade = true }
+                    "opacity" => { st.will = true; st.will_fade = true }
+                    "position" => { st.will = true; if st.will_hold == 0 { st.will_hold = 1 } }
+                    "clip-path" | "mask" | "mask-image" | "mix-blend-mode" | "isolation" | "box-reflect" | "view-transition-name" => st.will = true
+                    _ => {}
+                }
+            }
         }
         "background" => st.bg = read_backs(s, u, mut st.backs, false)
         "background-color" => st.bg = read_color(s) ?? rgba(0.0, 0.0, 0.0, 0.0)
@@ -1021,14 +1053,14 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
             st.container = if p.len() < 2 { 0 } else { match p[1] { "size" => 2, "inline-size" => 1, _ => 0 } }
         }
         "container-name" => st.container_names = if s == "none" { [] } else { words(s) }
-        "initial-letter" | "-webkit-initial-letter" => {
+        "initial-letter" => {
             let w = words(s)
             let n = if w.len() > 0 { num_or(w[0], u, 0.0) } else { 0.0 }
             st.initial = if n >= 1.0 { n } else { 0.0 }
             st.initial_sink = if w.len() > 1 { if w[1] == "drop" { std.f32.floor(n) } else if w[1] == "raise" { 1.0 } else { num_or(w[1], u, 1.0) } } else { std.f32.floor(n) }
         }
         "text-overflow" => st.ellipsis = s.contains("ellipsis")
-        "-webkit-line-clamp" | "line-clamp" => st.clamp = num_or(s, u, 0.0).to_u32()
+        "-webkit-line-clamp" => st.clamp = num_or(s, u, 0.0).to_u32()
         "box-decoration-break" | "-webkit-box-decoration-break" => st.break_clone = s == "clone"
         "cx" => st.cx = len_or(s, u, z)
         "cy" => st.cy = len_or(s, u, z)
@@ -1166,19 +1198,23 @@ priv fn put_counts(mut st: Style, s: str, kind: u8) {
 }
 priv fn put_flex(mut st: Style, s: str, u: Units) {
     match s {
-        "none" => { st.grow = 0.0; st.shrink = 0.0; st.basis = auto(); return }
-        "auto" => { st.grow = 1.0; st.shrink = 1.0; st.basis = auto(); return }
-        "initial" => { st.grow = 0.0; st.shrink = 1.0; st.basis = auto(); return }
+        "none" => { st.grow = 0.0; st.shrink = 0.0; put_basis(mut st, "auto", u); return }
+        "auto" => { st.grow = 1.0; st.shrink = 1.0; put_basis(mut st, "auto", u); return }
+        "initial" => { st.grow = 0.0; st.shrink = 1.0; put_basis(mut st, "auto", u); return }
         _ => ()
     }
     st.grow = 1.0
     st.shrink = 1.0
-    st.basis = Len {}
+    put_basis(mut st, "0%", u)
     let n: u64 = 0
     for w in pieces(s) {
         if read_dim_bare(w) && n < 2 { if n == 0 { st.grow = num_or(w, u, 0.0) } else { st.shrink = num_or(w, u, 1.0) }; n += 1 }
-        else { st.basis = len_or(w, u, auto()) }
+        else { put_basis(mut st, w, u) }
     }
+}
+priv fn put_basis(mut st: Style, s: str, u: Units) {
+    st.basis = if s == "content" { Len { kind: MAX_CONTENT } } else { len_or(s, u, auto()) }
+    st.basis_share = s.ends_with("%")
 }
 priv fn put_grid(mut st: Style, s: str, u: Units) {
     let p = split(s, '/')
@@ -1224,7 +1260,7 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
         "letter-spacing" => t.letter = len_or(s, u, z).of(u.em)
         "word-spacing" => t.word = len_or(s, u, z).of(u.em)
         "text-align-last" => t.align_last = match s { "left" => .Left, "right" => .Right, "center" => .Center, "start" => .Start, "end" => .End, "justify" => .Stretch, _ => .Auto }
-        "tab-size" | "-moz-tab-size" => { t.tab_px = !is_plain_number(s); t.tab = if t.tab_px { len_or(s, u, Len {}).px } else { number(s) } }
+        "tab-size" => { t.tab_px = !is_plain_number(s); t.tab = if t.tab_px { len_or(s, u, Len {}).px } else { number(s) } }
         "text-underline-position" => t.low_line = s.contains("under")
         "line-break" => t.word_break = if s == "anywhere" { 1 } else { 0 }
         "text-align" => t.align = match s { "left" => .Left, "right" => .Right, "center" | "-webkit-center" => .Center, "end" => .End, "justify" => .Stretch, _ => .Start }
@@ -1273,7 +1309,9 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
                 }
             }
         }
-        "font-kilat-framed" => t.framed = true
+        "font-kilat-framed" => { t.framed = true; t.rough = true }
+        "quotes" => t.quotes = if lower(s) == "auto" { "" } else { s.clone() }
+        "text-rendering" => t.rough = lower(s) != "geometricprecision"
         "font-kerning" => t.kern = s != "none"
         "font-synthesis" => { t.true_weight = !s.contains("weight"); t.true_slant = !s.contains("style") }
         "font-synthesis-weight" => t.true_weight = s == "none"
@@ -1384,10 +1422,10 @@ pub fn take(mut st: Style, from: Style, prop: str) {
         "box-sizing" => st.border_box = from.border_box
         "float" => st.float = from.float
         "clear" => st.clear = from.clear
-        "flex" => { st.grow = from.grow; st.shrink = from.shrink; st.basis = from.basis }
+        "flex" => { st.grow = from.grow; st.shrink = from.shrink; st.basis = from.basis; st.basis_share = from.basis_share }
         "flex-grow" => st.grow = from.grow
         "flex-shrink" => st.shrink = from.shrink
-        "flex-basis" => st.basis = from.basis
+        "flex-basis" => { st.basis = from.basis; st.basis_share = from.basis_share }
         "flex-wrap" => st.flex_wrap = from.flex_wrap
         "order" => st.order = from.order
         "gap" => { st.gap_x = from.gap_x; st.gap_y = from.gap_y }
@@ -2185,4 +2223,11 @@ pub fn read_features(s: str) -> Vec<(str, u32)> {
     let out: Vec<(str, u32)> = []
     for f in split(s, ',') { if f == "" { continue }; if f.byte(0) == '"' || f.byte(0) == '\'' { let w = words(f); out.push((unquote(w[0]), if w.len() < 2 || w[1] == "on" { 1 } else if w[1] == "off" { 0 } else { number(w[1]).to_u32() })) } }
     out
+}
+/// `contain-intrinsic-size`: one length or two, each with `auto` before it or not.
+priv fn taken_len(s: str, u: Units) -> (f32, f32) {
+    let out: Vec<f32> = []
+    for w in words(s) { if w != "auto" { out.push(if read_len(w, u) is .Some(v) { v.px } else { 0.0 }) } }
+    if out.len() == 0 { return (0.0, 0.0) }
+    (out[0], out[out.len() - 1])
 }

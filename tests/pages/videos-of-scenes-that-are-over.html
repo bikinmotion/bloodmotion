@@ -1,0 +1,8 @@
+<!doctype html><!-- at 1.5 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:640px;height:360px;overflow:hidden;background:#fff}.s{position:absolute;top:20px;width:200px;height:300px;background:#cde}.s b{display:block;width:100px;height:40px;background:#e33}.s video{position:absolute;left:10px;top:80px;width:180px;height:120px;object-fit:cover}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="360">
+<div class="s clip" data-start="0" data-duration="1" data-track-index="0" style="left:0"><b></b><video id="v0" src="../clips/assets/a.mp4" muted playsinline data-start="0" data-duration="2" data-track-index="1"></video></div>
+<div class="s clip" data-start="0" data-duration="2" data-track-index="0" style="left:210px"><b></b><video id="v1" src="../clips/assets/b.mp4" muted playsinline data-start="0" data-duration="1" data-track-index="1"></video></div>
+<div class="s clip" data-start="0" data-duration="2" data-track-index="0" style="left:420px"><b></b><video id="v2" src="../clips/assets/c.mp4" muted playsinline data-start="0" data-duration="2" data-track-index="1" style="visibility:hidden"></video></div>
+</div>
+<script>const tl=gsap.timeline({paused:true});tl.to({},{duration:2});window.__timelines={main:tl};</script></body></html>

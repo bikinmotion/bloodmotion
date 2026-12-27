@@ -14,9 +14,10 @@ struct Part { at: u64, n: u64, kept: Option<u64> }
 priv const SHORT: u64 = 12
 
 /// Where films leave their pieces. Nowhere when that is turned off.
-fn shelf_home(o: Order) -> str needs { std.sys.Env } {
+fn shelf_home(o: Order) -> str needs { std.sys.Env } { if o.cache { cache_home() } else { "" } }
+fn cache_home() -> str needs { std.sys.Env } {
     let own = std.sys.Env.var("BLOODMOTION_CACHE") ?? ""
-    if !o.cache || own == "off" { return "" }
+    if own == "off" { return "" }
     if own != "" { return own }
     let x = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
     if x != "" { return "$x/bloodmotion" }

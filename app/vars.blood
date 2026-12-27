@@ -29,7 +29,7 @@ struct Task { row: u64, out: str, from: u64, stream: kilat.media.Stream }
 
 /// Renders one film per row, a few at a time, and keeps `manifest.json` up to date.
 fn render_batch(o: Order, args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
-    let p = read_page(o.file)?
+    let p = read_page(o.file, web_home(shelf_home(o), o.work))?
     if p.run(VARS, "variables") is .Some(e) { fail Wrong { title: "Render failed", hint: e.clone() } }
     let .Some(b) = (try std.sys.Fs.read(o.batch)).ok() else { fail Wrong { title: "Could not read --batch", hint: "${o.batch} cannot be read." } }
     let cwd = (try std.sys.Fs.resolve(".")).ok() ?? "/"
@@ -90,6 +90,7 @@ fn render_batch(o: Order, args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.En
     if failed && o.fail_fast { write_list(ask(mut p, "skip(${now_ms()})")?, list)? }
     std.sys.Fs.remove_tree(work)?
     if o.json { let t = ask(mut p, "done()")?; say(t) } else if !o.quiet { std.sys.Stdio.eprintln(if failed { "some films of the batch failed, see $list" } else { "$n films done, list in $list" }) }
+    drop_web(p)
     !failed
 }
 fn bytes_of(s: str) -> Vec<u8> { let b: Vec<u8> = Vec.with_capacity<u8>(s.len()); for i in 0..s.len() { b.push(s.byte(i)) }; b }

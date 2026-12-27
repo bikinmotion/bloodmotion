@@ -1,0 +1,6 @@
+<!doctype html><!-- at 1.5 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>*{margin:0;padding:0}html,body{width:640px;height:360px;overflow:hidden}#root{position:relative;width:640px;height:360px;background:#fff}.h{position:absolute;left:0;width:640px;height:50px}.b{position:absolute;left:20px;width:40px;height:36px;top:6px}.k{position:absolute;left:0;height:20px;width:0}</style></head><body><div id="root" data-composition-id="main" data-width="640" data-height="360" data-start="0" data-duration="4">
+<div class="h" data-composition-id="a" data-start="0.5" data-duration="2" data-width="640" data-height="50" style="top:0"><div class="b" id="a1" style="background:#e11d48"></div></div>
+<div class="h" data-composition-id="b" data-start="1" data-duration="3" data-width="640" data-height="50" style="top:50px"><div class="b" id="b1" style="background:#2563eb"></div></div>
+</div>
+<script>window.__timelines=window.__timelines||{};const line=(id,to)=>{const t=gsap.timeline({paused:true});t.to(to,{x:560,duration:2.8,ease:'none'});window.__timelines[id]=t;return t;};
+line('a','#a1');line('b','#b1');</script></body></html>

@@ -1,0 +1,28 @@
+<!doctype html><!-- at 1 --><html data-composition-variables='[{"id":"accentColor","type":"color","label":"A","default":"#ff0055"},{"id":"kata","type":"string","label":"K","default":"Halo dari variabel"}]'><head><meta charset="utf-8"><style>
+#root{background:#123}
+.card{left:100px;top:60px;width:200px;height:120px;background:var(--accentcolor,#0a0)}
+.b{left:20px;top:200px;background:var(--accentColor,#00f)}
+.t{left:340px;top:60px;color:#fff;font:24px Inter}
+</style><script src="../clips/assets/gsap.min.js"></script></head><body>
+<div id="root" data-composition-id="main" data-width="640" data-height="360" data-duration="3" data-start="0" data-fps="30">
+<div class="card" id="card" data-start="0" data-duration="3"></div>
+<div class="b" id="b" data-start="0" data-duration="3" data-width="90" data-height="50"></div>
+<div class="t" id="t" data-start="0" data-duration="3" data-var-text="kata">Aslinya ini</div>
+<p class="t" id="p" style="top:200px" data-start="0" data-duration="3">Paragraf</p>
+</div>
+<script>
+const say = w => { const c = getComputedStyle(document.getElementById('card')), d = getComputedStyle(document.body); void ('ORD', w, c.position, 'body', d.margin, d.width, 'html', document.documentElement.style.cssText, 'root', document.getElementById('root').style.cssText, 'v', d.getPropertyValue('--accentcolor'), '|', c.getPropertyValue('--accentColor'), '|', document.getElementById('t').textContent); };
+say('script');
+window.__timelines = window.__timelines || {};
+const tl = gsap.timeline({ paused: true });
+tl.from('#card', { x: () => { say('from'); return 5; }, duration: 1 }, 0);
+tl.to('#card', { y: () => { say('to'); return 9; }, duration: 1 }, 0);
+tl.set('#b', { x: () => { say('set'); return 3; } }, .5);
+tl.to('#p', { x: 40, ease: 'spring(0.5)', duration: 2 }, 0);
+tl.to('#t', { y: 60, ease: 'hold', duration: 1 }, 0);
+window.__timelines.main = tl;
+document.addEventListener('DOMContentLoaded', () => say('ready'));
+window.addEventListener('load', () => say('load'));
+setTimeout(() => say('timer'), 0);
+requestAnimationFrame(() => say('raf'));
+</script></body></html>

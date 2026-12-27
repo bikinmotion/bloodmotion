@@ -67,7 +67,7 @@ pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
     if o.first { for l in s.page.log { std.sys.Stdio.eprintln("page: $l") } }
     if s.stopped { std.sys.Process.exit(EARLY.to_u8()) }
 }
-fn open_or_say(o: Order) -> Result<Stage, str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
+fn open_or_say(o: Order) -> Result<Stage, str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     let s = Stage.open(o) catch { Wrong { title, hint } => { return .Err("$title\n$hint") }, _ => { return .Err("The page did not open\n${o.file} cannot be read.") } }
     .Ok(move s)
 }
@@ -267,7 +267,7 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
 /// Draws frame `i` as the encoder wants it. One that shows exactly the same as the one before is there already.
 /// `seen` is what it showed when the page came by for the first time. If it shows something else after the page went back, its scripts do
 /// not take that well, and the page is opened again. That does not help a film whose frames depend on the ones the page showed before.
-fn Stage.frame(mut s: Stage, o: Order, i: u64, seen: kilat.gfx.Look, planar: bool, mut last: Drawn) -> kilat.gfx.Look needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+fn Stage.frame(mut s: Stage, o: Order, i: u64, seen: kilat.gfx.Look, planar: bool, mut last: Drawn) -> kilat.gfx.Look needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
     s.watch.lap(7)
     let look = s.aim(i)
     if s.back && s.vain < 2 && seen != UNSEEN && !look.like(seen) { s.again(o)?; look = s.aim(i); if !look.like(seen) { s.vain += 1 } }
@@ -289,7 +289,7 @@ fn Stage.frame(mut s: Stage, o: Order, i: u64, seen: kilat.gfx.Look, planar: boo
     look
 }
 /// Opens the page anew, as if it had never been moved.
-fn Stage.again(mut s: Stage, o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
+fn Stage.again(mut s: Stage, o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
     let found = s.found.clone()
     found.push(found_in(mut s.page))
     let log = s.page.log.clone()

@@ -4,7 +4,14 @@ namespace kilat.dom
 pub fn Page.webgl(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     let what = kilat.js.num(2)
     if what == 0.0 { kilat.js.Vm.reply_str(kilat.gl.calls()); return }
-    if what == 1.0 { kilat.js.Vm.reply_num(if kilat.gl.make(n, kilat.js.num(3).to_u32(), kilat.js.num(4).to_u32(), kilat.js.num(5).to_u32()) { 1.0 } else { 0.0 }); return }
+    if what == 1.0 {
+        let flags = kilat.js.num(5).to_u32()
+        let made = kilat.gl.make(n, kilat.js.num(3).to_u32(), kilat.js.num(4).to_u32(), flags)
+        // Without see-through places a canvas shows black before the first drawing.
+        if made && flags % 2 == 0 { p.blacken(n) }
+        kilat.js.Vm.reply_num(if made { 1.0 } else { 0.0 })
+        return
+    }
     if what == 2.0 {
         let calls = kilat.js.bytes(3)
         let from = kilat.js.num(4).to_u32()
@@ -26,4 +33,13 @@ pub fn Page.webgl(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.
         }
     }
     if kilat.js.num(3) == 1.0 { kilat.gl.end(n) }
+}
+priv fn Page.blacken(mut p: Page, n: u32) needs { std.tasks.Tasks } {
+    let (id, w, h) = (NONE, 0u32, 0u32)
+    if p.canvases.get_view(n) is .Some(c) { id = c.image; w = c.w; h = c.h }
+    if id == NONE { return }
+    let px: Vec<u8> = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
+    for i in 0..w.to_u64() * h.to_u64() { px[i * 4 + 3] = 255 }
+    p.paint.redo(id, true)
+    p.paint.raster.set_image(id, kilat.gfx.Image { w, h, px })
 }

@@ -5,8 +5,23 @@ namespace kilat.dom
 pub struct Pic { pub id: u32, pub w: f32, pub h: f32 }
 
 pub struct Images { pub by_url: Map<str, Pic>, pub by_node: Map<u32, Pic>, pub tiles: Map<str, u32>, pub vectors: Vec<Vector>, pub sharp: Vec<Sharp>, pub turn: u64, pub sign: u32 = NONE }
-/// An SVG file used as a picture. `id` is the stand-in the page knows it by.
-pub struct Vector { pub id: u32, pub doc: Doc, pub cascade: Cascade, pub root: u32, pub w: f32, pub h: f32, pub runs: Map<str, Vec<Run>>, pub ready: bool }
+/// An SVG file used as a picture: a document of its own. `id` is the stand-in the page knows it by. A side the file gives no length for is `loose`.
+pub struct Vector {
+    pub id: u32
+    pub doc: Doc
+    pub cascade: Cascade
+    pub w: f32
+    pub h: f32
+    pub loose: (bool, bool)
+    /// Width by height, 0 for a file that keeps none.
+    ratio: f32
+    pub ready: bool = false
+    /// What a page keeps for itself: placed text, boxes of page content, the pictures in it and the room in every <svg>.
+    pub runs: Map<str, Vec<Run>>
+    pub lay: Layout
+    pub nodes: Map<u32, Pic>
+    pub rooms: Map<u32, (f32, f32)>
+}
 /// An SVG file drawn at one size, and the frame that last used it.
 @derive(Copy)
 pub struct Sharp { pub of: u32, pub w: u32, pub h: u32, pub id: u32, pub turn: u64 }
@@ -19,7 +34,7 @@ pub fn decode_image(bytes: Vec<u8>) -> Option<kilat.gfx.Image> {
     .Some(kilat.gfx.Image { w: m.w, h: m.h, px })
 }
 
-pub fn Images.load(mut im: Images, mut r: kilat.gfx.Raster, files: Files, url: str) -> Pic needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Images.load(mut im: Images, mut r: kilat.gfx.Raster, files: Files, url: str) -> Pic needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if im.by_url.lookup(url) is .Some(p) { return p }
     let pic = Pic { id: NONE, w: 0.0, h: 0.0 }
     if files.read(url) is .Some(bytes) {
@@ -33,13 +48,13 @@ pub fn Images.load(mut im: Images, mut r: kilat.gfx.Raster, files: Files, url: s
             pic.id = r.add_image(move img)
         }
     }
-    if pic.id == NONE { std.sys.Stdio.eprintln("picture not loaded: ${url[0..std.num.min(url.len(), 80)]}") }
+    if pic.id == NONE { std.sys.Stdio.eprintln("picture not loaded: ${url[0..url.floor_char_boundary(80)]}") }
     im.by_url.insert(url.clone(), pic)
     pic
 }
 
 /// Loads every picture that some of the styles name.
-pub fn Images.load_styles(mut im: Images, mut r: kilat.gfx.Raster, files: Files, s: Vec<Style>, which: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Images.load_styles(mut im: Images, mut r: kilat.gfx.Raster, files: Files, s: Vec<Style>, which: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     for k in which {
         let st = s[k.to_u64()]
         for x in st.backs.images { if x is .Url(u) { let _ = im.load(mut r, files, u) } }
@@ -48,44 +63,105 @@ pub fn Images.load_styles(mut im: Images, mut r: kilat.gfx.Raster, files: Files,
     }
 }
 
-/// Reads an SVG file, or nothing when the bytes are something else.
+/// Reads an SVG file, or nothing when the bytes are something else or a browser would not show it.
 priv fn read_vector(bytes: Vec<u8>) -> Option<Vector> {
     let k: u64 = 0
     while k < bytes.len() && (bytes[k] <= 32 || bytes[k] == 0xef || bytes[k] == 0xbb || bytes[k] == 0xbf) { k += 1 }
     if k >= bytes.len() || bytes[k] != '<' { return .None }
     let s = std.text.from_utf8(bytes) ?? ""
-    let at = std.text.find(s, "<svg") ?? s.len()
-    if at == s.len() { return .None }
     let doc = Doc.new()
-    let body = doc.body
-    doc.parse(body, s[at..].clone())
-    let found = doc.select(0, parse_selectors("svg"), true)
-    if found.len() == 0 { return .None }
-    let root = found[0]
+    if !doc.parse_xml(s) { return .None }
+    let root = doc.html
     let b = numbers(doc.attr(root, "viewBox"))
     let (w, h) = (side(doc.attr(root, "width")), side(doc.attr(root, "height")))
+    let loose = (w == 0.0, h == 0.0)
     let ratio: f32 = if b.len() == 4 && b[2] > 0.0 && b[3] > 0.0 { b[2] / b[3] } else { 0.0 }
+    let kept: f32 = if w > 0.0 && h > 0.0 { w / h } else if doc.attr(root, "preserveAspectRatio").trim().starts_with("none") { -1.0 } else { ratio }
     if w == 0.0 && h == 0.0 && ratio > 0.0 { if ratio > 2.0 { w = 300.0; h = 300.0 / ratio } else { h = 150.0; w = 150.0 * ratio } }
     else if w == 0.0 { w = if ratio > 0.0 { h * ratio } else { 300.0 } }
     if h == 0.0 { h = if ratio > 0.0 { w / ratio } else { 150.0 } }
+    // A drawing in a file has nothing but itself: what it names elsewhere is not looked for.
+    for n in 0..doc.nodes.len() {
+        for name in ["href", "xlink:href", "src"] {
+            let v = doc.attr(n.to_u32(), name)
+            if v != "" && !v.starts_with("#") && !v.starts_with("data:") && doc.nodes[n].tag != "a" { doc.drop_attr(n.to_u32(), name) }
+        }
+    }
     let cascade = Cascade.new(w, h)
+    cascade.lone = true
+    cascade.sheet.vw = w
+    cascade.sheet.vh = h
     for n in doc.select(0, parse_selectors("style"), false) { cascade.sheet.parse(doc.text_of(n)) }
-    cascade.run(doc)
-    cascade.follow_uses(doc)
-    .Some(Vector { id: NONE, doc, cascade, root, w, h, runs: Map.new(), ready: false })
+    .Some(Vector { id: NONE, doc, cascade, w, h, loose, ratio: kept, runs: Map.new(), lay: Layout.new(w, h), nodes: Map.new(), rooms: Map.new() })
 }
 priv fn side(s: str) -> f32 { if s == "" || s.ends_with("%") || s == "auto" { 0.0 } else { number(s) } }
 
-/// Places the text of SVG pictures that were loaded since the last look.
-pub fn Painter.ready_vectors(mut o: Painter, mut f: Fonts, files: Files) needs { std.sys.Fs, std.sys.Stdio } {
-    for k in 0..o.images.vectors.len() {
-        if o.images.vectors[k].ready { continue }
+/// Styles the SVG pictures that were loaded since the last look, places their text and lays out the page content in them.
+pub fn Painter.ready_vectors(mut o: Painter, mut f: Fonts, files: Files) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    let k: u64 = 0
+    while k < o.images.vectors.len() {
+        if o.images.vectors[k].ready { k += 1; continue }
         o.images.vectors[k].ready = true
-        let (doc, cascade) = (o.images.vectors[k].doc.clone(), o.images.vectors[k].cascade.clone())
-        let (runs, ids) = (std.mem.replace(mut o.runs, Map.new()), std.mem.replace(mut o.ids, Map.new()))
-        o.place_text(doc, cascade, mut f, files, true)
+        let doc = std.mem.replace(mut o.images.vectors[k].doc, Doc.new())
+        let c = std.mem.replace(mut o.images.vectors[k].cascade, Cascade.none())
+        let lay = Layout.new(o.images.vectors[k].w, o.images.vectors[k].h)
+        // Its fonts are its own: the same name may stand for another one on the page.
+        f.world = (k + 1).to_u32()
+        for round in 0..6u64 {
+            c.run(doc)
+            if c.asked.len() == 0 { break }
+            for t in c.asked.clone() {
+                let key = gauge_key(t)
+                if !c.gauges.contains(key) { let list = f.pick(files, c.sheet, t); c.gauges.insert(key, f.gauge(files, list, t)) }
+            }
+            c.asked.clear()
+        }
+        c.follow_uses(doc)
+        let nat = Natural { map: Map.new() }
+        let nodes: Map<u32, Pic> = Map.new()
+        let holds = false
+        for i in 0..doc.nodes.len() {
+            if c.of[i] == NONE { continue }
+            let n = i.to_u32()
+            let tag = doc.nodes[i].tag.clone()
+            if tag == "foreignObject" { holds = true }
+            if tag == "img" || tag == "image" || tag == "feImage" {
+                let src = if tag == "img" { doc.attr(n, "src") } else { doc.link(n) }
+                if !src.starts_with("data:") { continue }
+                let q = o.images.load(mut o.raster, files, src)
+                nodes.insert(n, q)
+                if q.id != NONE { nat.map.insert(n, o.images.natural(q)) }
+            } else if tag == "svg" {
+                let b = numbers(doc.attr(n, "viewBox"))
+                nat.map.insert(n, (0.0, 0.0, if b.len() == 4 && b[3] > 0.0 { b[2] / b[3] } else { 0.0 }))
+            }
+        }
+        o.images.load_styles(mut o.raster, files, c.pool, std.mem.replace(mut c.pictured, []))
+        let rooms: Map<u32, (f32, f32)> = Map.new()
+        if holds {
+            lay.build(doc, mut c, nat)
+            lay.prepare(c.pool, mut f, files, c.sheet)
+            lay.run(c.pool, f)
+            lay.nudge(c.pool)
+            lay.settle(c.pool, 0)
+            c.lend_sight()
+            for i in 0..doc.nodes.len() {
+                if doc.nodes[i].tag != "svg" || i.to_u32() == doc.html || lay.of[i] == NONE { continue }
+                let b = lay.boxes[lay.of[i].to_u64()]
+                rooms.insert(i.to_u32(), (b.w - wide(b), b.h - tall(b)))
+            }
+        }
+        let (runs, ids, had) = (std.mem.replace(mut o.runs, Map.new()), std.mem.replace(mut o.ids, Map.new()), std.mem.replace(mut o.rooms, rooms))
+        o.place_text(doc, c, mut f, files, true)
         o.images.vectors[k].runs = std.mem.replace(mut o.runs, runs)
+        o.images.vectors[k].rooms = std.mem.replace(mut o.rooms, had)
         o.ids = ids
+        f.world = 0
+        o.images.vectors[k].nodes = nodes
+        o.images.vectors[k].lay = lay
+        o.images.vectors[k].doc = doc
+        o.images.vectors[k].cascade = c
+        k += 1
     }
 }
 /// The number of the SVG file behind a picture, or NONE.
@@ -93,25 +169,66 @@ pub fn Images.vector_of(im: Images, id: u32) -> u32 {
     for k in 0..im.vectors.len() { if im.vectors[k].id == id { return k.to_u32() } }
     NONE
 }
+/// Width, height and ratio of a picture before it has a place. 0 stands for what the file does not say: an SVG file may give no lengths, only the ratio of its `viewBox`,
+/// or nothing at all, and `preserveAspectRatio="none"` takes back the one length it gives.
+pub fn Images.natural(im: Images, p: Pic) -> (f32, f32, f32) {
+    let own = if p.h > 0.0 { p.w / p.h } else { 0.0 }
+    let k = im.vector_of(p.id)
+    if k == NONE { return (p.w, p.h, own) }
+    let (no_w, no_h) = im.vectors[k.to_u64()].loose
+    let ratio = im.vectors[k.to_u64()].ratio
+    if (!no_w && !no_h) || (ratio > 0.0 && (!no_w || !no_h)) { return (p.w, p.h, own) }
+    if ratio < 0.0 { return (0.0, 0.0, 0.0) }
+    (if no_w { 0.0 } else { p.w }, if no_h { 0.0 } else { p.h }, ratio)
+}
+/// The size of a picture that has a place of `w` by `h`, and whether its sides keep their ratio. An SVG file may give one length or none: the other comes from the ratio of
+/// its `viewBox`, a drawing with nothing but that ratio is as large as fits, and what is left open is as large as the place. One that says `preserveAspectRatio="none"` fills the place even when it gives one length.
+pub fn Images.sized(im: Images, p: Pic, w: f32, h: f32) -> (f32, f32, bool) {
+    let k = im.vector_of(p.id)
+    if k == NONE { return (p.w, p.h, true) }
+    let (no_w, no_h) = im.vectors[k.to_u64()].loose
+    let ratio = im.vectors[k.to_u64()].ratio
+    if !no_w && !no_h { return (p.w, p.h, true) }
+    if ratio < 0.0 { return (w, h, false) }
+    if ratio == 0.0 { return (if no_w { w } else { p.w }, if no_h { h } else { p.h }, false) }
+    if !no_w || !no_h { return (p.w, p.h, true) }
+    if h * ratio <= w { (h * ratio, h, true) } else { (w, w / ratio, true) }
+}
 /// Draws SVG file `k` into a box of `tw` by `th` at the origin of `mat`.
 pub fn Painter.vector(mut o: Painter, f: Fonts, k: u64, tw: f32, th: f32, mat: kilat.geom.Mat) {
-    // The file is lent out while it is drawn.
+    // The file is lent out while it is drawn, and what the painter knows by the number of an element is that of the file.
     let doc = std.mem.replace(mut o.images.vectors[k].doc, Doc.new())
     let cascade = std.mem.replace(mut o.images.vectors[k].cascade, Cascade.none())
-    let root = o.images.vectors[k].root
-    let (vw, vh) = (o.images.vectors[k].w, o.images.vectors[k].h)
-    let mine = std.mem.replace(mut o.images.vectors[k].runs, Map.new())
-    let (runs, ids) = (std.mem.replace(mut o.runs, mine), std.mem.replace(mut o.ids, Map.new()))
+    let lay = std.mem.replace(mut o.images.vectors[k].lay, Layout.new(0.0, 0.0))
+    let root = doc.html
+    let (vw, vh, loose) = (o.images.vectors[k].w, o.images.vectors[k].h, o.images.vectors[k].loose)
+    let runs = std.mem.replace(mut o.runs, std.mem.replace(mut o.images.vectors[k].runs, Map.new()))
+    let nodes = std.mem.replace(mut o.images.by_node, std.mem.replace(mut o.images.vectors[k].nodes, Map.new()))
+    let rooms = std.mem.replace(mut o.rooms, std.mem.replace(mut o.images.vectors[k].rooms, Map.new()))
+    let ids = std.mem.replace(mut o.ids, Map.new())
+    let stirred = std.mem.replace(mut o.stirred, cascade.stirred(doc))
+    let chain = std.mem.replace(mut o.chain, "")
+    let lent = std.mem.replace(mut o.lent, .None)
     o.notes.quiet += 1
     if cascade.of.len() > root.to_u64() && cascade.of[root.to_u64()] != NONE {
-        let (bw, bh) = if doc.has(root, "viewBox") { (tw, th) } else { (vw, vh) }
+        // Without a viewBox a file is stretched along each side it gives a length for, and gets the room there is along the others.
+        let free = doc.has(root, "viewBox")
+        let bw = if free || loose.0 { tw } else { vw }
+        let bh = if free || loose.1 { th } else { vh }
         let st = cascade.pool[cascade.of[root.to_u64()].to_u64()].clone()
         st.clip_x = true
-        o.svg_root(doc, cascade, Layout.new(bw, bh), f, root, st, kilat.gfx.RRect { x: 0.0, y: 0.0, w: bw, h: bh }, bw, bh, kilat.geom.Mat.mul(mat, kilat.geom.Mat.scale(tw / bw, th / bh)))
+        let fit = if bw == tw && bh == th { mat } else { kilat.geom.Mat.mul(mat, kilat.geom.Mat.scale(tw / bw, th / bh)) }
+        o.svg_root(doc, cascade, lay, f, root, st, kilat.gfx.RRect { x: 0.0, y: 0.0, w: bw, h: bh }, bw, bh, fit)
     }
     o.notes.quiet -= 1
-    o.images.vectors[k].runs = std.mem.replace(mut o.runs, runs)
+    o.lent = lent
+    o.chain = chain
+    o.stirred = stirred
     o.ids = ids
+    o.images.vectors[k].rooms = std.mem.replace(mut o.rooms, rooms)
+    o.images.vectors[k].nodes = std.mem.replace(mut o.images.by_node, nodes)
+    o.images.vectors[k].runs = std.mem.replace(mut o.runs, runs)
+    o.images.vectors[k].lay = lay
     o.images.vectors[k].doc = doc
     o.images.vectors[k].cascade = cascade
 }

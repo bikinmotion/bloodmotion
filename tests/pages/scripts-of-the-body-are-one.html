@@ -1,0 +1,11 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:480px;height:300px;overflow:hidden;background:#fff}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="480" data-height="300">
+<canvas id="c" width="480" height="300"></canvas>
+</div>
+<script>const g=document.getElementById('c').getContext('2d');let at=0;const bar=(v,c)=>{g.fillStyle=c;g.fillRect(10,10+22*at++,Math.max(2,v),16)};bar(typeof later==='function'?300:40,'#06c');bar(document.currentScript.parentElement===document.body?300:40,'#06c');bar(document.currentScript.textContent.length>900?300:40,'#06c');var first=document.currentScript;</script>
+<p style="display:none">between</p>
+<script>function later(){return 1}
+bar(first===document.currentScript?300:40,'#a30');</script>
+<script>setTimeout(()=>bar(200,'#183'),0);bar(document.querySelector('p')&&document.querySelector('p').nextElementSibling===null?300:40,'#183');</script>
+<script>const tl=gsap.timeline({paused:true});tl.to({},{duration:2});window.__timelines={main:tl};</script></body></html>

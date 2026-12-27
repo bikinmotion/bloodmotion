@@ -1,0 +1,13 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><style>*{margin:0;padding:0}#root{background:#fff}</style><script src="../clips/assets/gsap.min.js"></script></head><body>
+<div id="root" data-composition-id="main" data-width="640" data-height="360" data-duration="2" data-start="0" data-fps="30">
+<canvas id="c0" width="160" height="90" style="position:absolute;left:0;top:0"></canvas><canvas id="c1" width="160" height="90" style="position:absolute;left:160px;top:0"></canvas><canvas id="c2" width="160" height="90" style="position:absolute;left:320px;top:0"></canvas><canvas id="c3" width="160" height="90" style="position:absolute;left:480px;top:0"></canvas>
+<img id="i0" style="position:absolute;left:0;top:100px"><img id="i1" style="position:absolute;left:160px;top:100px"><img id="i2" style="position:absolute;left:320px;top:100px"><img id="i3" style="position:absolute;left:480px;top:100px"></div>
+<script>
+const X = 'xmlns="http://www.w3.org/1999/xhtml"', W = b => '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90">' + b + '</svg>';
+[ W('<rect width="160" height="90" fill="#ddf"/><foreignObject width="160" height="90"><div ' + X + ' style="width:80px;height:40px;background:#a30">hai</div></foreignObject>'),
+  W('<foreignObject width="160" height="90"><div ' + X + ' style="width:160px;height:90px;display:grid;place-items:center;background:#ffd"><style>.w{color:#00f;font:700 20px sans-serif}</style><b class="w">Kata</b></div></foreignObject>'),
+  W('<foreignObject width="100%" height="100%"><div ' + X + ' style="font-size:20px"><p style="border:3px solid #0a0;border-radius:8px;padding:4px">Isi<br/>dua</p></div></foreignObject>'),
+  W('<style>.k{fill:#c0c}</style><circle class="k" cx="50" cy="45" r="30"/><foreignObject x="60" y="10" width="90" height="70"><section ' + X + ' style="background:linear-gradient(#f80,#08f);height:100%"></section></foreignObject>')
+].forEach((t, i) => { const m = new Image(); m.onload = () => { const c = document.getElementById('c' + i).getContext('2d'); c.drawImage(m, 0, 0); }; m.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t); document.getElementById('i' + i).src = m.src; });
+window.__timelines = { main: gsap.timeline({ paused: true }) };
+</script></body></html>

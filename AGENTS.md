@@ -12,7 +12,7 @@ The product is called bloodmotion. The packages keep their first name, `kilat.*`
 | `font` | font files, shaping, outlines, system fonts |
 | `gfx` | a list of drawing steps (`scene.blood`) to pixels, following Skia bit for bit where it can. `plan` turns steps into edges and clips, `walk` and `cover` find coverage, `paint` draws in bands on every core, `tile` redraws only what changed, `keep` holds shadows and filtered layers across frames |
 | `js` | JavaScriptCore as a coroutine: a script runs until it asks the host something |
-| `gl` | WebGL through the system's EGL (`gl.c`, `webgl.js`) |
+| `gl` | WebGL (`gl.c`, `webgl.js`) on the driver Chrome uses, which lies in `gl/driver` and is built by `gl/driver.py` |
 | `dom` | HTML, CSS, layout, SVG, canvas and the answers to scripts. `prelude.js` is the browser the page's scripts see and also the HyperFrames player. `layers.blood` copies how Chrome splits a page into composited layers, and `planes.blood` how it sorts and cuts the planes of a 3D scene |
 | `media` | video frames through FFmpeg. `mp4` reads the head of the usual MP4 files, so that ffprobe only starts for the others |
 | `h264` | the encoder of drafts and the writer of MP4 files. `coder` decides what each block of 16 x 16 pixels is made of, `guess` predicts it from its neighbours or the picture before, `turn` is the transform and the quantiser, `cavlc`, `bits` and `tables` write the numbers down, `head` says what a decoder has to know first, `film` puts the pieces and the sound into a file |
@@ -32,7 +32,7 @@ Run them from anywhere. They find their own checkout, so each git worktree has i
 | `tools/build` | `out/bloodmotion`. What it keeps for the next build lies in `~/.cache/bloodmotion-build`, and goes with the checkout | 40 s from nothing |
 | `tools/blood <word...>` | Blood itself, in the version of this checkout: `bench`, `profile`, `pkg` | |
 | `tools/test [package...]` | unit tests | 1 min |
-| `tools/pages [name...]` | the small pages of `tests/pages` against Chrome's stored pictures, and what moved against `tests/pages.txt` | 20 s |
+| `tools/pages [name...]` | the small pages of `tests/pages` against Chrome's stored pictures, and what moved against `tests/pages.txt`. A page says its moment in a comment, `<!-- at 1.5 -->`, and with `<!-- at 1.5 played -->` it goes there as a render does | 20 s |
 | `tools/page <file> [t]` | one page in Chrome and here: difference per cell, and `out/page.png` | 10 s |
 | `tools/score [name...]` | 70 real productions, 4 moments each, and what moved against `tests/score.txt` | 4 min for all |
 | `tools/export` | `tests/export/page` in every format against HyperFrames' files in `tests/export/truth`: size, rate, length, pixel format, color tags, pictures, alpha. `tools/export truth` makes those files anew | 1 min |
@@ -140,10 +140,10 @@ Blood 0.0.24. Its documentation is at https://github.com/anomalyco/blood, and ea
 
 ## How a film is made
 
-- **Every frame has to come out as if the page had been played from its first frame**, because HyperFrames plays it. Drawing processes jump, so `stops` in `prelude.js` names the moments a jump may not leave out: where tweens begin, where SVG pivots change, where a page moves its own timelines. `tools/ways` and `tools/twice` watch over that.
+- **Every frame has to come out as if the page had been played from its first frame**, because HyperFrames plays it. Drawing processes jump, so `stops` in `prelude.js` names the moments a jump may not leave out: where tweens begin, where SVG pivots change, where a page moves its own timelines. And a function that GSAP calls while a tween runs (`onUpdate`) draws what later tweens have moved as the frame before left it, so a jump goes to the frame before first (`calls`). `tools/ways` and `tools/twice` watch over that. Pages of others do things ours never do: the registry showed the last one at the first frame of every process.
 - `frame()` in `prelude.js` does to the timeline what HyperFrames does. When it finds the film's timeline it goes a ten-thousandth of its length ahead and back (`bind`). GSAP is told before that that the screen has been drawn once, or it holds back the first values of a tween and the next one measures the old state. Every seek of HyperFrames ends with a second pass, a thousandth of a second back and forth. Ours leaves that out where no tween begins or ends near the moment (`quiet`), which is almost always.
 - `gfx/look.blood` gives every frame a number for how it looks. Frames with equal numbers are drawn once, and `app/shelf.blood` keeps finished pieces of film under those numbers for the next render. The numbers are the same in every run, so nothing that goes into them may come from an address, a clock or the order of a hash.
-- One process opens the page, goes to the first frame and splits into a copy for each core (`draw_pieces` in `app/draw.blood`, `kjs_split` in `js/jsc.c`). The copies share the memory it left, so a page is opened once. It stays at the first frame. When a copy is done and the others still have much to do, it splits off a new one, which may begin anywhere. A copy has none of the threads of the process it came from. So scripts run without helper threads, and the software driver of WebGL gets `LP_NUM_THREADS=0` and no shader cache on disk, whose writer is a thread that a copy would wait for forever. With a graphics card each copy starts the program again. With at most half as many processes as cores each one opens the page itself and draws with several threads.
+- One process opens the page, goes to the first frame and splits into a copy for each core (`draw_pieces` in `app/draw.blood`, `kjs_split` in `js/jsc.c`). The copies share the memory it left, so a page is opened once. It stays at the first frame. When a copy is done and the others still have much to do, it splits off a new one, which may begin anywhere. A copy has none of the threads of the process it came from. So scripts run without helper threads, and the driver of WebGL gets `BM_GL_ALONE=1` (Mesa's `LP_NUM_THREADS=0` and no shader cache on disk), since a copy would wait forever for a thread it does not have. With a graphics card each copy starts the program again. With at most half as many processes as cores each one opens the page itself and draws with several threads.
 - `app/rota.blood` shares out the frames through a table in shared memory. It has a word for every frame: who has it until when, or how long it took. The copies begin evenly spread. Each goes on until it comes to a frame that somebody has, then jumps ahead to where it saves the most time, or ends. Whoever draws the first frame of a piece of 60 encodes that piece and gets the rest of its frames from the others as files.
 - **Memory.** Scripts, video pictures and kept layers can make a copy grow from 0.4 to 2 GB, and nobody knows that before. `Vm.spare` asks the system, and the groups of processes this one is in, how much is left. As many copies begin as there are times 1200 MB, and more follow while there is room. A copy goes on only while there are 256 MB for each one before it. Then it ends what it began, leaves, and the first process begins a new one for the rest when there is memory again. The first copy never stops. `BM_LESS=<MB>` makes the program believe there is so much less, to try this. A film comes out with the same bytes either way.
 - `check` and `snapshot` share their moments the same way (`app/crew.blood`). Each copy looks at some moments with the page's own script, and `join` in `check.js` puts the parts together as if one had seen them all. For that the program starts itself anew without threads first (`Vm.alone`).
@@ -151,8 +151,58 @@ Blood 0.0.24. Its documentation is at https://github.com/anomalyco/blood, and ea
 - `gfx/tile.blood` draws only the tiles of 128 x 64 pixels whose key changed. Such a tile starts from the first step that differs: the pixels below a thing that moves are put aside once and fetched for every further frame. So nothing that draws may depend on how wide the region is, or on which step it starts from.
 - Filters are lazy: `gfx/loom.blood` works out only the rows and channels that the steps after them read, and `gfx/noise.blood` makes `feTurbulence` for one, two or four channels.
 - Clips keep the pixel format of their file until they are drawn (`gfx/yuv.blood`), with the same rounding as ffmpeg.
-- WebGL calls wait in a list (`gl/webgl.js`) and go to the driver when somebody looks: the canvas shows, or the page reads it. Pages draw every scene at every moment, so a clear of everything takes back the draws before it that nobody read.
-- An antialiased canvas has four samples per pixel, but `gl/gl.c` works with one until the first shape with an edge inside a pixel. `covers()` asks the page's own vertex shader where the corners of a draw lie. `tests/pages/webgl-pictures-and-shapes` goes through all the ways from one to the other. Each process uses two threads of the software driver, which was faster in all films than eight.
+- WebGL calls wait in a list (`gl/webgl.js`) and go to the driver when somebody looks: the canvas shows, or the page reads it. Pages draw every scene at every moment and once more for every tween that calls their `render`, so a clear takes back the draws before it that nobody read. A clear of the colors alone does that too, for draws that left the depth and the stencil alone (`webgl-clears`): one page drew its picture seven times a frame.
+- An antialiased canvas has four samples per pixel, but `gl/gl.c` works with one until the first shape with an edge inside a pixel. `covers()` asks the page's own vertex shader where the corners of a draw lie. `tests/pages/webgl-pictures-and-shapes` goes through all the ways from one to the other. 
+
+## WebGL
+
+- HyperFrames draws WebGL without a graphics card: ANGLE on SwiftShader. `gl/driver` is the same code, and only that gives the same pictures. Shaders like `fract(sin(x) * 43758.5)` turn the last bit of a sum into another picture. 126 expressions (`sin`, `exp`, `pow`, divisions, sums inside functions) come out with Chrome's bits, and Mesa's driver reached 46 of them. Copying Chrome's arithmetic into the shaders was tried and given up: it turns `x / 3.` into `x * (1. / 3.)` and `a*b + a*c` into `a * (b + c)` before it compiles, and Mesa changes the order again.
+- `gl/driver.py` builds it on Modal in four minutes and says what differs from Chrome's build. When HyperFrames moves to another Chrome, take the revision of ANGLE from the `DEPS` of that Chrome.
+- `gl.c` asks for a hardened context, as Chrome's is: variables and textures nobody filled are zero, and an index past the end of an array is held back.
+- `BM_GL_FROM=<folder>` takes the driver from elsewhere. `BM_GL_FROM=system` takes the one of the machine, which is the way to a graphics card. Mesa's software driver is faster on heavy shaders, with other noise.
+
+## Clips and timelines
+
+What the runtime of HyperFrames does before the first picture was measured in renders, not read from its preview. `boot`, `settleIn` and `__start` in `dom/prelude.js` follow it.
+
+- Every `gsap.timeline()` of a page is a wrapper (`hf/queue.js`). Its tweens are made when something reads it, so a page that never reads its timeline sees other start values than one that does.
+- Timelines in `window.__timelines` that no one put into the film's own are joined to it at the `data-start` of their composition. A page without a timeline for its root gets one. The film's timeline is made as long as `data-duration` with an empty tween, and what repeats or goes back keeps to its own length.
+- A joined timeline is let go (`paused(false)`) **once**. Doing it again draws it at a time before its start and takes back what its first tween had set. A scene then shows wrong for its first frames, and only in a film: `inner-timeline-at-its-first-frame` watches over that.
+- A render asks for the sound before the first picture (`sounds()`), and with a tweened volume that walks the whole film and back. So the first frame of a film is not a page that nothing has touched. `--played` does the same.
+- A clip shows from its `data-start` for its `data-duration`. HyperFrames writes `visibility` on it, and only on elements that have a time of their own. The picture of a `<video>` shows for as long as the video itself runs, even in a scene that is over, unless something has `display: none` or the scene comes from another file.
+- `Array.prototype.sort` in Chrome 158 asks its question in another order than JavaScriptCore. Pages that sort with a random answer see it, so `timSort` in `prelude.js` does what V8 does.
+
+## The order in which boxes are drawn
+
+`Painter.flow` in `dom/paint.blood` goes through a stacking context as a browser does: the backgrounds of all blocks, then floats, then lines, pictures and the items of flex boxes and grids, outlines last. A float and an item are drawn whole in their turn. So a block that is pulled up over a picture has its background under the picture and its text over it. `order-of-boxes-that-overlap` has thirty such cases.
+
+What makes a box hold absolute and fixed ones, or stack by itself, was measured property by property (`what-a-box-holds`): in Chrome 158 `container-type` does neither, `contain: layout`, `contain: paint` and `content-visibility` do both, and every word of `will-change` has its own answer. Only the word `transform` also gives a layer of its own.
+
+A block inside an inline box (`<a><div>`) stands between the lines and is as wide as the block around it. Its margins join with those outside when no line comes between (`Layout.cross` in `dom/lines.blood`).
+
+A mask cuts two things one after the other: first what `backdrop-filter` drew of the ground, then the content. Each is multiplied by the mask and by the opacity (`veil_of` in `gfx/filter.blood`, `masks-over-what-lies-behind`).
+
+## Rows and columns as wide as what they hold
+
+`Layout.along` in `dom/layout.blood` measures a flex row by its content the way Chrome 158 does (`rows-as-wide-as-what-they-hold`, `columns-as-tall-as-what-they-hold`): an item asks for the larger of its content and its `width`, but leaves the size of its `flex-basis` only as far as it may grow or shrink. A percent basis counts as content there. So does one in a column whose height comes from nothing but `min-height`, also the `0%` that `flex: 1` stands for. `basis_share` in the style tells that `0%` from a plain `0`.
+
+## Canvases without see-through
+
+`getContext('2d', {alpha: false})` starts black, `clearRect` makes it black again, and no blend leaves it see-through. As a source for `drawImage` it is empty until something was drawn on it. WebGL with `alpha: false` shows black before the first drawing, and Chrome keeps only 16 WebGL contexts at a time. The edges of `clearRect` are never soft (`canvases-before-the-first-drawing`).
+
+## SVG files as pictures
+
+An SVG file in `<img>`, a background, a mask or `drawImage` is a document of its own (`Vector` in `dom/images.blood`), with its own layout and fonts. Nothing outside the file is loaded.
+
+- It is read as strict XML (`dom/xml.blood`). One mistake and there is no picture, as in Chrome. `drawing-files-are-strict` holds 43 kinds.
+- A file may give both lengths, one, or none. As an `<img>` with nothing but a `viewBox` it is as wide as the room it gets. As a background it fits like `contain`. With `preserveAspectRatio="none"` it has no size and no ratio at all, even when it gives one length. `Images.natural` and `Images.sized` say it for both.
+- `:root` is the `<svg>`. Letters in it are hinted, see the known gaps.
+
+## Fonts by name
+
+HyperFrames sets `text-rendering: geometricPrecision` on every element of a page. That turns hinting off and changes where the baseline is rounded. It does not reach SVG files, frames and canvases (`Inh.rough`).
+
+`dressFonts` finds the families a page asks for in the way HyperFrames does: in `font-family`, in the `font` shorthand over any number of lines, and in variables, also where a variable names only a kind of font such as `system-ui`.
 
 ## How Chrome rounds its layers
 
@@ -191,6 +241,30 @@ The layout gives some boxes a style of its own: vertical text, tables with a cap
 
 `getComputedStyle` decides where a GSAP tween starts. A property that `dom/computed.blood` answers with nothing, or with the text of the rule, starts the tween at 0. Print the values of both sides when an animation is right at its end and wrong on the way.
 
+## Files from the web
+
+Any address that begins with `http:`, `https:` or `//` goes through `Files.fetched` in `dom/web.blood`: pictures, clips, sounds, scripts, stylesheets, fonts, `fetch()`. `dom/web.sh` runs curl and keeps the file in `~/.cache/bloodmotion/web`. The scripts of a page wait for it, as in a browser. What the text of a page names in plain sight is fetched ahead, all at once.
+
+- A file stays valid as long as its server promises, when that is 30 days or more, and Google's font sheets for a day. Everything else is asked for once in each run (`If-None-Match`). A run is known by the moment the page was opened: a mark on disk that is newer than that needs no question.
+- A server that does not answer is left alone for five minutes. Files that were fetched before are used then.
+- `dressFonts` in `dom/prelude.js` asks Google for families that are neither in the font pack nor brought by the page, with the same words as HyperFrames: all letters of the page in both cases (`text=`), eleven weights. A `<link>` of the page to that family is asked instead. `tools/symbols.py` puts the arrows and signs of the pack's families into the pack, so a page with these does not need the web.
+- HyperFrames takes `@import url(https://…)` out of a `<style>` and links the sheet at the end of `<head>`, so it wins over the rules around it. `liftImports` does the same.
+- Google's Noto Color Emoji are drawings in layers (COLRv1), which this engine cannot read. `dressFonts` leaves that family out, and the installed emoji are drawn.
+- The pictures of `files-from-the-web`, `fonts-from-google`, `sheets-in-folders`, `names-twice-in-clips`, `written-handlers`, `text-by-gsap`, `emoji-lines`, `entities`, `font-fallback`, `font-families`, `fonts-of-the-user`, `text-emphasis` and `text-lines` come from a render of HyperFrames (`tools/truth`), because only a render asks Google for fonts and keeps scripts back. `tools/far-sweep page` goes through its preview, which bundles the page and is not always the same: there every clip gets names of its own for its drawings, in a render only pages with mounted compositions do.
+
+## When scripts run
+
+HyperFrames keeps the scripts of `<body>` back until the page and its fonts are there (`text/hf-after-fonts` in its compiled pages). `boot` in `dom/prelude.js` runs everything in the order that was measured in a render:
+
+1. the scripts of `<head>`, then its modules and deferred files, then `DOMContentLoaded`
+2. the load events of pictures, sheets and sounds, for whoever listens by then, and `load` of the window
+3. the scripts of `<body>` in their order, those of mounted compositions, then modules and deferred files. `document.readyState` is `complete` for all of them. Plain scripts that follow each other become one script, so a function of the second can be called in the first, and `document.currentScript` is the joined element. If the joined text cannot be read, they stay apart
+4. what these scripts asked to do at `DOMContentLoaded` or `load`, in the order they asked
+
+So a picture that stands in the page has been loaded before a script of `<body>` can listen for it, and `onload="…"` in the page cannot call a function that such a script defines. Two things are kinder here than in HyperFrames: `window.onload` set by a script of `<body>` still runs, and a `<video>` of the page knows its length and size, while HyperFrames never loads it (`readyState` 0, `duration` NaN).
+
+`in` on a style object, `CSS.supports` and the report of `check` know Chrome's own list of properties (`dom/chrome.json`). GSAP decides with it whether a name like `textContent` is a style or a field of the element. What Chrome does not know is not read either, such as `-webkit-backdrop-filter` or `line-clamp` without its prefix.
+
 ## Known gaps
 
 HTML and CSS
@@ -200,10 +274,12 @@ HTML and CSS
 - a `from()` on `letter-spacing: .2em` differs when a page jumps straight to a moment, because Chrome's player has run every tween once before
 - letters that trade places in Indic scripts (`indic`)
 - `anchor()` in a margin, `position-try-order`
+- a margin at the top of a column, which Chrome drops. `view-transition-name` does not make a box stack by itself here
 - `text-wrap: pretty` was measured, not read: 5 of 508 paragraphs break elsewhere (`wrap-pretty`)
 - 3D matrix interpolation in `@keyframes`
 - Chrome 158: the soft edge of a clip to the content box inside round corners is a little smaller than ours, and dashed or double borders with a `corner-shape` are cut elsewhere (`corner-shapes`)
-- pages from the web: pictures, scripts, styles and Google fonts behind an `http` address are not fetched. HyperFrames also asks Google for the letters that its own fonts lack (Japanese, for one)
+- `margin-trim` and `text-decoration-inset`, which are new in Chrome 158
+- a font sheet on the web that names its files by relative addresses works here as in a browser. HyperFrames looks for the files in the folder of the page, does not find them, and shows the next font. And of a linked sheet with any `@font-face` it keeps only those rules, while ours keeps all of them
 
 SVG
 - the text box of SVG text uses the wrong ascent for `getBBox`
@@ -212,7 +288,10 @@ SVG
 Fonts
 - bold for fallback faces that have no bold file, families outside the font pack, Noto CJK
 - Chrome 158 takes only the regular face of a family such as C059, whose files name no other weights, and other letters for the rest (`font-families`)
-- letters inside an `<iframe>`: Chrome's switch against hinting does not reach frames, so baseline and x-height sit on whole pixels there (the light auto-hinter of FreeType). Letters on a canvas are the same as on the page
+- letters inside an `<iframe>`: Chrome's switch against hinting does not reach frames, so baseline and x-height sit on whole pixels there (the light auto-hinter of FreeType). The same goes for letters on a canvas, unless it says `textRendering = 'geometricPrecision'`, and for those in SVG files used as pictures. Pages that make particles out of the pixels of such letters place them all differently
+
+WebGL
+- WebGPU. About 36 items of the registry use it, and HyperFrames itself needs a graphics card for them
 
 Pictures
 - the choice of smaller picture levels under half size, tiles whose gradient is scaled differently in x and y

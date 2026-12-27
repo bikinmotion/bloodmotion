@@ -32,6 +32,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             mix.alone(args[2], p.info[2])?
             for l in p.log { std.sys.Stdio.eprintln("page: $l") }
             if p.sound.1 != "" { std.sys.Stdio.eprintln("not known: ${p.sound.1}") }
+            drop_web(p)
             return
         }
         let (file, out): (str, str) = ("", "/tmp/bloodmotion")
@@ -60,7 +61,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             else if args[k] == "--dry" { dry = true; k += 1 }
             // Draws, and tells a number for the pixels of each frame in place of writing them.
             else if args[k] == "--sums" { sums = true; k += 1 }
-            // Goes from one moment to the next as a render does, and not as a look at single pictures.
+            // Goes from one moment to the next as a render does, and not as a look at single pictures. A render asks for the sound first, which walks the whole page.
             else if args[k] == "--played" { before = "globalThis.__kilat_set={played:true};"; k += 1 }
             else if args[k] == "--full" { full = true; k += 1 }
             // Draws every frame without anything kept from the ones before.
@@ -72,6 +73,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         if times.len() == 0 { times.push(0.0) }
         let t0 = std.perf.now_ns()
         let p = open_page(file, prelude, full, before, 1.0, false) catch { e => { give_up(e); return } }
+        if before != "" { p.call("__kilat.sounds()", "sounds") }
         p.paint.tell = tell
         p.cascade.tell = tell
         if costs { p.paint.raster.count_costs() }
@@ -121,6 +123,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             std.sys.Fs.write("$out-p$shown.rgba", im.px.clone())?
         }
         for l in p.log { std.sys.Stdio.eprintln("page: $l") }
+        drop_web(p)
     }
 }
 

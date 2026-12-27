@@ -6,9 +6,11 @@ export PATH=${BLOOD_HOME:-$HOME/.blood}/bin:$PATH
 # Blood refuses a build store inside the checkout and never frees the one it picks outside. This one lies next to a link to its checkout, so tools/build can tell when the checkout is gone.
 STORE=$HOME/.cache/bloodmotion-build/${TOP//\//_}; export BLOOD_DB=$STORE/db
 [ "$STORE/top" -ef "$TOP" ] || { mkdir -p "$STORE"; ln -sfn "$TOP" "$STORE/top"; }
-# The program looks for JavaScriptCore in lib/ next to itself. Blood refuses links inside a package, so the folder is made here.
-mkdir -p "$TOP/out/lib"; ln -sf ../../js/vendor/jsc/libjavascriptcoregtk-4.1.so "$TOP/out/lib/libjavascriptcoregtk-4.1.so.0"
+# The program looks for JavaScriptCore and for the WebGL driver in lib/ next to itself. Blood refuses links inside a package, so the folder is made here.
+mkdir -p "$TOP/out/lib"; ln -sf ../../js/vendor/jsc/libjavascriptcoregtk-4.1.so "$TOP/out/lib/libjavascriptcoregtk-4.1.so.0"; ln -sfn ../../gl/driver "$TOP/out/lib/gl"
 export LD_LIBRARY_PATH=$TOP/out/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+# Unit tests are programs of their own, somewhere else. BM_GL_FROM=system draws WebGL with the driver of the machine.
+export BM_GL_FROM=${BM_GL_FROM-$TOP/gl/driver}
 # Chrome's pictures of real productions. They show the operator's own films, so they stay out of git.
 export REF=${REF:-$SUITE/bloodmotion-refs}
 # HyperFrames and puppeteer-core. Only the judge uses them.

@@ -1,0 +1,10 @@
+<!doctype html><!-- at 3 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>*{margin:0;padding:0}html,body{width:640px;height:360px;overflow:hidden}#root{position:relative;width:640px;height:360px;background:#fff}.h{position:absolute;left:0;width:640px;height:50px}.b{position:absolute;left:20px;width:40px;height:36px;top:6px}.k{position:absolute;left:0;height:20px;width:0}</style></head><body><div id="root" data-composition-id="main" data-width="640" data-height="360" data-start="0" data-duration="4">
+<div class="h" data-composition-id="a" data-start="0.5" data-duration="2" data-playback-start="0.5" data-playback-rate="2" data-width="640" data-height="50" style="top:0"><div class="b" id="a1" style="background:#e11d48"></div></div>
+<div class="h" data-composition-id="b" data-start="0.5" data-duration="3.2" data-width="640" data-height="50" style="top:50px"><div class="b" id="b1" style="background:#2563eb"></div></div>
+<div class="h" style="top:100px"><div class="b" id="s1" style="background:#111"></div></div>
+<div class="h" data-start="1" data-duration="2.8" style="top:150px"><div data-composition-id="c" data-width="640" data-height="50" style="position:absolute;inset:0"><div class="b" id="c1" style="background:#16a34a"></div></div></div>
+<div class="h" data-composition-id="d" data-start="a + 0.2" data-duration="1.2" data-width="640" data-height="50" style="top:200px"><div class="b" id="d1" style="background:#9333ea"></div></div>
+</div>
+<script>window.__timelines=window.__timelines||{};const line=(id,to)=>{const t=gsap.timeline({paused:true});t.to(to,{x:560,duration:2.8,ease:'none'});window.__timelines[id]=t;return t;};
+line('a','#a1');const b=line('b','#b1');line('stray','#s1');line('c','#c1');line('d','#d1');
+const tl=gsap.timeline({paused:true});tl.add(b,2);tl.to('#root',{backgroundColor:'#fef3c7',duration:1});window.__timelines.main=tl;</script></body></html>

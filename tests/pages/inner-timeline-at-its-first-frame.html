@@ -1,0 +1,6 @@
+<!doctype html><!-- at 1 played --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:640px;height:240px;overflow:hidden;background:#fff}#x{position:absolute;left:10px;top:60px;width:80px;height:80px;background:#06c}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="240">
+<div id="scene" class="clip" data-composition-id="inner" data-start="1" data-duration="1" data-track-index="1" style="position:absolute;left:0;top:0;width:640px;height:240px"><b id="x"></b></div>
+</div>
+<script>const own=gsap.timeline({paused:true});own.to('#x',{x:500,rotation:90,duration:2,ease:'none'},0);const inner=gsap.timeline({paused:true});inner.add(own.tweenFromTo(.8,1.8,{duration:1,ease:'none'}),0);const tl=gsap.timeline({paused:true});tl.to({},{duration:2});window.__timelines={main:tl,inner};</script></body></html>

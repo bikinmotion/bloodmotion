@@ -96,7 +96,7 @@ pub fn Cascade.raw(mut c: Cascade, d: Doc, n: u32, which: u8, prop: str, inherit
 }
 
 /// `getComputedStyle(node)[prop]`.
-pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.style()
     let at = n.to_u64()
     let sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }
@@ -225,7 +225,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "gap" => { let (y, x) = (p.computed(n, which, "row-gap"), p.computed(n, which, "column-gap")); if x == y { x } else { "$y $x" } }
         "flex-grow" => tidy(st.grow)
         "flex-shrink" => tidy(st.shrink)
-        "flex-basis" => if st.basis.kind == MAX_CONTENT { "content" } else if st.basis.fixed() && st.basis.px == 0.0 && st.basis.pct == 0.0 && st.grow > 0.0 { "0%" } else { len_text(st.basis) }
+        "flex-basis" => if st.basis.kind == MAX_CONTENT { "content" } else if st.basis_share && st.basis.px == 0.0 && st.basis.pct == 0.0 { "0%" } else { len_text(st.basis) }
         "flex" => "${tidy(st.grow)} ${tidy(st.shrink)} ${p.computed(n, which, "flex-basis")}"
         "grid-template-columns" | "grid-template-rows" => {
             let rule = if prop == "grid-template-columns" { bx.rule_x.clone() } else { bx.rule_y.clone() }

@@ -45,7 +45,7 @@ fn whole(s: str) -> Option<i64> { let .Some(v) = number_of(s) else { return .Non
 /// Bits per second of `8M`, `500k` or a plain number. Zero when it is something else.
 pub fn bits_of(s: str) -> f64 {
     if s == "" { return 0.0 }
-    let last = kilat.dom.lower(s[s.len() - 1..].clone())
+    let last = kilat.dom.lower(s[s.floor_char_boundary(s.len() - 1)..].clone())
     let by: f64 = if last == "g" { 1000000000.0 } else if last == "m" { 1000000.0 } else if last == "k" { 1000.0 } else { 1.0 }
     (number_of(if by > 1.0 { s[0..s.len() - 1].clone() } else { s.clone() }) ?? 0.0) * by
 }
