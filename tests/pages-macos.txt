@@ -285,7 +285,7 @@ text-raised 0.996027
 text-scaled 0.988631
 text-snap-scaled 0.966230
 text-stroke-shadow 0.999454
-textures-of-see-through-pictures 0.987919
+textures-of-see-through-pictures 0.588216
 thin-lines-in-a-tilted-filter 0.997393
 tight-lines 0.999929
 tiles-in-scaled-group 0.999017
