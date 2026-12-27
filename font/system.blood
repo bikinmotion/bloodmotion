@@ -128,16 +128,18 @@ priv fn scan_face(fd: std.os.Fd, path: str, index: u32, rows: [u8]) -> Option<Fa
 }
 
 /// Families in the order fontconfig ranks them here for text in no particular family.
-/// Families left out come after these, then Unifont, and colour fonts last.
-priv const RANKED: str = "dejavu sans|nimbus sans|wenquanyi zen hei|loma|ipagothic|freesans|freeserif|freemono|dejavu serif"
+/// Those of Windows stand behind them. Families left out come after these, then Unifont, and colour fonts last.
+priv const RANKED: str = "dejavu sans|nimbus sans|wenquanyi zen hei|loma|ipagothic|freesans|freeserif|freemono|dejavu serif|segoe ui|leelawadee ui|nirmala ui|microsoft yahei|yu gothic|malgun gothic|segoe ui symbol|segoe ui historic"
 
 priv fn spare_rank(face: Face) -> u64 {
     let ranked = RANKED.split("|")
     for k in 0..ranked.len() {
-        if face.families.contains(ranked[k]) { return k }
+        // A light face can be a family of its own that also bears the name of the whole one, as in Leelawadee UI. The regular one comes first.
+        if face.families.contains(ranked[k]) { return k * 1000 + weight_gap(face, 400).to_u64() }
     }
-    if face.families.len() > 0 && face.families[0].starts_with("unifont") { return 1001 }
-    if face.color { 1002 } else { 1000 }
+    if face.families.len() > 0 && face.families[0].starts_with("unifont") { return 1000001 }
+    // Fontconfig puts Google's emoji before those of others, and the font pack has them on every machine. So emoji look the same on Windows, which has its own.
+    if face.families.contains("noto color emoji") { 1000002 } else if face.color { 1000003 } else { 1000000 }
 }
 
 /// The characters of each family's regular face. Bold text falls back to it as well, as Chrome does.
@@ -199,16 +201,16 @@ priv fn fc_weight(css: u32) -> i32 {
     215
 }
 
-/// What fontconfig makes of a name here, best first. The last ones of the generic families are those of macOS.
+/// What fontconfig makes of a name here, best first. The last ones of the generic families are those of macOS and Windows.
 priv const ALIASES: [(str, str); 11] = [
     ("serif", "dejavu serif|liberation serif|times new roman")
     ("sans-serif", "dejavu sans|liberation sans|arial")
-    ("monospace", "dejavu sans mono|liberation mono|menlo")
-    ("system-ui", "dejavu sans|liberation sans|helvetica neue|arial")
-    ("cursive", "z003")
-    ("fantasy", "dejavu sans")
+    ("monospace", "dejavu sans mono|liberation mono|menlo|consolas")
+    ("system-ui", "dejavu sans|liberation sans|helvetica neue|segoe ui|arial")
+    ("cursive", "z003|comic sans ms")
+    ("fantasy", "dejavu sans|impact")
     ("arial", "liberation sans|nimbus sans")
-    ("helvetica", "nimbus sans|liberation sans")
+    ("helvetica", "nimbus sans|liberation sans|arial")
     ("georgia", "gelasio|dejavu serif")
     ("courier new", "liberation mono|nimbus mono ps")
     ("times new roman", "liberation serif|nimbus roman")
@@ -219,14 +221,14 @@ priv const ALIASES: [(str, str); 11] = [
 priv const CSS_ALIASES: [(str, str); 10] = [
     ("serif", "times new roman|liberation serif|nimbus roman")
     ("sans-serif", "arial|liberation sans|nimbus sans")
-    ("monospace", "liberation mono|dejavu sans mono|menlo")
-    ("system-ui", "dejavu sans|liberation sans|helvetica neue|arial")
+    ("monospace", "liberation mono|dejavu sans mono|menlo|consolas")
+    ("system-ui", "dejavu sans|liberation sans|helvetica neue|segoe ui|arial")
     ("arial", "liberation sans|nimbus sans")
-    ("helvetica", "liberation sans|nimbus sans")
+    ("helvetica", "liberation sans|nimbus sans|arial")
     ("courier new", "liberation mono|nimbus mono ps")
-    ("courier", "liberation mono|nimbus mono ps")
+    ("courier", "liberation mono|nimbus mono ps|courier new")
     ("times new roman", "liberation serif|nimbus roman")
-    ("times", "liberation serif|nimbus roman")
+    ("times", "liberation serif|nimbus roman|times new roman")
 ]
 
 /// The face fontconfig picks for a family or one of its aliases. `None` when the family is not installed.
