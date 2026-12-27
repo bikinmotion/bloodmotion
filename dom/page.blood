@@ -9,6 +9,10 @@ pub struct Page {
     pub files: Files
     pub paint: Painter
     pub canvases: Map<u32, Canvas>
+    /// The pictures of elements that canvases draw, how many of them scripts have kept, and where a script says that such an element stands.
+    pub prints: Map<u32, Print>
+    priv kept_prints: u32
+    priv stands: Map<u32, kilat.geom.Mat>
     /// Natural sizes of pictures.
     pub nat: Natural
     pub vw: f32
@@ -81,7 +85,7 @@ pub fn Page.open(base: str, pack: str, vw: f32, vh: f32) -> Page needs { std.sys
 fn Page.of(base: str, vw: f32, vh: f32, move fonts: Fonts) -> Page {
     Page {
         doc: Doc.new(), cascade: Cascade.new(vw, vh), lay: Layout.new(vw, vh), fonts: move fonts, files: Files { base: base.clone(), blobs: [], made: Map.new() }, paint: Painter.new()
-        canvases: Map.new(), nat: Natural { map: Map.new() }, vw, vh, log: [], info: [0.0, 0.0, 0.0, 0.0], said: 0.0, sound: ("", ""), prelude: "", before: "", wrong: [], gave: "", audit: "", sheet_old: true, style_old: true, box_old: true, resized: false, rooms_old: true, asked: Map.new(), full: false, counts: [0, 0, 0, 0], pics_old: true, placed: Map.new(), shifts: [], solid: 0, soft: [], softened: Map.new(), deep: [], shape: 0, links: Map.new(), waves: [], films: Map.new(), reels: Map.new(), facts: Map.new(), crowded: false, lore: ("", ""), wanted: [], solo: 0, dark: []
+        canvases: Map.new(), prints: Map.new(), kept_prints: 0, stands: Map.new(), nat: Natural { map: Map.new() }, vw, vh, log: [], info: [0.0, 0.0, 0.0, 0.0], said: 0.0, sound: ("", ""), prelude: "", before: "", wrong: [], gave: "", audit: "", sheet_old: true, style_old: true, box_old: true, resized: false, rooms_old: true, asked: Map.new(), full: false, counts: [0, 0, 0, 0], pics_old: true, placed: Map.new(), shifts: [], solid: 0, soft: [], softened: Map.new(), deep: [], shape: 0, links: Map.new(), waves: [], films: Map.new(), reels: Map.new(), facts: Map.new(), crowded: false, lore: ("", ""), wanted: [], solo: 0, dark: []
     }
 }
 /// Lets go of what lives outside of this program. The next page starts its scripts afresh.
@@ -134,16 +138,27 @@ pub fn Page.call(mut p: Page, src: str, name: str) needs { std.sys.Fs, std.sys.S
 pub fn Page.seek(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } { p.aim(t); p.develop() }
 /// The same without the pictures. Enough to know what a frame is going to show (`Raster.key`).
 pub fn Page.aim(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
+    if p.doc.easels {
+        // What a script draws of an element is how the frame before left it. So a jump plays that frame first.
+        p.said = -1.0
+        p.call("__kilat.before($t)", "frame")
+        if p.said >= 0.0 { p.play(p.said) }
+    }
+    p.play(t)
+    p.paint.settle_shown()
+    p.steps()
+    if p.paint.settle_all() { p.steps() }
+}
+/// Moves the page to a time and waits until its scripts have done what they do there.
+priv fn Page.play(mut p: Page, t: f64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     p.at_time(t)
     p.paint.turn += 1
     p.said = 0.0
     p.call("__kilat.frame($t)", "frame")
+    if p.said == 0.0 && p.doc.easels { p.said = 1.0 }
     let (idle, turns): (u64, u64) = (0, 0)
     while p.said != 0.0 && idle < 1000 && turns < 100000 { p.call("__kilat.present()", "present"); turns += 1; idle = if p.said == 2.0 { 0 } else { idle + 1 } }
     if p.said != 0.0 { p.log.push("frame: something this page waits for at $t s never came") }
-    p.paint.settle_shown()
-    p.steps()
-    if p.paint.settle_all() { p.steps() }
 }
 
 /// Reads every <style> and stylesheet link again.
@@ -434,6 +449,11 @@ priv fn canvas_size(d: Doc, n: u32, name: str, other: f32) -> f32 { let v = d.at
 pub fn Page.record(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } { p.steps(); p.develop() }
 /// The drawing steps of the page as it stands.
 pub fn Page.steps(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } {
+    p.stand()
+    p.paint.page(p.doc, p.cascade, p.lay, p.fonts)
+}
+/// Brings all that the painter reads up to date.
+pub fn Page.stand(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } {
     p.style()
     p.cascade.settle_offs(p.doc)
     p.cascade.follow_uses(p.doc)
@@ -444,7 +464,6 @@ pub fn Page.steps(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Task
     p.paint.ready_vectors(mut p.fonts, p.files)
     p.rooms()
     p.paint.place_text(p.doc, p.cascade, mut p.fonts, p.files, true)
-    p.paint.page(p.doc, p.cascade, p.lay, p.fonts)
 }
 /// Draws the pictures that the recorded steps use: canvases, pictures of videos, tiles of patterns and gradients, drawings from files.
 pub fn Page.develop(mut p: Page) needs { std.tasks.Tasks, kilat.media.Pipe } {
@@ -481,6 +500,7 @@ pub fn Page.map_of(p: Page, b: u32) -> ([f64; 16], f32, f32) {
     while at != NONE { chain.push(at); at = p.lay.holder(at) }
     let m = m4_id()
     let (x, y) = (0.0f32, 0.0f32)
+    let home = (m, x, y)
     let deep = false
     let k = chain.len()
     while k > 0 {
@@ -489,8 +509,11 @@ pub fn Page.map_of(p: Page, b: u32) -> ([f64; 16], f32, f32) {
         let st = p.cascade.pool[bx.style.to_u64()]
         x += bx.x
         y += bx.y
+        // What a canvas can draw stands in the corner of the canvas, or where a script says from there, whatever is around it.
+        if st.staged % 2 == 1 { m = home.0; x = home.1; y = home.2; if p.stands.lookup(bx.node) is .Some(q) { m = m4_mul(m4_mul(m, m4_shift(x, y, 0.0)), m4_lift(q)); x = 0.0; y = 0.0 } }
         if bx.turned != 0 { m = m4_mul(m4_mul(m, m4_shift(x, y, 0.0)), upright_map(bx.turned, bx.w, bx.h)); x = 0.0; y = 0.0 }
         if has_transform(st) && bx.kind != .Inline { m = m4_mul(m4_mul(m, m4_shift(x, y, 0.0)), p.lay.own_map(p.cascade, chain[k])); x = 0.0; y = 0.0 }
+        if bx.kind == .Picture { home = (m, x, y) }
         if k > 0 {
             if st.depth > 0.0 { let (px0, py0) = (x + st.depth_x.of(bx.w), y + st.depth_y.of(bx.h)); let d = m4_id(); d[11] = -1.0 / st.depth.to_f64(); m = m4_mul(m4_mul(m4_mul(m, m4_shift(px0, py0, 0.0)), d), m4_shift(-px0, -py0, 0.0)) }
             else if !st.keep_3d { m[2] = 0.0; m[6] = 0.0; m[10] = 1.0; m[14] = 0.0; m[8] = 0.0; m[9] = 0.0; m[11] = 0.0 }
@@ -933,6 +956,9 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         70 => p.webgpu(n)
         71 => kilat.js.Vm.reply_str(kilat.gl.WEBGPU)
         72 => p.bare(n)
+        73 => { let v = p.take_prints(); kilat.js.Vm.reply_nums(v) }
+        74 => { if kilat.js.Vm.argc() > 2 { p.stands.insert(n, kilat.geom.Mat { a: kilat.js.num(2).to_f32(), b: kilat.js.num(3).to_f32(), c: kilat.js.num(4).to_f32(), d: kilat.js.num(5).to_f32(), e: kilat.js.num(6).to_f32(), f: kilat.js.num(7).to_f32() }) } else { let _ = p.stands.remove(n) } }
+        75 => { if kilat.js.Vm.argc() > 2 { let _ = p.prints.remove(n) } else { give_id(p.keep_print(n)) } }
         48 => kilat.js.Vm.reply_str(if kilat.js.Vm.argc() > 1 { QUEUE } else { GRADING })
         49 => { if p.files.read(kilat.js.text(1)) is .Some(b) { kilat.js.Vm.reply_bytes(b) } else { kilat.js.Vm.reply_null() } }
         50 => { let b = kilat.js.bytes(2); p.files.made.insert(kilat.js.text(1), move b) }
@@ -1116,7 +1142,7 @@ priv fn Page.twin(p: Page, n: u32) -> Option<u32> {
     .None
 }
 /// Reads the picture a video was last asked for. Frames that nobody draws need none.
-priv fn Page.fetch(mut p: Page, n: u32) needs { std.tasks.Tasks, kilat.media.Pipe } {
+pub fn Page.fetch(mut p: Page, n: u32) needs { std.tasks.Tasks, kilat.media.Pipe } {
     let .Some(r) = p.reels.lookup(n) else { return }
     if !r.late { return }
     if p.twin(n) is .Some(m) {
@@ -1152,6 +1178,7 @@ priv fn Page.attr_changed(mut p: Page, n: u32, name: str, old: str) {
     }
     p.spread(n, far)
     if shows_in_control(name) { p.box_old = true }
+    if name == "content" && p.doc.nodes[n.to_u64()].tag == "canvas" { p.deepen(n); p.shifts.push(n); p.pics_old = true }
     if name == "src" || name == "width" || name == "height" || name == "viewBox" { p.shifts.push(n); p.pics_old = true }
 }
 priv fn Page.ruler(mut p: Page, n: u32) -> Ruler needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {

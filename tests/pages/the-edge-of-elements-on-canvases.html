@@ -1,0 +1,70 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:640px;height:400px;overflow:hidden;background:#fff;font:16px/20px Inter}
+canvas{position:absolute;width:60px;height:40px;outline:1px solid #cde}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="400">
+</div>
+<script>
+// Which pixels a drawing keeps and which it cuts off.
+const D = 'width:30px;height:20px;background:#000', at = (...r) => (g, e) => g.drawElementImage(e, ...r), pre = (f, ...r) => (g, e) => { f(g); g.drawElementImage(e, ...r); };
+const big = `<div drawable style="width:30px;height:20px"><div style="width:90px;height:90px;margin:-20px;background:#000"></div></div>`;
+const cases = [
+ ['plain', `<div drawable style="${D}"></div>`, at(4, 4)],
+ ['size .5', `<div drawable style="width:30.5px;height:20.5px;background:#000"></div>`, at(4, 4)],
+ ['size .4', `<div drawable style="width:30.4px;height:20.4px;background:#000"></div>`, at(4, 4)],
+ ['size .4 to 30x20', `<div drawable style="width:30.4px;height:20.4px;background:#000"></div>`, at(4, 4, 30, 20)],
+ ['size .5 to 61x41', `<div drawable style="width:30.5px;height:20.5px;background:#000"></div>`, at(0, 0, 61, 41)],
+ ['at .5', `<div drawable style="${D}"></div>`, at(4.5, 4.5)],
+ ['at .25', `<div drawable style="${D}"></div>`, at(4.25, 4.25)],
+ ['deep .4 .6', `<div style="padding:3.4px 5.6px"><div drawable style="${D}"></div></div>`, at(4, 4)],
+ ['deep .5', `<div style="padding:3.5px 5.5px"><div drawable style="${D}"></div></div>`, at(4, 4)],
+ ['inside .5', `<div drawable style="width:40px;height:30px"><div style="margin-left:4.5px;width:20.4px;height:10.5px;background:#000"></div></div>`, at(4, 4)],
+ ['inside 1.4 at .5', `<div drawable style="width:40px;height:30px"><div style="margin-left:1.4px;width:20px;height:10px;background:#000"></div></div>`, at(4.5, 4)],
+ ['will-change', `<div drawable style="width:40px;height:30px"><div style="will-change:transform;transform:translateX(4.5px);width:20px;height:10px;background:#000"></div></div>`, at(4, 4)],
+ ['translate .5', `<div drawable style="width:40px;height:30px"><div style="transform:translateX(4.5px);width:20px;height:10px;background:#000"></div></div>`, at(4, 4)],
+ ['scale 1.3', `<div drawable style="width:40px;height:30px"><div style="transform:scale(1.33);transform-origin:0 0;width:20px;height:10px;background:#000"></div></div>`, at(4, 4)],
+ ['canvas at .4', `<div drawable style="${D}"></div>`, at(4, 4), 'margin:0.4px 0.4px'],
+ ['canvas at .5', `<div drawable style="${D}"></div>`, at(4, 4), 'margin:0.5px 0.5px'],
+ ['canvas at .4, size .4', `<div drawable style="width:30.4px;height:20.4px;background:#000"></div>`, at(4, 4), 'margin:0.4px 0.4px'],
+ ['canvas 60.5', `<div drawable style="${D}"></div>`, at(4, 4), 'width:60.5px;height:40.5px'],
+ ['canvas 45', `<div drawable style="${D}"></div>`, at(4, 4), 'width:45px;height:30px'],
+ ['canvas 45, inside', `<div drawable style="width:40px;height:30px"><div style="margin-left:5px;width:21px;height:11px;background:#000"></div></div>`, at(4, 4), 'width:45px;height:30px'],
+ ['overflow at .5', `<div drawable style="width:30px;height:20px"><div style="width:50px;height:50px;background:#000"></div></div>`, at(4.5, 4.5)],
+ ['overflow, size .5', `<div drawable style="width:30.5px;height:20.5px"><div style="width:50px;height:50px;background:#000"></div></div>`, at(4, 4)],
+ ['bordered canvas', `<div drawable style="${D}"></div>`, at(4, 4), 'border:3px solid;padding:5px'],
+ ['contained', `<div drawable style="${D}"></div>`, at(4, 4), 'width:120px;height:40px;object-fit:contain'],
+ ['cover', `<div drawable style="${D}"></div>`, at(4, 4), 'width:120px;height:40px;object-fit:cover'],
+ ['border, overflow', `<div drawable style="width:20px;height:10px;border:5px solid #0008"><div style="width:90px;height:90px;margin:-20px;background:#000"></div></div>`, at(4, 4)],
+ ['radius, overflow', `<div drawable style="width:30px;height:20px;border-radius:10px"><div style="width:90px;height:90px;margin:-20px;background:#000"></div></div>`, at(4, 4)],
+ ['hidden, border', `<div drawable style="width:20px;height:10px;border:5px solid #0008;overflow:hidden"><div style="width:90px;height:90px;margin:-20px;background:#000"></div></div>`, at(4, 4)],
+ ['src 2.5', big, at(2.5, 2.5, 20, 10, 4, 4)],
+ ['src 2.5 at .5', big, at(2.5, 2.5, 20, 10, 4.5, 4.5)],
+ ['src 0 20.5', big, at(0, 0, 20.5, 10.5, 4, 4)],
+ ['src 0 20.4 to 41', big, at(0, 0, 20.4, 10.4, 4, 4, 41, 21)],
+ ['src past the end', big, at(20, 10, 20, 20, 4, 4)],
+ ['src past the end x2', big, at(20, 10, 20, 20, 4, 4, 40, 40)],
+ ['src before', big, at(-5, -5, 20, 20, 4, 4)],
+ ['src outside', big, at(40, 0, 20, 20, 4, 4)],
+ ['size 45.5', big, at(4, 4, 45.5, 30.5)],
+ ['size 45.4', big, at(4, 4, 45.4, 30.4)],
+ ['at .5', big, at(4.5, 4.5)],
+ ['at .49', big, at(4.49, 4.49)],
+ ['ctx .5', big, pre(g => g.translate(.5, .5), 4, 4)],
+ ['ctx scale 1.5', big, pre(g => g.scale(1.5, 1.5), 3, 3)],
+ ['ctx rotated', big, pre(g => { g.translate(20, 2); g.rotate(.5); }, 0, 0)],
+ ['ctx rotated 90', big, pre(g => { g.translate(30.5, 2.5); g.rotate(Math.PI / 2); }, 0, 0)],
+ ['negative w', big, at(34, 4, -30, 20)],
+ ['negative w, src', `<div drawable style="width:30px;height:20px;background:linear-gradient(90deg,#000 50%,#0000 50%)"></div>`, at(0, 0, 30, 20, 34, 4, -30, 20)],
+ ['negative src', `<div drawable style="width:30px;height:20px;background:linear-gradient(90deg,#000 50%,#0000 50%)"></div>`, at(30, 0, -30, 20, 4, 4, 30, 20)],
+ ['alpha', big, pre(g => { g.globalAlpha = .5; }, 4, 4)],
+ ['two alphas', `<div drawable style="width:30px;height:20px"><div style="width:20px;height:20px;background:#000"></div><div style="width:20px;height:20px;margin:-20px 0 0 10px;background:#000"></div></div>`, pre(g => { g.globalAlpha = .5; }, 4, 4)],
+ ['alpha rotated', big, pre(g => { g.globalAlpha = .5; g.translate(20, 2); g.rotate(.5); }, 0, 0)],
+];
+let i = 0; for (const [name, html, draw, a, b] of cases) {
+  const c = document.createElement('canvas'); c.setAttribute('content', 'drawable'); c.title = name; c.innerHTML = html; c.width = 60; c.height = 40; c.style.cssText = a || '';
+  c.style.left = 5 + i % 9 * 70 + 'px'; c.style.top = 5 + Math.floor(i / 9) * 64 + 'px'; i++; document.getElementById('root').append(c);
+  const g = c.getContext('2d'), e = c.querySelector('[drawable]'); 
+  c.onpaint = () => { try { g.reset(); draw(g, e); } catch (x) { console.log(name, x.message); } };
+}
+const tl = gsap.timeline({ paused: true }); tl.to({}, { duration: 2 });
+window.__timelines = { main: tl };
+</script></body></html>

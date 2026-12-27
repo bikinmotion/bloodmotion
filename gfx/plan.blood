@@ -262,7 +262,7 @@ fn Planner.crisp(mut p: Planner, path: kilat.geom.Path, mat: kilat.geom.Mat) -> 
     let list: Vec<Mono> = []
     flatten(path, mat, mut list)
     let from = p.plan.segs.len()
-    cut_lines(list, mut p.plan.segs)
+    crisp_lines(list, mut p.plan.segs)
     if upright_box(p.plan.segs[from..p.plan.segs.len()]) is .Some(f) && f is .Box { x0, y0, x1, y1 } {
         p.plan.segs.truncate(from)
         return .Box { x0: std.f32.floor(x0 + 0.5), y0: std.f32.floor(y0 + 0.5), x1: std.f32.floor(x1 + 0.5), y1: std.f32.floor(y1 + 0.5) }

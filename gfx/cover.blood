@@ -228,31 +228,42 @@ fn scan(segs: [Seg], even_odd: bool, at: Area, mut a: Accum, mut c: Cover) {
 /// How much of the pixel [i, i + 1) lies in [l, r).
 fn overlap(i: i32, l: f32, r: f32) -> f32 { clamp01(std.f32.min(r, (i + 1).to_f32()) - std.f32.max(l, i.to_f32())) }
 
-/// The pixels whose centers lie inside the outline, whole.
+/// The pixels whose centers lie inside the outline, whole. As in Skia: the corners are cut to 1/64 of a pixel, and an edge goes from row to row in steps of 1/65536.
+/// A center right on an edge is outside at the left and at the top, and inside at the right and at the bottom.
 fn scan_crisp(segs: [Seg], at: Area, mut c: Cover) {
     c.reset(at)
-    let hits: Vec<(f32, i32)> = []
+    // First row, the row after the last, where it is in the first row, how far it goes per row, and its direction.
+    let edges: Vec<(i64, i64, i64, i64, i32)> = []
+    for s in segs {
+        let down = s.y1 > s.y0
+        let (x0, y0, x1, y1) = if down { (near6(s.x0), near6(s.y0), near6(s.x1), near6(s.y1)) } else { (near6(s.x1), near6(s.y1), near6(s.x0), near6(s.y0)) }
+        let (top, end) = ((y0 + 32) >> 6, (y1 + 32) >> 6)
+        if top >= end { continue }
+        let step = (x1 - x0) * 65536 / (y1 - y0)
+        edges.push((top, end, (x0 + ((step * (top * 64 + 32 - y0)) >> 16)) * 1024, step, if down { 1 } else { -1 }))
+    }
+    let hits: Vec<(i64, i32)> = []
     for y in at.y0..at.y1 {
         c.start_row()
         hits.clear()
-        let v = y.to_f32() + 0.5
-        for s in segs {
-            if (s.y0 <= v) == (s.y1 <= v) { continue }
-            let x = s.x0 + (v - s.y0) * (s.x1 - s.x0) / (s.y1 - s.y0)
-            let hit: (f32, i32) = (x, if s.y1 > s.y0 { 1 } else { -1 })
+        for e in edges {
+            if y.to_i64() < e.0 || y.to_i64() >= e.1 { continue }
+            let x = (e.2 + e.3 * (y.to_i64() - e.0) + 32768) >> 16
             let k = hits.len()
-            hits.push(hit)
+            hits.push((x, e.4))
             while k > 0 && hits[k - 1].0 > x { hits[k] = hits[k - 1]; k -= 1 }
-            hits[k] = hit
+            hits[k] = (x, e.4)
         }
         let turns: i32 = 0
         for k in 0..hits.len() {
             turns += hits[k].1
             if turns == 0 || k + 1 == hits.len() { continue }
-            c.add(std.num.max(at.x0, ceil_px(hits[k].0 - 0.5)), std.num.min(at.x1, ceil_px(hits[k + 1].0 - 0.5)), 255)
+            c.add(std.num.max(at.x0.to_i64(), hits[k].0).to_i32(), std.num.min(at.x1.to_i64(), hits[k + 1].0).to_i32(), 255)
         }
     }
 }
+/// A point in 1/64 of a pixel, held where the sums still fit.
+fn near6(v: f32) -> i64 { dot6(std.f32.max(-FAR, std.f32.min(FAR, v))) }
 /// Fills `c` with the coverage of an upright box over `at`.
 fn scan_box(x0: f32, y0: f32, x1: f32, y1: f32, at: Area, mut c: Cover) {
     c.reset(at)
@@ -365,6 +376,14 @@ fn test_at(c: Cover, x: i32, y: i32) -> u32 {
     0
 }
 
+test "a center on an edge is outside at the left and the top" {
+    let c = Cover.new()
+    // The box from (1.5, 1.5) to (4.5, 3.5), with a corner that makes it no upright box.
+    scan_crisp([Seg { x0: 1.5, y0: 1.5, x1: 1.5, y1: 3.5 }, Seg { x0: 4.5, y0: 3.5, x1: 4.5, y1: 1.5 }], Area { x0: 0, y0: 0, x1: 8, y1: 6 }, mut c)
+    assert c.runs.len() == 2
+    assert c.runs[0] == Run { x0: 2, x1: 5, v: 255 } && c.runs[1] == c.runs[0]
+    assert c.rows[2] == 0 && c.rows[3] == 1
+}
 test "a box off the pixel grid covers its edge pixels in part" {
     let p = kilat.geom.Path.new()
     trace_box(RRect { x: 2.25, y: 1.5, w: 40.0, h: 3.0 }, false, mut p)

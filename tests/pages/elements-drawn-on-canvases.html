@@ -1,0 +1,55 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:892px;height:635px;overflow:hidden;background:#fff;font:16px/20px Inter}
+canvas{position:absolute;width:140px;height:100px;background:#eee}.k{width:60px;height:30px;background:#c33;color:#fff}.b{width:40px;height:20px;background:#36c}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="892" data-height="635">
+</div>
+<script>
+// name, what is in the canvas, how it is drawn, and the size of the canvas
+const cases = [
+ ['plain', `<div drawable class=k>Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['wide canvas', `<div drawable class=k>Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10), 280, 200],
+ ['wide one way', `<div drawable class=k>Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10), 280, 100],
+ ['size', `<div drawable class=k>Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10, 100, 60)],
+ ['part', `<div drawable class=k>Hi</div>`, (g, e) => g.drawElementImage(e, 0, 0, 20, 20, 10, 10)],
+ ['part size', `<div drawable class=k>Hi</div>`, (g, e) => g.drawElementImage(e, 0, 0, 20, 20, 10, 10, 80, 80)],
+ ['part outside', `<div drawable class=k>Hi</div>`, (g, e) => g.drawElementImage(e, -20, -10, 100, 60, 10, 10)],
+ ['overflow', `<div drawable class=k>Hi<div style="width:100px;height:60px;background:#36c8"></div></div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['shadow', `<div drawable class=k style="box-shadow:5px 5px 6px #000">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['outline', `<div drawable class=k style="outline:4px solid #00f">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['radius', `<div drawable class=k style="border-radius:12px">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own transform', `<div drawable class=k style="transform:rotate(20deg) scale(1.2)">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own translate', `<div drawable class=k style="translate:20px 20px">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own opacity', `<div drawable class=k style="opacity:.4">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own filter', `<div drawable class=k style="filter:blur(4px)">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own hue', `<div drawable class=k style="filter:hue-rotate(120deg)">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own clip', `<div drawable class=k style="clip-path:circle(14px)">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own mask', `<div drawable class=k style="mask:linear-gradient(90deg,#000,#0000)">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['own blend', `<div drawable class=k style="mix-blend-mode:multiply">Hi</div>`, (g, e) => { g.fillStyle = '#ff0'; g.fillRect(0, 0, 40, 100); g.drawElementImage(e, 10, 10); }],
+ ['own hidden', `<div drawable class=k style="visibility:hidden">Hi</div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['ctx rotate', `<div drawable class=k>Hi</div>`, (g, e) => { g.translate(50, 10); g.rotate(.4); g.drawElementImage(e, 0, 0); }],
+ ['ctx alpha', `<div drawable class=k>Hi</div>`, (g, e) => { g.globalAlpha = .4; g.drawElementImage(e, 10, 10); }],
+ ['ctx filter', `<div drawable class=k>Hi</div>`, (g, e) => { g.filter = 'blur(3px)'; g.drawElementImage(e, 10, 10); }],
+ ['ctx shadow', `<div drawable class=k style="border-radius:12px">Hi</div>`, (g, e) => { g.shadowColor = '#000'; g.shadowBlur = 6; g.shadowOffsetX = 5; g.shadowOffsetY = 5; g.drawElementImage(e, 10, 10); }],
+ ['ctx multiply', `<div drawable class=k>Hi</div>`, (g, e) => { g.fillStyle = '#ff0'; g.fillRect(0, 0, 40, 100); g.globalCompositeOperation = 'multiply'; g.drawElementImage(e, 10, 10); }],
+ ['ctx dest-in', `<div drawable class=k style="border-radius:12px">Hi</div>`, (g, e) => { g.fillStyle = '#0a0'; g.fillRect(0, 0, 100, 100); g.globalCompositeOperation = 'destination-in'; g.drawElementImage(e, 10, 10); }],
+ ['ctx clip', `<div drawable class=k>Hi</div>`, (g, e) => { g.beginPath(); g.arc(40, 25, 14, 0, 7); g.clip(); g.drawElementImage(e, 10, 10); }],
+ ['deep', `<div style="padding:10px;background:#0c0;opacity:.5;transform:rotate(9deg)"><div drawable class=k>Hi</div></div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['parent of', `<div drawable style="padding:10px;background:#0c0"><div drawable class=k>Hi</div></div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ ['parent of, own effects', `<div drawable style="padding:10px;background:#0c0"><div drawable class=k style="opacity:.5;transform:rotate(9deg)">Hi</div></div>`, (g, e) => g.drawElementImage(e, 10, 10)],
+ // The canvas gets other pixels after the page was painted.
+ ['more pixels', `<div drawable class=k>Hi</div>`, (g, e) => { g.canvas.width = 280; g.canvas.height = 200; g.drawElementImage(e, 10, 10); }],
+ ['fewer pixels', `<div drawable class=k>Hi</div>`, (g, e) => { g.canvas.width = 70; g.canvas.height = 100; g.drawElementImage(e, 10, 10); }],
+ ['more pixels, part', `<div drawable class=k>Hi</div>`, (g, e) => { g.canvas.width = 210; g.canvas.height = 150; g.drawElementImage(e, 0, 0, 40, 20, 5, 5); }],
+ ['more pixels, contain', `<div drawable class=k>Hi</div>`, (g, e) => { g.canvas.width = 280; g.canvas.height = 100; g.drawElementImage(e, 10, 10); }, 140, 50, 'object-fit:contain'],
+ ['more pixels, twice', `<div drawable class=k>Hi</div>`, (g, e) => { g.drawElementImage(e, 10, 10); g.canvas.width = 420; g.drawElementImage(e, 10, 50); g.drawElementImage(e, 0, 0, 30, 30, 200, 10, 30, 30); }],
+ ['more pixels, turned', `<div drawable class=k>Hi</div>`, (g, e) => { g.canvas.width = 280; g.canvas.height = 200; g.translate(100, 20); g.rotate(.4); g.drawElementImage(e, 0, 0); }],
+];
+let i = 0; for (const [name, html, draw, a, b, css] of cases) {
+  const c = document.createElement('canvas'); c.setAttribute('content', 'drawable'); c.title = name; c.innerHTML = html; c.width = a || 140; c.height = b || 100; c.style.cssText = css || '';
+  c.style.left = 5 + i % 6 * 148 + 'px'; c.style.top = 5 + Math.floor(i / 6) * 105 + 'px'; i++; document.getElementById('root').append(c);
+  const g = c.getContext('2d'), e = c.querySelector('[drawable]'); 
+  c.onpaint = () => { try { g.reset(); draw(g, e); } catch (x) { console.log(name, x.message); } };
+}
+const tl = gsap.timeline({ paused: true }); tl.to({}, { duration: 2 });
+window.__timelines = { main: tl };
+</script></body></html>

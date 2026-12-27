@@ -196,6 +196,10 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
             45 => { c.pen.font.rough = n[k] == 1.0; k += 1 }
             // A canvas without see-through places shows black wherever a blend leaves nothing.
             47 => scene.ops.push(.Fill { path: rrect_path(kilat.gfx.RRect { x: 0.0, y: 0.0, w: c.w.to_f32(), h: c.h.to_f32() }), even_odd: false, mat: kilat.geom.Mat {}, paint: .Solid(rgba(0.0, 0.0, 0.0, 1.0)), blend: .DstOver })
+            48 => {
+                p.draw_print(mut scene, c.pen, n[k].to_u32(), kilat.gfx.RRect { x: f(n, k + 1), y: f(n, k + 2), w: f(n, k + 3), h: f(n, k + 4) }, kilat.gfx.RRect { x: f(n, k + 5), y: f(n, k + 6), w: f(n, k + 7), h: f(n, k + 8) })
+                k += 9
+            }
             _ => { std.sys.Stdio.eprintln("canvas call $op is not known"); break }
         }
     }
@@ -340,7 +344,7 @@ pub fn Page.canvas_hit(p: Page, node: u32, n: Vec<f64>, words: Vec<str>, own: bo
     hits(kilat.gfx.stroke_path(map_path(path, back), c.pen.stroke, 4.0), back.x(x, y), back.y(x, y), false)
 }
 /// Layers for shadow, filter and the blend modes that reach past the shape. Returns how many to close and the blend left for the shape.
-priv fn Page.canvas_open(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen) -> (u64, kilat.gfx.Blend) {
+pub fn Page.canvas_open(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen) -> (u64, kilat.gfx.Blend) {
     let wide = pen.blend == .Copy || pen.blend == .DstIn || pen.blend == .DstAtop || pen.blend == .SrcIn || pen.blend == .SrcOut
     let shaded = pen.shade.color.a > 0.0 && (pen.shade.blur > 0.0 || pen.shade.x != 0.0 || pen.shade.y != 0.0)
     if !wide && !shaded && pen.filter.len() == 0 { return (0, pen.blend) }

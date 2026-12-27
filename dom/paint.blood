@@ -506,6 +506,8 @@ pub fn Painter.inline_context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: 
 
 /// Paints a collected box inside the clips between it and the context `root`.
 pub fn Painter.later(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, root: u32, q: Later, rx: f32, ry: f32, sp0: Space) {
+    // An element that a canvas can draw is no part of the picture of another one around it.
+    if c.pool[l.boxes[q.box.to_u64()].style.to_u64()].staged % 2 == 1 { return }
     let sp = sp0
     // The perspective of an element is for its children, and whatever stands between takes the depth away.
     if sp.deep && sp.scene == 0 {

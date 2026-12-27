@@ -1,0 +1,21 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:640px;height:400px;overflow:hidden;background:#fff;font:14px/18px Inter}
+canvas{position:absolute;inset:0;width:640px;height:400px}.k{width:80px;height:40px;background:linear-gradient(90deg,#c33 50%,#36c8 50%);color:#fff;border-bottom:4px solid #fc0;box-sizing:border-box}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="400">
+<canvas id="c" content="drawable" width="640" height="400"><div class="k" id="a" drawable>Hello</div><div class="k" id="b" drawable style="width:60.4px;height:30.6px;outline:5px solid #0a0">Hi</div><div class="k" id="d" drawable style="transform:rotate(12deg);opacity:.6;border-radius:12px">turned</div></canvas></div>
+<script>
+const c = document.getElementById('c'), $ = i => document.getElementById(i);
+const go = () => {
+  const gl = c.getContext('webgl2', { premultipliedAlpha: false }), sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }, p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es\nuniform vec4 at; out vec2 uv; void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); uv = q; gl_Position = vec4((at.xy + q * at.zw) / vec2(320., -200.) + vec2(-1., 1.), 0., 1.); }`));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es\nprecision highp float; in vec2 uv; uniform sampler2D t; out vec4 o; void main() { o = texture(t, uv); }`)); gl.linkProgram(p); gl.useProgram(p); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  let n = 0; const T = gl.TEXTURE_2D, show = (e, o, x = 0, y = 0, flip = false, multiply = false) => {
+    gl.bindTexture(T, gl.createTexture()); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(T, 0, gl.RGBA, 120, 60, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(120 * 60 * 4).fill(220)); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, multiply); o ? gl.texElementSubImage2D(T, 0, x, y, $(e), o) : gl.texElementSubImage2D(T, 0, x, y, $(e));
+    gl.uniform4f(gl.getUniformLocation(p, 'at'), 8 + n % 5 * 126, 8 + Math.floor(n / 5) * 66, 120, 60); n++; gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  for (const e of ['a', 'b', 'd']) { show(e); show(e, null, 20, 10); show(e, null, 0, 0, true); show(e, null, 9, 5, true, true); show(e, null, 0, 0, false, true); show(e, { width: 40, height: 50 }); show(e, { sx: 10, sy: 5, swidth: 30, sheight: 20 }); show(e, { sx: 10, sy: 5, swidth: 30.5, sheight: 20.5, width: 90, height: 60 }, 5, 0); show(e, { sx: 40, sy: 10, swidth: 60, sheight: 40 }); show(e, { sx: 60, sy: 30, swidth: -40, sheight: -20, width: 80, height: 40 }); }
+};
+const tl = gsap.timeline({ paused: true }); tl.to({}, { duration: 2 }); window.__timelines = { main: tl };
+c.onpaint = () => go();
+</script></body></html>

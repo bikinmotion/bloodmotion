@@ -23,6 +23,10 @@ fn slope_cubic(a: Dot, b: Dot, c: Dot, d: Dot, mut out: Vec<Mono>) { out.push(Mo
 fn cut_lines(list: [Mono], mut out: Vec<Seg>) {
     for m in list { if m.n == 1 { cut_line(m.a, m.b, mut out) } else if m.n == 2 { cut_quad(m.a, m.b, m.c, mut out) } else { cut_cubic(m.a, m.b, m.c, m.d, mut out) } }
 }
+/// The same for shapes without soft edges, which have other roundings: straight lines stay as they are.
+fn crisp_lines(list: [Mono], mut out: Vec<Seg>) {
+    for m in list { if m.n == 1 { if m.a.y != m.b.y { out.push(Seg { x0: m.a.x, y0: m.a.y, x1: m.b.x, y1: m.b.y }) } } else { cut_lines([m], mut out) } }
+}
 fn cut_line(a: Dot, b: Dot, mut out: Vec<Seg>) {
     let p = a.cut()
     let q = b.cut()
