@@ -8,6 +8,9 @@
 - A page that waits for a timer in the middle of a frame gets it, instead of losing the frame.
 - `URLSearchParams` is complete, and a change of `searchParams` changes the address it belongs to.
 - `check` names canvases that draw the elements inside them (`drawElementImage`), which this program cannot do yet.
+- A film no longer waits up to five minutes for a file from the web when an earlier render was stopped while it fetched that file.
+- A cache folder where nothing can be written, as for a user without a home, no longer makes a render fail or wait forever.
+- **Machines that count every byte a program sets aside** (`vm.overcommit_memory=2`) render too. JavaScriptCore set 5 GB aside in each process there, and renders ended with "A drawing process ended", or took more than twice as long because few processes had room.
 
 ## 0.3.0
 

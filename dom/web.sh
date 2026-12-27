@@ -1,12 +1,24 @@
 # Fetches files from the web into a folder. `get <address> <file> <n>` leaves the file and one of two marks, whose time says how long no one has to ask again: `<file>.til` when it is there, `<file>.no` when the web does not give it. `now` is when the page was opened, in seconds.
 # What a server promises never to change is kept as long as it says, and so are Google's font sheets. Everything else is asked for once in each run, and a server that knows its files answers that nothing has changed.
 # A server that cannot be reached is left alone for five minutes, so that work without a network does not wait for it every time.
+# One process asks for a file, and others that want it wait for what it finds. `<file>.who` is a link that names the one who asks, so nobody waits for a process that was stopped in the middle.
 # Linux and macOS ask for the time of a file, and set it, each in its own way.
 fresh() { [ "$(stat -c %Y "$1" 2> /dev/null || stat -f %m "$1" 2> /dev/null || echo 0)" -gt "$now" ]; }
 til() { e=$(($(date +%s) + $2)); touch -t "$(date -r "$e" +%Y%m%d%H%M.%S 2> /dev/null || date -d "@$e" +%Y%m%d%H%M.%S)" "$1"; }
+take() {
+  k=0
+  until ln -s $$ "$1.who" 2> /dev/null; do
+    o=$(readlink "$1.who")
+    # Nobody has it, and for two seconds it could not be taken: nothing can be written here.
+    if [ -z "$o" ]; then k=$((k + 1)); [ $k -lt 40 ] || return 0
+    elif ! kill -0 "$o" 2> /dev/null || [ -z "$(find "$1.who" -maxdepth 0 -mmin -5 2> /dev/null)" ]; then leave "$1" "$o"; fi
+    sleep 0.05
+  done
+}
+leave() { [ "$(readlink "$1.who")" != "$2" ] || rm -f "$1.who"; }
 get() {
   u=$1; f=$2; t=$f.$$.$3; h=${1#*://}; off=${2%/*}/off-${h%%[/?]*}; n=10; ok=
-  while ! mkdir "$f.ask" 2> /dev/null; do [ -n "$(find "$f.ask" -maxdepth 0 -mmin -5 2> /dev/null)" ] || rmdir "$f.ask" 2> /dev/null; sleep 0.05; done
+  take "$f"
   if ! fresh "$f.til" && ! fresh "$f.no"; then
     set --; if [ -s "$f" ]; then if [ -s "$f.tag" ]; then set -- -H "If-None-Match: $(cat "$f.tag")"; else set -- -z "$f"; fi; fi
     if fresh "$off"; then c=; r=6; else
@@ -26,5 +38,5 @@ get() {
     else til "$f.no" "$n"; rm -f "$f.til"; fi
     rm -f "$t" "$t.h"
   fi
-  rmdir "$f.ask"
+  leave "$f" $$
 }

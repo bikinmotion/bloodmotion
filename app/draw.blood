@@ -40,12 +40,14 @@ pub fn draw_pieces(asked: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
         s.early = s.decoding(shape)
         s.page.hush()
         let whole = kilat.gl.splits()
+        // Whoever asked for so many copies did not know the page yet, and what each of them takes at once. When there is room for one only, this process draws by itself: it would wait, and take as much as that one.
+        if kilat.js.Vm.weight() > 0 { o.crew = hands(o.crew); o.jobs = o.crew }
         let (crew, most) = crowd(o.crew, o.most)
         if crew < o.crew { o.jobs = crew }
         o.crew = crew
         o.most = most
         let w = Wake.of(o.crew, o.most)
-        let seat = kilat.js.Vm.split(o.crew.to_i32(), if whole { 0 } else { 1 })
+        let seat = if o.crew > 1 { kilat.js.Vm.split(o.crew.to_i32(), if whole { 0 } else { 1 }) } else { -1 }
         if seat == 0 {
             if !whole { for l in s.page.log { std.sys.Stdio.eprintln("page: $l") } }
             if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln(s.watch.tell()) }

@@ -71,10 +71,12 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) -> bool n
     let share = if o.jobs == 0 && jobs > 1 { 1u64 } else { std.num.max(1u64, all / jobs) }
     // One process for each core opens the page once and splits. With threads of their own they cannot, and each opens it for itself.
     let together = share == 1 && jobs > 1
+    // All of them belong to one run, so what one has asked the web for, the others need not ask for again.
+    let began = std.sys.Fs.stat(work)?.modified.ns
     let without = if o.card == kilat.gl.NO_CARD { "BM_GL_CARD=off " } else { "" }
     for i in 0..if together { 1u64 } else { jobs } {
         let first = if together { " --first --crew $jobs --most ${if o.jobs == 0 { all } else { jobs }}" } else if i == 0 { " --first" } else { "" }
-        if kilat.media.Stream.open("$without${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share ${if held.len() > 0 { "taskset -c ${std.text.join(held, ",")} " } else { "" }}nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --seat $i$first || { r=$$?; : > ${kilat.media.quoted("$work/broken")}; exit $$r; }", "r") is .Some(s) { crew.push(s) }
+        if kilat.media.Stream.open("$without${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share ${if held.len() > 0 { "taskset -c ${std.text.join(held, ",")} " } else { "" }}nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --since $began --seat $i$first || { r=$$?; : > ${kilat.media.quoted("$work/broken")}; exit $$r; }", "r") is .Some(s) { crew.push(s) }
     }
     let wrong: Option<Wrong> = .None
     let sound = false
@@ -141,7 +143,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) -> bool n
         std.sys.Fs.rename("$work/$name", film)?
     }
     if !o.quiet && !o.json { std.sys.Stdio.eprintln("${s.frames} frames, ${if fresh < s.frames { "$fresh of them new, " } else { "" }}page ${since(t0, t1)} ms, sound ${since(t1, t2)} ms in $tries encodings, drawn after ${since(t0, t3)} ms, done after ${since(t0, std.perf.now_ns())} ms\nfilm: $film") }
-    if home != "" && o.keeps() && fresh > 0 { leave_pieces(home, shelf_dir(home, makers, o, s), o, work, parts)? }
+    if home != "" && o.keeps() && fresh > 0 { let _ = (try leave_pieces(home, shelf_dir(home, makers, o, s), o, work, parts)).ok() }
     true
 }
 /// Makes the MP4 file of its pieces without ffmpeg. False when they are not of one kind, or too large for one file of this kind.
