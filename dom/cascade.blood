@@ -620,11 +620,12 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
     for p in c.sheet.props { if !p.inherits && !map.contains(p.name) { if (find_var(c.vars, st.vars, p.name) ?? "") != p.first { map.insert(p.name.clone(), p.first.clone()) } } }
     let slot = if which == REAL { c.of[n.to_u64()] } else if which == BEFORE { c.before[n.to_u64()] } else { c.after[n.to_u64()] }
     let had = if slot != NONE { c.pool[slot.to_u64()].vars } else { NONE }
-    if map.len() > 0 && had != NONE && had != st.vars {
-        c.vars[had.to_u64()] = Vars { up: st.vars, map }
+    let me = n.to_u64() * 4 + which.to_u64() + 1
+    if map.len() > 0 && had != NONE && c.vars[had.to_u64()].who == me {
+        c.vars[had.to_u64()] = Vars { up: st.vars, map, who: me }
         st.vars = had
     } else if map.len() > 0 {
-        c.vars.push(Vars { up: st.vars, map })
+        c.vars.push(Vars { up: st.vars, map, who: me })
         st.vars = (c.vars.len() - 1).to_u32()
     }
     // A registered property whose `var()` leads nowhere takes the parent's value or its first one.
@@ -647,11 +648,11 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
         if own.len() > 0 {
             if st.vars != NONE && (st.vars == had || map_is_new(c.pool[up.to_u64()].vars, st.vars)) {
                 for k in own.keys() { let v = own.lookup(k) ?? ""; c.vars[st.vars.to_u64()].map.insert(k.clone(), v) }
-            } else if had != NONE && had != st.vars {
-                c.vars[had.to_u64()] = Vars { up: st.vars, map: own }
+            } else if had != NONE && c.vars[had.to_u64()].who == me {
+                c.vars[had.to_u64()] = Vars { up: st.vars, map: own, who: me }
                 st.vars = had
             } else {
-                c.vars.push(Vars { up: st.vars, map: own })
+                c.vars.push(Vars { up: st.vars, map: own, who: me })
                 st.vars = (c.vars.len() - 1).to_u32()
             }
             let vars = st.vars

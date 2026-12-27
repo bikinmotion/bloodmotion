@@ -264,7 +264,7 @@ class Node extends EventTarget {
   get baseURI() { return document.baseURI; }
   getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
   get textContent() { return R(GETTEXT, this._id); }
-  set textContent(v) { if (minders.size || made.size) { const was = this.childNodes; H(SETTEXT, this._id, v == null ? '' : String(v)); mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); return; } v = v == null ? '' : String(v); const k = this._link(1); if (k && k.nodeType === 3 && !k._link(4)) { world++; R(SETTEXT, this._id, v); } else H(SETTEXT, this._id, v); }
+  set textContent(v) { if (minders.size || made.size) { const was = this.childNodes; H(SETTEXT, this._id, v == null ? '' : String(v)); mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); return; } v = v == null ? '' : String(v); const k = v && this._link(1); if (k && k.nodeType === 3 && !k._link(4)) { world++; R(SETTEXT, this._id, v); } else H(SETTEXT, this._id, v); }
   get nodeValue() { return null; } set nodeValue(v) {}
   contains(o) { return !!o && (o === this || !!R(INSIDE, this._id, o._id)); }
   appendChild(c) { return this.insertBefore(c, null); }

@@ -386,7 +386,7 @@ pub struct Style {
 }
 
 /// Custom properties set at one element. Lookups go up through `up`.
-pub struct Vars { pub up: u32, pub map: Map<str, str> }
+pub struct Vars { pub up: u32, pub map: Map<str, str>, pub who: u64 = 0 }
 
 pub fn find_var(all: Vec<Vars>, at: u32, name: str) -> Option<str> {
     let k = at

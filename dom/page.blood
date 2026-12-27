@@ -243,6 +243,7 @@ pub fn Page.style(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pi
         if p.cascade.moved { p.box_old = true; p.cascade.moved = false }
         return
     }
+    if p.deep.len() > 0 { p.cascade.rematch() }
     p.soft.clear()
     p.deep.clear()
     p.counts[1] += 1
@@ -738,7 +739,7 @@ pub fn Page.dress(mut p: Page, n: u32, prop: str, value: str) {
 pub fn Page.words(mut p: Page, n: u32, t: str) {
     p.placed.clear()
     let k = p.doc.nodes[n.to_u64()].first
-    if k != NONE { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t.clone(); p.shifts.push(n) }; return } }
+    if k != NONE && t != "" { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t.clone(); p.shifts.push(n) }; return } }
     p.doc.clear(n)
     if t != "" { let q = p.doc.make_text(t); p.doc.append(n, q) }
     p.touch(n)
@@ -789,7 +790,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             else {
                 // Counters write the same text most frames.
                 let k = p.doc.nodes[n.to_u64()].first
-                if k != NONE { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t; if !p.doc.nodes[n.to_u64()].svg { p.shifts.push(n) }; if p.doc.nodes[n.to_u64()].tag == "style" { p.sheet_old = true } }; return } }
+                if k != NONE && t != "" { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t; if !p.doc.nodes[n.to_u64()].svg { p.shifts.push(n) }; if p.doc.nodes[n.to_u64()].tag == "style" { p.sheet_old = true } }; return } }
                 p.doc.clear(n)
                 if t != "" { let q = p.doc.make_text(t); p.doc.append(n, q) }
             }
@@ -798,14 +799,14 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         12 => kilat.js.Vm.reply_str(p.doc.inner_html(n))
         13 => { let t = kilat.js.text(2); if t.len() > 200 { t = p.files.take_blobs(t) }; if p.has_sheet(n) { p.sheet_old = true }; p.doc.clear(n); p.doc.parse(n, t); if p.has_sheet(n) { p.sheet_old = true }; p.touch(n) }
         14 => kilat.js.Vm.reply_str(p.doc.outer_html(n))
-        15 => { let list = parse_selectors(kilat.js.text(2)); if list.len() == 0 { kilat.js.Vm.reply_null() } else { if p.doc.shadowed {
+        15 => { p.doc.asks = if p.doc.nodes[n.to_u64()].kind == .Element { n } else { NONE }; let list = parse_selectors(kilat.js.text(2)); if list.len() == 0 { kilat.js.Vm.reply_null() } else { if p.doc.shadowed {
                 // A look around stays in its own tree.
                 let scope = if p.doc.nodes[n.to_u64()].tag == "kilat-shadow" { n } else { p.doc.scope(n) }
                 let all: Vec<u32> = []
                 for x in p.doc.select(n, list, false) { if p.doc.scope(x) == scope && !p.doc.nodes[x.to_u64()].tag.starts_with("kilat-") { all.push(x) } }
                 give_ids(all)
-            } else { give_ids(p.doc.select(n, list, kilat.js.num(3) == 1.0)) } } }
-        16 => { let hit = false; for s in parse_selectors(kilat.js.text(2)) { if matches(p.doc, n, s) { hit = true } }; give_bool(hit) }
+            } else { give_ids(p.doc.select(n, list, kilat.js.num(3) == 1.0)) } }; p.doc.asks = NONE }
+        16 => { p.doc.asks = n; let hit = false; for s in parse_selectors(kilat.js.text(2)) { if matches(p.doc, n, s) { hit = true } }; p.doc.asks = NONE; give_bool(hit) }
         17 => {
             let (prop, value) = (kilat.js.text(2), kilat.js.text(3))
             let strong = kilat.js.num(4) == 1.0

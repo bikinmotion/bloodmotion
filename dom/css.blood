@@ -21,6 +21,7 @@ pub enum Test {
     Has { list: Vec<Selector> }
     Empty
     Root
+    Scope
     Never
 }
 
@@ -333,7 +334,7 @@ priv fn parse_pseudo(name: str, arg: str, mut p: Selector, mut tests: Vec<Test>)
         "only-of-type" => { tests.push(.Nth { a: 0, b: 1, end: true, kind: true }); tests.push(.Nth { a: 0, b: 1, end: false, kind: true }); p.weight += 1000 }
         "link" | "any-link" => { tests.push(.Attr { name: "href", op: 0, value: "" }); p.weight += 1000 }
         "checked" | "disabled" | "open" => { tests.push(.Attr { name: name.clone(), op: 0, value: "" }); p.weight += 1000 }
-        "scope" => { tests.push(.Root); p.weight += 1000 }
+        "scope" => { tests.push(.Scope); p.weight += 1000 }
         "nth-of-type" => { tests.push(.Nth { a: nth.0, b: nth.1, end: false, kind: true }); p.weight += 1000 }
         "nth-last-of-type" => { tests.push(.Nth { a: nth.0, b: nth.1, end: true, kind: true }); p.weight += 1000 }
         "empty" => { tests.push(.Empty); p.weight += 1000 }
@@ -1020,6 +1021,7 @@ priv fn test_ok(d: Doc, n: u32, t: Test) -> bool {
         .Has { list } => { for s in list { if has_ok(d, n, s) { return true } }; false }
         .Empty => x.first == NONE
         .Root => n == d.html
+        .Scope => n == (if d.asks == NONE { d.html } else { d.asks })
         .Never => false
     }
 }
