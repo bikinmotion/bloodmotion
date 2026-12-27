@@ -213,6 +213,8 @@ struct Tex {
     rounding: Rounding
     /// 16 bits a channel, drawn in place.
     deep: bool = false
+    /// Filtered pixels of something turned, whose last steps are still to come. `inv` leads to the surface of the filter.
+    turned: bool = false
     /// Repeats, and beside every texel of `part` stands its neighbour, also at the seams.
     wide: bool = false
 }
@@ -332,11 +334,15 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
 }
 /// The texels at eight places, and their right neighbours. Two more texels are read past each.
 @inline(always) fn pairs8(d: [u8], base: u64, at: [i32; 8]) -> (Px, Px) {
+    let (a, b) = beside8(d, base, at)
+    (split(a), split(b))
+}
+@inline(always) fn beside8(d: [u8], base: u64, at: [i32; 8]) -> (simd<u32, 8>, simd<u32, 8>) {
     let a = pairs2(d, base + at[0].to_u64() * 4, base + at[1].to_u64() * 4)
     let b = pairs2(d, base + at[2].to_u64() * 4, base + at[3].to_u64() * 4)
     let c = pairs2(d, base + at[4].to_u64() * 4, base + at[5].to_u64() * 4)
     let e = pairs2(d, base + at[6].to_u64() * 4, base + at[7].to_u64() * 4)
-    (split(std.simd.u32x8.from_array([a[0], a[1], b[0], b[1], c[0], c[1], e[0], e[1]])), split(std.simd.u32x8.from_array([a[2], a[3], b[2], b[3], c[2], c[3], e[2], e[3]])))
+    (std.simd.u32x8.from_array([a[0], a[1], b[0], b[1], c[0], c[1], e[0], e[1]]), std.simd.u32x8.from_array([a[2], a[3], b[2], b[3], c[2], c[3], e[2], e[3]]))
 }
 
 /// Bilinear samples of the pixels `from..to` of a row that starts at `x`, where all texels lie inside.

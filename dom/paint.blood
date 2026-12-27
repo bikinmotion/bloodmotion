@@ -1433,8 +1433,8 @@ pub fn Painter.grad_tiles(mut o: Painter, g: Grad, st: Style, mat: kilat.geom.Ma
         // A tile that nearly fills its axis is stretched to fill it.
         let (px0, py0) = (tw + gx, th + gy)
         let (kx, ky) = (if std.f32.abs(tw - show.w) <= 0.5 { show.w / tw } else { 1.0 }, if std.f32.abs(th - show.h) <= 0.5 { show.h / th } else { 1.0 })
-        let k = tile_scale(o.filled_at(mat))
-        let (iw, ih) = (most(1.0, std.f32.ceil(px0 * kx * k)), most(1.0, std.f32.ceil(py0 * ky * k)))
+        let (sx, sy) = tile_scale(o.filled_at(mat))
+        let (iw, ih) = (most(1.0, std.f32.ceil(px0 * kx * sx)), most(1.0, std.f32.ceil(py0 * ky * sy)))
         let scene = kilat.gfx.Scene.new()
         scene.ops.push(.Box { rect: kilat.gfx.RRect { x: 0.0, y: 0.0, w: tw, h: th }, mat: kilat.geom.Mat.scale(iw / px0, ih / py0), paint: grad_paint(g, 0.0, 0.0, tw, th, st.inh.color) })
         let id = o.tile(grad_key(g, tw, th, iw, ih, st.inh.color), move scene, iw.to_u32(), ih.to_u32())
@@ -1450,8 +1450,11 @@ pub fn Painter.filled_at(o: Painter, mat: kilat.geom.Mat) -> kilat.geom.Mat {
     let .Some(back) = r.wide.invert() else { return kilat.geom.Mat.scale(kx, ky) }
     kilat.geom.Mat.mul(kilat.geom.Mat.scale(kx, ky), back.mul(Wide.of(mat)).level().slim())
 }
-/// Pixels per unit, for pictures drawn ahead of time.
-pub fn tile_scale(m: kilat.geom.Mat) -> f32 { let s = std.f32.sqrt(std.f32.abs(m.a * m.d - m.b * m.c)); if s > 0.01 && s < 64.0 { s } else { 1.0 } }
+/// Pixels per unit across and down, for pictures drawn ahead of time.
+pub fn tile_scale(m: kilat.geom.Mat) -> (f32, f32) {
+    let (x, y) = (std.f32.hypot(m.a, m.b), std.f32.hypot(m.c, m.d))
+    (if x > 0.01 && x < 64.0 { x } else { 1.0 }, if y > 0.01 && y < 64.0 { y } else { 1.0 })
+}
 priv fn grad_key(g: Grad, w: f32, h: f32, iw: f32, ih: f32, now: kilat.gfx.Color) -> str {
     let k: str = "${g.mixing.space} ${g.mixing.hue} $w $h $iw $ih ${g.curve is .Linear} ${g.curve is .Radial} ${g.repeat} ${g.angle} ${g.to_x} ${g.to_y} ${g.circle} ${g.extent} ${g.rx.px} ${g.rx.pct} ${g.ry.px} ${g.ry.pct} ${g.x.px} ${g.x.pct} ${g.y.px} ${g.y.pct}"
     for s in g.stops { let c = solid(s.color, now); k.push(" ${c.r},${c.g},${c.b},${c.a}@${s.at.kind},${s.at.px},${s.at.pct}") }
@@ -1715,7 +1718,7 @@ priv fn Painter.word_box(o: Painter, l: Layout, f: Fonts, b: u32, fr: Frag, t: I
             let q = o.ink_boxes[g.ink.to_u64()]
             if !q.empty() { ink = ink.join(Hull { x0: q.x0 * k, y0: q.y0 * k, x1: q.x1 * k, y1: q.y1 * k }.whole().slide(pen + g.dx, base + g.dy)) }
         }
-        pen += g.adv + (if fr.extra > 0.0 && bx.text.byte(g.at.to_u64()) == ' ' { fr.extra } else { 0.0 })
+        pen += g.adv + (if fr.extra > 0.0 && opens(bx.text, g.at.to_u64()) { fr.extra } else { 0.0 })
     }
     if ink.empty() { return own }
     if t.stroke_w > 0.0 { ink = ink.grow(t.stroke_w / 2.0, t.stroke_w / 2.0) }
@@ -1752,7 +1755,7 @@ priv fn Painter.signs(mut o: Painter, l: Layout, f: Fonts, t: Inh, fr: Frag, x: 
         let c = next_char(bx.text, mut i)
         if takes_sign(c) { o.shaped(f, m.list, 0, m.list.len(), half, pen + (wide_ - t.letter) / 2.0 - m.mid, at, 0.0, t.sign, mat, .Solid(color)) }
         pen += wide_
-        if c == 32 { pen += fr.extra }
+        if fr.extra > 0.0 && opens(bx.text, byte.to_u64()) { pen += fr.extra }
     }
 }
 /// Spaces and punctuation go without.
@@ -1814,7 +1817,7 @@ pub fn Painter.shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, to: u64
             o.ops.push(.Picture { image: o.pics[g.pic.to_u64()], sx: 0.0, sy: 0.0, sw: e.image.w.to_f32(), sh: e.image.h.to_f32(), to: kilat.gfx.RRect { x: px + e.left * s, y: py - e.top * s, w: e.image.w.to_f32() * s, h: e.image.h.to_f32() * s }, smooth: true, alpha: paint_alpha(paint), mat: m, blend: .Over })
         } else if g.ink != NONE { glyphs.push(kilat.gfx.Glyph { outline: o.inks[g.ink.to_u64()], x: pen + g.dx, y: y + g.dy }) }
         pen += g.adv
-        if extra > 0.0 && text.byte(g.at.to_u64()) == ' ' { pen += extra }
+        if extra > 0.0 && opens(text, g.at.to_u64()) { pen += extra }
     }
     o.flush_part(f, face, t, part, mat, paint, mut glyphs)
 }
@@ -1873,7 +1876,7 @@ pub fn Painter.stroke_shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, 
             if !t.rough || !o.edges(f, [one], scale, t.size * g.part, kilat.gfx.Stroke { width: wide, join, miter }, false, fc.fake_slant, mat, paint) { o.stroke_glyph(f, one, scale, wide, join, fc.fake_slant, mat, paint) }
         }
         pen += g.adv
-        if extra > 0.0 && text.byte(g.at.to_u64()) == ' ' { pen += extra }
+        if extra > 0.0 && opens(text, g.at.to_u64()) { pen += extra }
     }
 }
 
@@ -1926,7 +1929,7 @@ priv fn Painter.deco_beside(mut o: Painter, l: Layout, f: Fonts, st: Style, fr: 
             let k = lu(st.inh.size * g.part) / face.units
             if ink_between(f.paths[g.ink.to_u64()], (band.0 - g.dy) / k, (band.1 - g.dy) / k, if face.fake_slant { 0.25 } else { 0.0 }) is .Some(q) { holes.push((pen + g.dx + q.0 * k - far, pen + g.dx + q.1 * k + far)) }
         }
-        pen += g.adv + (if fr.extra > 0.0 && bx.text.byte(g.at.to_u64()) == ' ' { fr.extra } else { 0.0 })
+        pen += g.adv + (if fr.extra > 0.0 && opens(bx.text, g.at.to_u64()) { fr.extra } else { 0.0 })
     }
     if holes.len() == 0 { o.deco_line(st.deco_line, x0, top, fr.w, thick, far_off, color, mat); return }
     holes.sort_by { a, b => (a.0 * 64.0).to_i32().cmp((b.0 * 64.0).to_i32()) }

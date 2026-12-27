@@ -108,6 +108,7 @@ pub fn Page.renew(mut p: Page) {
     p.links = Map.new()
     p.shifts.clear()
     p.soft.clear()
+    p.softened.clear()
     p.deep.clear()
     p.waves.clear()
     p.paint.images.by_node = Map.new()

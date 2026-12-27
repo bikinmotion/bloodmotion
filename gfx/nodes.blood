@@ -41,6 +41,19 @@ fn reach_of(nodes: [FilterNode], sx: f32, sy: f32) -> (i32, i32) {
     (x, y)
 }
 /// Whether a filter can color pixels far from its input.
+/// How many pixels before a tile a filter needs for it, across and down, and whether it blurs so much that no single pixel can be told.
+fn before_of(nodes: [FilterNode], sx: f32, sy: f32) -> (i32, i32, bool) {
+    let (x, y, soft) = (0i32, 0i32, false)
+    for n in nodes {
+        match n.op {
+            .Blur { sx: a, sy: b } => { x += ceil_px(3.0 * a * sx); y += ceil_px(3.0 * b * sy); if a * sx > 1.5 || b * sy > 1.5 { soft = true } }
+            .DropShadow { dx, dy, sx: a, sy: b, .. } => { x += std.num.max(ceil_px((dx + 3.0 * a) * sx) + 1, 0); y += std.num.max(ceil_px((dy + 3.0 * b) * sy) + 1, 0) }
+            .Offset { dx, dy } => { x += std.num.max(ceil_px(dx * sx), 0); y += std.num.max(ceil_px(dy * sy), 0) }
+            _ => {}
+        }
+    }
+    (x, y, soft)
+}
 fn fills(nodes: [FilterNode]) -> bool {
     for n in nodes { if n.fills() { return true } }
     false

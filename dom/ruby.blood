@@ -14,12 +14,13 @@ pub fn Layout.ruby(mut l: Layout, d: Doc, mut c: Cascade, b: u32, sid: u32) {
     for x in kids {
         if !l.is_over(d, x) { held.push(x); continue }
         let column = c.own(Style { inh: Inh { align: .Center, indent: Len {}, ..inh.clone() }, inner: .Root }, sid)
-        let low = c.own(Style { inh: Inh { align: .Center, indent: Len {}, line_kind: 0, wrap: false, ..inh.clone() }, inline: false }, sid)
+        let low = c.own(Style { inh: Inh { align: .Around, align_last: .Auto, indent: Len {}, wrap: false, ..inh.clone() }, inline: false }, sid)
         let from = l.boxes[x.to_u64()].style
         let st = c.pool[from.to_u64()].clone()
         st.inline = false
         st.inner = .Root
-        st.inh.align = .Center
+        st.inh.align = .Around
+        st.inh.align_last = .Auto
         st.inh.wrap = false
         let high = c.own(st, from)
         let q = l.add(b, Bx { node: NONE, style: column, kind: .Block })
@@ -57,6 +58,51 @@ priv fn Layout.has_before(l: Layout, b: u32) -> bool {
 }
 /// Where an em begins over the baseline, in the middle of what the font takes for a line.
 priv fn em_top(m: kilat.font.Metrics) -> f32 { (m.ascent - m.descent + 1.0) / 2.0 }
+/// What the last line of a box so far leaves free under the em of its text.
+pub fn Layout.left_under(l: Layout, st: Style, f: Fonts, i: u64) -> f32 {
+    let n = l.boxes[i].lines.len()
+    let list = l.boxes[i].list
+    if n == 0 || list == NONE || f.lists[list.to_u64()].len() == 0 { return 0.0 }
+    let line = l.boxes[i].lines[n - 1]
+    let under = st.inh.size - std.f32.round(em_top(f.faces[f.lists[list.to_u64()][0].to_u64()].metrics) * st.inh.size)
+    most(0.0, line.y + line.h - line.base - under)
+}
+/// Chrome sizes an absolute box without a height, and the children of a flex box, before it knows what stands over them. Small letters find no free room there.
+pub fn Layout.stands_apart(l: Layout, s: Vec<Style>, b: u32) -> bool {
+    if l.is_item(s, b) { return true }
+    let k = b
+    while k != NONE {
+        let x: view Bx = l.boxes[k.to_u64()]
+        let st: view Style = s[x.style.to_u64()]
+        if x.out { return st.h.is_auto() }
+        if st.float != 0 || st.inline || l.is_item(s, k) { return false }
+        k = x.parent
+    }
+    false
+}
+/// Between how many letters the words of a column spread.
+priv fn Layout.gaps_of(l: Layout, f: Fonts, b: u32, text: u32) -> u32 {
+    let said = l.said(b).trim()
+    let list = f.shaped[text.to_u64()].list
+    let c: u32 = 0
+    for k in 0..list.len() { if k + 1 < list.len() && opens(said, list[k].at.to_u64()) { c += 1 } }
+    c
+}
+/// The same for the end of the block before, and what its margin is wider than the one of this block.
+pub fn Layout.left_before(l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> f32 {
+    let up = l.boxes[b.to_u64()].parent
+    if up == NONE { return 0.0 }
+    let before = NONE
+    let k = l.boxes[up.to_u64()].first
+    while k != NONE && k != b { let x: view Bx = l.boxes[k.to_u64()]; if x.kind == .Block && !x.out && s[x.style.to_u64()].float == 0 { before = k }; k = x.next }
+    if before == NONE { return 0.0 }
+    let more = most(0.0, l.boxes[before.to_u64()].margin[2] - most(0.0, l.boxes[b.to_u64()].margin[0]))
+    while before != NONE && edges(l.boxes[before.to_u64()], 2) == 0.0 {
+        if l.boxes[before.to_u64()].inline_ctx { return more + l.left_under(s[l.boxes[before.to_u64()].style.to_u64()], f, before.to_u64()) }
+        before = l.boxes[before.to_u64()].last
+    }
+    more
+}
 /// Small letters take the room of their em, right on top of the em of the words. Wide ones reach half of theirs over the text beside them.
 pub fn Page.size_rubies(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     for x in p.lay.rubies.clone() {
@@ -68,18 +114,20 @@ pub fn Page.size_rubies(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.me
         let (asc, _, _) = p.fonts.height(la, low.inh.size)
         let (a, d, _) = p.fonts.height(ha, high.inh.size)
         let size = high.inh.size
+        let over = p.fonts.shape(p.files, ha, high.inh, p.lay.said(x.1).trim())
+        let under = p.fonts.shape(p.files, la, low.inh, p.lay.said(x.2).trim())
+        let (lead, taller) = lead_of(low, p.fonts, la, under)
         high.inh.line_kind = 2
         high.inh.line = 2.0 * std.f32.round(em_high * size) - a + d
         high.border_box = false
         high.h = px(size)
-        high.margin[2] = px(em_low * low.inh.size - asc)
-        p.lay.boxes[q].above = most(0.0, em_low * low.inh.size + size - asc)
-        let over = p.fonts.shape(p.files, ha, high.inh, p.lay.said(x.1).trim())
-        let under = p.fonts.shape(p.files, la, low.inh, p.lay.said(x.2).trim())
+        high.margin[2] = px(em_low * low.inh.size - asc - lead - taller)
+        p.lay.boxes[q].above = most(0.0, em_low * low.inh.size + size - asc - taller)
         let more = p.fonts.shaped[over.to_u64()].width - p.fonts.shaped[under.to_u64()].width
         if more > 0.0 {
             let st = p.cascade.pool[p.lay.boxes[q].style.to_u64()].clone()
-            let by = least(more / 2.0, size / 2.0)
+            // Text beside it reaches in only as far as the words leave their end free.
+            let by = least(least(more / 2.0 / (1 + p.lay.gaps_of(p.fonts, x.2, under)).to_f32(), low.inh.size), size / 2.0)
             st.margin[1] = px(-by)
             if p.lay.has_before(x.0) { st.margin[3] = px(-by) }
             p.lay.boxes[q].style = p.cascade.own(st, p.lay.boxes[q].style)

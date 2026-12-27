@@ -28,6 +28,7 @@ border-image 0.998064
 borders 0.999650
 box-reflect 0.998294
 boxes-as-in-films 0.999917
+boxes-asked-after-each-change 0.999995
 broken-image 0.999570
 canvas-blend 0.999532
 canvas-filters 0.999282
@@ -67,7 +68,7 @@ css-nesting 0.999974
 css-property 0.999999
 details 0.999549
 displace-on-boxes 0.999999
-dots-turned-and-scaled 0.972596
+dots-turned-and-scaled 0.999885
 drawing-files-are-strict 0.997938
 drawing-in-the-turn-of-a-tween 1.000000
 drawings-without-lengths-as-masks 0.998792
@@ -140,6 +141,7 @@ gradient-inside-a-border 1.000000
 gradient-tiles 0.999947
 gradient-under-a-round-border 0.999206
 gradients 0.999770
+gradients-in-filters 1.000000
 gradients-in-tiles 0.99973
 grain-filters 0.999879
 grain-svg 0.999978
@@ -188,6 +190,8 @@ moved-box-fractions 0.999937
 names-twice-in-clips 1.000000
 names-twice-mounted 1.000000
 nearer-without-a-tilt 0.999349
+neighbours-from-the-end 1.000000
+neighbours-that-come-and-go 1.000000
 noise-background-on-layer 0.999744
 noise-background-opacity 0.999430
 noise-in-a-turned-filter 0.999713
@@ -218,10 +222,10 @@ progress-follows-the-film 1.000000
 quotation-marks 0.999329
 right-to-left 0.999805
 rows-as-wide-as-what-they-hold 0.999876
-ruby 0.911305
+ruby 0.998716
 safe-end 0.999995
 same-name-as-a-drawing 0.999618
-scaled-pattern 0.994898
+scaled-pattern 0.999975
 script-apis 1.000000
 scripts-of-the-body-are-one 1.000000
 seek-anime 0.999998
@@ -242,6 +246,7 @@ shrunk-to-nothing 0.999677
 sizes-by-the-last-digit 0.999868
 sizes-that-ignore-the-content 1.000000
 spaces-at-the-end-of-a-line 0.999952
+spread-between-square-letters 0.999623
 static-place 0.999995
 steps-beside-a-moment 1.000000
 sticky 0.998880

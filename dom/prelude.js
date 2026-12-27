@@ -21,10 +21,12 @@ const H = (...a) => {
 };
 // Sizes hold until the next layout, and what is computed for an element until its style is worked out again. The engine says which ones were.
 let cssAt = -1, boxAt = -1, boxes = -1, sheets = 0;
-const since = deep => {
-  if (deep ? boxAt === world : cssAt === world) return;
-  const a = R(SINCE, deep ? 1 : 0); cssAt = world; if (deep) boxAt = world; boxes = a[0];
+// `el` and `p`: only as far as this value needs it. Says whether the layout was brought up to date.
+const since = (deep, el, p) => {
+  if (deep ? boxAt === world : cssAt === world) return deep;
+  const a = el ? R(SINCE, 2, el._id, p) : R(SINCE, deep ? 1 : 0), laid = deep && a[0] >= 0; cssAt = world; if (laid) boxAt = world; if (a[0] >= 0) boxes = a[0];
   if (a[1]) sheets++; else for (let i = 2; i < a.length; i++) { const e = seen.get(a[i]); if (e) e._css = undefined; }
+  return laid;
 };
 const BOXED = /^(width|height|top|right|bottom|left|transform|transform-origin|perspective-origin|margin.*|padding.*|inset.*|inline-size|block-size|grid-template.*|min-width|min-height)$/, PASSED = /^(--|font|text-align|text-transform|white-space|list-style|direction$|cursor$|pointer-events$|paint-order$|stroke-line|text-anchor$)/, sorts = new Map();
 // 0: only the engine knows, 1: from the style alone, 2: from the layout too.
@@ -358,7 +360,7 @@ const computed = (el, pseudo) => pseudo ? looks(el, pseudo) : el._looks ??= look
 const looks = (el, pseudo) => {
   const base = Object.create(Styles.prototype), at = !pseudo ? 0 : /before/.test(pseudo) ? 1 : 2;
   const get = p => { if (at) return R(COMPUTED, el._id, p, at);
-    const sort = sortOf(p); if (sort) { since(sort === 2); let c = el._css; if (!c || c.at !== sheets) c = el._css = { at: sheets, m: new Map(), boxes: -1, b: null }; let m = c.m; if (sort === 2) { if (c.boxes !== boxes) { c.boxes = boxes; c.b = new Map(); } m = c.b; } let v = m.get(p); if (v === undefined) m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; }
+    const sort = sortOf(p); if (sort) { const laid = sort === 2 ? since(true, el, p) : since(false); let c = el._css; if (!c || c.at !== sheets) c = el._css = { at: sheets, m: new Map(), boxes: -1, b: null }; let m = c.m; if (laid) { if (c.boxes !== boxes) { c.boxes = boxes; c.b = new Map(); } m = c.b; } let v = m.get(p); if (v === undefined) m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; }
     let c = el._read; if (!c || c.at !== world) c = el._read = { at: world, m: new Map() }; let v = c.m.get(p); if (v === undefined) c.m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; };
   def(base, { getPropertyValue: p => get(kebab(String(p))), getPropertyPriority: () => '', item: () => '' });
   return new Proxy(base, {

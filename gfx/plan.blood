@@ -347,15 +347,17 @@ fn box_form(b: RRect, m: kilat.geom.Mat) -> Form {
     .Box { x0: std.f32.min(xa, xb), y0: std.f32.min(ya, yb), x1: std.f32.max(xa, xb), y1: std.f32.max(ya, yb) }
 }
 
-fn Planner.reach(p: Planner, form: Form) -> Area {
+fn Planner.reach(p: Planner, form: Form) -> Area { p.plan.reach(form, p.room()) }
+/// What a form covers without its clips, or `other` where it does not say.
+fn Plan.reach(p: Plan, form: Form, other: Area) -> Area {
     match form {
-        .Path { from, to, .. } => seg_area(p.plan.segs[from..to])
-        .Walk { i } => p.plan.walks[i].box
-        .Crisp { from, to } => seg_area(p.plan.segs[from..to])
-        .Hair { from, to, share: _ } => seg_area(p.plan.segs[from..to]).grow(1, 1)
+        .Path { from, to, .. } => seg_area(p.segs[from..to])
+        .Walk { i } => p.walks[i].box
+        .Crisp { from, to } => seg_area(p.segs[from..to])
+        .Hair { from, to, share: _ } => seg_area(p.segs[from..to]).grow(1, 1)
         .Box { x0, y0, x1, y1 } => Area { x0: floor_px(x0), y0: floor_px(y0), x1: ceil_px(x1), y1: ceil_px(y1) }
-        .Shade { i } => p.plan.shades[i].area
-        _ => p.room()
+        .Shade { i } => p.shades[i].area
+        _ => other
     }
 }
 
