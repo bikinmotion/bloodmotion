@@ -1,0 +1,36 @@
+# The WebGL driver of Windows, built by hand only: from the same sources and with the same changes as `gl/driver.py` makes that of Linux. It takes 45 minutes. What it leaves goes into gl/driver/windows.
+name: driver
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { PYTHONUTF8: '1', DEPOT_TOOLS_WIN_TOOLCHAIN: '0', DEPOT_TOOLS_UPDATE: '0' }
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      - run: git config --global core.autocrlf false; git config --global core.longpaths true; git config --global user.email a@b.c; git config --global user.name a
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Sources
+        run: |
+          python - <<'P'
+          import ast
+          want = {}
+          for n in ast.parse(open('gl/driver.py').read()).body:
+              if isinstance(n, ast.Assign) and n.targets[0].id in ('ANGLE', 'DROP', 'GCLIENT', 'EDIT', 'ARGS'): exec(compile(ast.Module([n], []), 'driver', 'exec'), want)
+          for name, text in dict(rev=want['ANGLE'], gclient=want['GCLIENT'], edit=want['EDIT'], args=want['ARGS'] + 'angle_enable_d3d9=false\nangle_enable_d3d11=false\n').items(): open('D:/angle.' + name, 'w').write(text)
+          P
+          git clone -q --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git /d/depot; mkdir /d/angle; cd /d/angle; git init -q; git remote add origin https://chromium.googlesource.com/angle/angle.git
+          git fetch -q --depth 1 origin "$(cat /d/angle.rev)"; git checkout -q FETCH_HEAD; cp /d/angle.gclient .gclient; export PATH="/d/depot:$PATH"
+          (cd /d/depot; cmd //c "bootstrap\\win_tools.bat" 2>&1 | tail -3); cmd //c "D:\\depot\\gclient.bat sync -D --no-history --shallow -j 8" 2>&1 | tail -5
+      - name: Build
+        run: |
+          cd /d/angle; export PATH="/d/depot:$PATH"
+          # These machines have the SDK before the one Chrome is built with. ANGLE uses nothing that is new in it.
+          grep -rlF '10.0.28000' build --include=*.py --include=*.gn --include=*.gni > /d/sdk.txt; xargs sed -i 's/10\.0\.28000/10.0.26100/g' < /d/sdk.txt; sed -i -E 's/NTDDI_WIN11_[A-Z0-9]+/NTDDI_WIN11_GE/g' build/config/win/BUILD.gn
+          python /d/angle.edit; mkdir -p out/R /d/gl; cp /d/angle.args out/R/args.gn; cmd //c "D:\\depot\\gn.bat gen out/R" 2>&1 | tail -5
+          third_party/ninja/ninja.exe -C out/R libEGL.dll libGLESv2.dll vk_swiftshader.dll vulkan-1.dll > /d/ninja.log 2>&1 || { grep -E 'error|FAILED' /d/ninja.log | head -50; exit 1; }
+          cp out/R/{libEGL,libGLESv2,vk_swiftshader,vulkan-1}.dll out/R/vk_swiftshader_icd.json /d/gl/; sha256sum /d/gl/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: driver-windows, path: 'D:/gl', if-no-files-found: error }
