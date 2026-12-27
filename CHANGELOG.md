@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Smoothed textures in WebGL** come out with the last bits that they have in HyperFrames. They were off by up to 5 / 65536, which shows where a shader makes small steps large.
+- **Containers that may use only a part of the processors** (`docker run --cpus`, or a machine that is rented out in parts) get as many drawing processes as that part has, not as many as the whole machine. On a machine with 128 processors of which 15 may be used, a film of 8 seconds took 3.9 seconds in place of 8.3 as a draft, and 6.2 in place of 12.4 at `standard`. `doctor` says the number too ([#8](https://github.com/bikinmotion/bloodmotion/pull/8)).
 
 ## 0.4.0
 
