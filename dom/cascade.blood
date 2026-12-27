@@ -2,6 +2,7 @@ namespace kilat.dom
 
 const UA: str = "html,body,div,p,section,article,header,footer,main,nav,aside,figure,figcaption,h1,h2,h3,h4,h5,h6,ul,ol,menu,dl,dt,dd,pre,blockquote,form,fieldset,hr,address,center,details,summary{display:block}details>summary:first-of-type{display:list-item;counter-increment:list-item 0;list-style:disclosure-closed inside}details[open]>summary:first-of-type{list-style-type:disclosure-open}
 head,script,style,template,title,meta,link,base,audio,source,track,noscript{display:none}
+dialog{display:block;position:absolute;inset-inline:0;width:fit-content;height:fit-content;margin:auto;border:solid;padding:1em;color:#000;background:#fff}dialog:not([open]){display:none}
 body{margin:8px}p,blockquote,ul,ol,menu,dl,pre,figure{margin-top:1em;margin-bottom:1em}blockquote,figure{margin-left:40px;margin-right:40px}
 h1{font-size:2em;margin:.67em 0;font-weight:bold}h2{font-size:1.5em;margin:.83em 0;font-weight:bold}h3{font-size:1.17em;margin:1em 0;font-weight:bold}h4{margin:1.33em 0;font-weight:bold}h5{font-size:.83em;margin:1.67em 0;font-weight:bold}h6{font-size:.67em;margin:2.33em 0;font-weight:bold}
 ul,ol,menu{padding-inline-start:40px}ul ul,ol ul{list-style-type:circle}ul ul ul,ul ol ul,ol ul ul,ol ol ul{list-style-type:square}ul ul,ul ol,ol ul,ol ol{margin-top:0;margin-bottom:0}ol{list-style-type:decimal}li{display:list-item}dd{margin-inline-start:40px}
@@ -831,8 +832,8 @@ pub fn Cascade.set_all(mut c: Cascade, mut st: Style, list: Vec<Decl>, up: u32, 
     for x in list {
         if x.prop == "font-size" { continue }
         if x.prop == "line-height" { apply(mut st, x.prop, x.value, here); continue }
-        if is_wide(x.value) { c.set_wide(mut st, x, up); continue }
         let size = st.inh.size
+        if is_wide(x.value) { let sized = st.inh.sized; c.set_wide(mut st, x, up); st.inh.size = size; st.inh.sized = sized; continue }
         if !apply_early(mut st, x.prop, x.value, parent, u) { apply(mut st, x.prop, x.value, here) }
         st.inh.size = size
     }
@@ -877,8 +878,8 @@ priv fn Cascade.set_zoomed(mut c: Cascade, mut st: Style, list: Vec<Decl>, up: u
     for x in list {
         if x.prop == "font-size" || x.prop == "zoom" { continue }
         if x.prop == "line-height" { apply(mut st, x.prop, x.value, here); continue }
-        if is_wide(x.value) { c.set_wide(mut st, x, up); continue }
         let size = st.inh.size
+        if is_wide(x.value) { let sized = st.inh.sized; c.set_wide(mut st, x, up); st.inh.size = size; st.inh.sized = sized; continue }
         if !apply_early(mut st, x.prop, x.value, above, u) { apply(mut st, x.prop, x.value, here) }
         st.inh.size = size
     }

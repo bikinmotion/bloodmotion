@@ -704,6 +704,39 @@ priv fn Page.has_sheet(p: Page, n: u32) -> bool {
     false
 }
 
+/// For a program that changes the page itself, without scripts: the markup inside `n`, one attribute, one declaration of its own style, its text.
+pub fn Page.write(mut p: Page, n: u32, html: str) {
+    p.placed.clear()
+    let t = if html.len() > 200 { p.files.take_blobs(html) } else { html }
+    if p.has_sheet(n) { p.sheet_old = true }
+    p.doc.clear(n)
+    p.doc.parse(n, t)
+    if p.has_sheet(n) { p.sheet_old = true }
+    p.touch(n)
+}
+pub fn Page.put(mut p: Page, n: u32, name: str, value: str) {
+    if p.doc.has(n, name) && name != "style" { if p.doc.attr(n, name) == value { return } }
+    p.placed.clear()
+    let old = p.doc.attr(n, name)
+    p.doc.set_attr(n, name, value)
+    p.attr_changed(n, name, old)
+}
+pub fn Page.dress(mut p: Page, n: u32, prop: str, value: str) {
+    p.placed.clear()
+    let list = p.doc.nodes[n.to_u64()].inline.clone()
+    put_decl(mut list, prop, value, false)
+    p.doc.restyle(n, list)
+    p.spread(n, p.asked.lookup("[style") ?? 0)
+}
+pub fn Page.words(mut p: Page, n: u32, t: str) {
+    p.placed.clear()
+    let k = p.doc.nodes[n.to_u64()].first
+    if k != NONE { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t.clone(); p.shifts.push(n) }; return } }
+    p.doc.clear(n)
+    if t != "" { let q = p.doc.make_text(t); p.doc.append(n, q) }
+    p.touch(n)
+}
+
 priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     let op = kilat.js.num(0).to_u32()
     let n = id_arg(1)
