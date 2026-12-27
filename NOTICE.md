@@ -12,7 +12,7 @@ Copyright 2026 Ginanjar Noviawan. Licensed under the Apache License, Version 2.0
 | Hinting in `font/hint*.blood` follows `skrifa` 0.48 of Fontations, which follows the auto-hinter and the CFF engine of FreeType. Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved | `font/` | Apache-2.0 (skrifa, also MIT), FreeType Licence, see `font/FTL.TXT` |
 | JavaScriptCore from WebKitGTK 4.1, the unchanged Debian library, linked at run time | `js/vendor/jsc/` | LGPL-2.1 and BSD, see `js/vendor/jsc/LICENSE` |
 | The headers of EGL and OpenGL ES by the Khronos Group | `gl/include/` | MIT and Apache-2.0 |
-| Fonts: Archivo Black, EB Garamond, IBM Plex Mono, Inter, JetBrains Mono, Lato, League Gothic, Montserrat, Nunito, Open Sans, Oswald, Outfit, Playfair Display, Poppins, Roboto, Source Code Pro, Space Mono, Noto Color Emoji by Google. Unbounded in the test pages | `fonts/`, `tests/pages/` | SIL Open Font License 1.1, Roboto and Open Sans also Apache-2.0 in older releases |
+| Fonts: Archivo Black, EB Garamond, IBM Plex Mono, Inter, JetBrains Mono, Lato, League Gothic, Montserrat, Nunito, Open Sans, Oswald, Outfit, Playfair Display, Poppins, Roboto, Source Code Pro, Space Mono, Noto Color Emoji by Google. Plus Jakarta Sans and Unbounded in the test pages | `fonts/`, `tests/pages/` | SIL Open Font License 1.1, Roboto and Open Sans also Apache-2.0 in older releases |
 
 The rasterizer follows the published behaviour of Skia and Blink so that pictures match Chrome. It is written from scratch in Blood.
 

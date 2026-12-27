@@ -26,8 +26,10 @@ row(490, c => { c.lineWidth = 1; c.strokeText(T, 0, 0); });
 row(520, c => { c.lineWidth = 0.4; c.strokeText(T, 0, 0); });
 row(550, c => { c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = '#c40'; c.strokeText(T, 0, 0); c.fillText(T, 0, 0); });
 row(580, (c, f) => { c.font = '700 19px ' + f; c.fillText(T, 0, 0); });
-row(604, (c, f) => { c.font = 'italic 19px ' + f; c.fillText(T, 0, 0); });
-row(628, (c, f) => { c.font = 'italic 700 19px ' + f; c.fillText(T, 0, 0); });
+// Not every machine has the italics of DejaVu Serif. IPAGothic has none anywhere, so its letters are always leaned.
+const lean = f => /DejaVu/.test(f) ? 'IPAGothic' : f;
+row(604, (c, f) => { c.font = 'italic 19px ' + lean(f); c.fillText(T, 0, 0); });
+row(628, (c, f) => { c.font = 'italic 700 19px ' + lean(f); c.fillText(T, 0, 0); });
 row(652, (c, f) => { c.font = 'small-caps 19px ' + f; c.fillText(T, 0, 0); });
 row(676, c => { c.textAlign = 'center'; c.fillText(T, 150, 0); });
 row(700, c => { c.textBaseline = 'middle'; c.fillText(T, 0, 0); });

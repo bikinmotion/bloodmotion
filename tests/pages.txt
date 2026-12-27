@@ -161,11 +161,11 @@ layer-edges-one-way 0.999326
 layout-that-moves 0.999955
 lengths-with-math 0.999992
 letters-in-frames-and-drawings 0.999182
-letters-measured-on-canvases 0.993520
+letters-measured-on-canvases 0.994228
 letters-of-a-drawing-in-a-layer 0.999194
 letters-on-canvases-by-size 1.000000
-letters-on-canvases-moved-and-turned 0.999908
-letters-on-canvases-of-other-fonts 0.999945
+letters-on-canvases-moved-and-turned 0.999910
+letters-on-canvases-of-other-fonts 0.999912
 letters-on-canvases-with-edges 0.999757
 letters-that-are-bars 0.995252
 lib-anime 0.999997
