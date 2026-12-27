@@ -92,6 +92,7 @@ font-face-descriptors 0.999716
 font-face-weight 0.997601
 font-fallback 0.987677
 font-families 0.995870
+fonts-from-bytes 0.999597
 font-shorthand-over-many-lines 0.999914
 font-size-hundredths 0.999648
 font-variable-that-names-a-kind 0.999976
