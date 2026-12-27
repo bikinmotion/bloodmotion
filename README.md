@@ -43,7 +43,7 @@ irm https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.
 
 You also need [ffmpeg](https://ffmpeg.org): `sudo apt install ffmpeg` or `brew install ffmpeg`. On Fedora take the one from [RPM Fusion](https://rpmfusion.org), because Fedora's own cannot write H.264 above draft quality. It reads video files and encodes everything above draft quality. `bloodmotion doctor` says whether anything is missing.
 
-The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.3.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
+The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.4.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
 
 What does not work yet: pages with WebGL on macOS, pages with WebGPU anywhere but on Linux with x86-64, Macs with an Intel processor, and a Windows program without WSL2.
 

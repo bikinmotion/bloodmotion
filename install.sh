@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs bloodmotion for this user, on Linux (x86-64, arm64) and macOS (Apple silicon):
 #   curl -fsSL https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.sh | sh
-# BLOODMOTION_VERSION=0.3.0 takes that version, BLOODMOTION_HOME and BLOODMOTION_BIN name other folders. Running it again updates.
+# BLOODMOTION_VERSION=0.4.0 takes that version, BLOODMOTION_HOME and BLOODMOTION_BIN name other folders. Running it again updates.
 set -eu
 main() {
   repo=https://github.com/bikinmotion/bloodmotion
