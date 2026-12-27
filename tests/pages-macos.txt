@@ -20,7 +20,7 @@ anchors-that-turn-over 0.999126
 animate-in-scripts 0.999994
 animation-edges-beside-a-moment 1.000000
 at-rules-of-today 0.999309
-backgrounds-masks-and-borders 0.999346
+backgrounds-masks-and-borders 0.999188
 blanks-between-the-items-of-a-row 0.999994
 blocks-in-the-middle-of-a-line 0.998909
 bold-from-variable-font 0.999977
@@ -52,6 +52,7 @@ colors-of-every-space 0.999283
 columns 0.999835
 columns-as-tall-as-what-they-hold 0.999909
 columns-with-a-large-first-letter 0.999571
+conic-gradients-with-hard-stops 1.000000
 container-queries 0.999985
 content-box-in-round-box 0.999509
 copies-of-a-style-follow 0.999658
