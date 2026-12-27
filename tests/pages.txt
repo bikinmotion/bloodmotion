@@ -236,6 +236,7 @@ seek-lottie 0.999993
 seek-three 1.000000
 selectors-more 0.999979
 selectors-of-today 0.999955
+selectors-style-by-script 0.999978
 shadow-blur-boxes 0.999635
 shadow-blur-boxes-2 0.999997
 shadow-dom 0.999746

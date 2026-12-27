@@ -1013,7 +1013,8 @@ priv fn test_ok(d: Doc, n: u32, t: Test) -> bool {
         .Tag(name) => x.tag == name || lower(x.tag) == lower(name)
         .Id(name) => d.attr_index(n, "id") is .Some(i) && x.attrs[i].value == name
         .Class(name) => { for c in x.classes { if c == name { return true } }; false }
-        .Attr { name, op, value } => d.attr_index(n, name) is .Some(i) && attr_ok(x.attrs[i].value, op, value)
+        // The text of `style` is old once a script has changed it.
+        .Attr { name, op, value } => d.attr_index(n, name) is .Some(i) && (if x.redone && name == "style" { attr_ok(decl_text(x.inline), op, value) } else { attr_ok(x.attrs[i].value, op, value) })
         .Nth { a, b, end, kind } => nth_ok(d, n, a, b, end, kind)
         .NthOf { a, b, end, list } => nth_of(d, n, a, b, end, list)
         .Any { list, not, .. } => { for s in list { if matches(d, n, s) { return !not } }; not }
