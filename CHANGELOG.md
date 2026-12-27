@@ -9,7 +9,7 @@
 - **Letters on canvases, in frames and in SVG picture files** are hinted as in Chrome, so particles made out of such letters stand where they do there. All letters have the edges Skia gives them.
 - **Gradients** have the same fine steps as in Chrome, pixel for pixel, outside of filters.
 - **Length and size of a film** are read as HyperFrames reads them, also when the page leaves them out.
-- Fewer processes when memory is short.
+- Fewer processes when memory is short, and a process leaves in the middle of its work before memory runs out.
 - **Pages that build many elements by script open faster.** Adding 10,000 circles one by one takes 0.11 seconds instead of 0.43, and 100,000 take 0.9 seconds instead of more than 80.
 - **All pieces of a film begin at once.** A film of 15 seconds takes 7 to 9 % less time, as no encoder starts late.
 - **One drawing process per real core** on Linux machines with eight cores or more and two threads per core. Memory is the limit there, and more processes only waited for it. `--workers` still sets any number.

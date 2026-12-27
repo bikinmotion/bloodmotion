@@ -217,6 +217,14 @@ fn Stage.draw_parts(mut s: Stage, o: Order, f: Shape, plan: Division) needs { st
                 let short = tight(o.seat + 1, o.most)
                 if short && !s.stopped { s.page.paint.raster.slim() }
                 s.stopped = short
+                if short && choked(o.seat + 1, o.most) {
+                    // The pieces it began are lost. Whoever begins one again finds the frames that others have drawn for it in the meantime.
+                    for q in own {
+                        for t in q.to { let _ = t.close() }
+                        rota.give_back(q.end - plan.parts[q.part].n, q.next)
+                    }
+                    break
+                }
             }
             if s.stopped { for q in own { if got is .None { got = rota.within(q.next, q.end) } } } else { got = rota.next() }
             if got is .None && s.alone { got = rota.within(0, shots.len()) }

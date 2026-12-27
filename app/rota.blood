@@ -83,6 +83,13 @@ fn Rota.within(mut r: Rota, a: u64, b: u64) -> Option<(u64, u8)> needs { kilat.j
 }
 /// Whether some unit is in this state, as far as this copy knows.
 fn Rota.has(r: Rota, state: u8) -> bool { for x in r.state { if x == state { return true } }; false }
+/// Whether some copy is still at its first unit, and has not shown yet how much memory it needs.
+fn Rota.waking(r: Rota) -> bool { for k in 0..r.state.len() { if r.state[k] == TAKEN && r.way[k] == FRESH { return true } }; false }
+/// Gives the units from `a` up to `b` back, as if nobody had begun them. The first one comes last: whoever takes it begins the piece anew, and must not find the old units behind it.
+fn Rota.give_back(mut r: Rota, a: u64, b: u64) needs { kilat.js.Vm } {
+    let k = b
+    while k > a { k -= 1; kilat.js.Vm.note(r.table, k, 0) }
+}
 /// Puts this copy's name on unit `k`, which may last so many microseconds.
 fn Rota.take(mut r: Rota, k: u64, way: u8, lasts: f64) -> bool needs { kilat.js.Vm } {
     if kilat.js.Vm.claim(r.table, k, word(TAKEN, way, false, now_us() + lasts.to_i64())) == 0 { return false }
@@ -278,6 +285,19 @@ test "a copy begins where it saves the most time, and not at all where catching 
         assert (begun_at(dir, 50000, []) ?? 0u64) == 4
         // Unit 4 is in the middle of a video, and 5 is where the next one begins.
         assert (begun_at(dir, 50000, [0.0, 0.0, 0.0, 0.0, 100000.0]) ?? 0u64) == 5
+        let _ = kilat.media.output("rm -r ${kilat.media.quoted(dir)}")
+    }
+}
+test "units given back are there for others" {
+    provide { std.sys.Host, kilat.js.Vm, kilat.media.Pipe } {
+        let dir = kilat.media.output("mktemp -d").trim().clone()
+        let .Some(a) = (try Rota.new("$dir/b", six_each(12, .Some((6, 0))))).ok() else { assert false; return }
+        let .Some(b) = (try Rota.new("$dir/b", six_each(12, .Some((0, 0))))).ok() else { assert false; return }
+        for i in 6..9u64 { assert a.next() is .Some(u) && u.0 == i; a.look(); assert a.waking() == (i == 6); a.done(i, if i == 6 { FRESH } else { FLOWED }, false, 1000) }
+        for i in 0..6u64 { assert b.next() is .Some(u) && u.0 == i }
+        a.give_back(6, 9)
+        for i in 6..12u64 { assert b.next() is .Some(u) && u.0 == i }
+        assert b.next() is .None
         let _ = kilat.media.output("rm -r ${kilat.media.quoted(dir)}")
     }
 }
