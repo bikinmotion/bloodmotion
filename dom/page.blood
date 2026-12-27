@@ -744,6 +744,38 @@ pub fn Page.words(mut p: Page, n: u32, t: str) {
     if t != "" { let q = p.doc.make_text(t); p.doc.append(n, q) }
     p.touch(n)
 }
+/// Markup as new children of `up`, before one of them or behind all with NONE. Returns the first.
+pub fn Page.write_in(mut p: Page, up: u32, before: u32, html: str) -> u32 {
+    let room = p.doc.make(.Element, p.doc.nodes[up.to_u64()].tag.clone(), p.doc.nodes[up.to_u64()].svg)
+    p.doc.parse(room, html)
+    let fresh = p.doc.nodes[room.to_u64()].first
+    while p.doc.nodes[room.to_u64()].first != NONE { p.doc.insert(up, p.doc.nodes[room.to_u64()].first, before) }
+    p.placed.clear()
+    p.touch(up)
+    fresh
+}
+/// Moves a node before another one in `up`, or behind all with NONE.
+pub fn Page.move_in(mut p: Page, up: u32, n: u32, before: u32) {
+    p.placed.clear()
+    p.cascade.lose(p.doc, n)
+    p.doc.insert(up, n, before)
+    p.touch(up)
+}
+pub fn Page.remove(mut p: Page, n: u32) {
+    let up = p.doc.nodes[n.to_u64()].parent
+    if up == NONE { return }
+    p.placed.clear()
+    p.doc.detach(n)
+    p.touch(up)
+}
+/// Another text for a text node.
+pub fn Page.retext(mut p: Page, n: u32, t: str) {
+    let up = p.doc.nodes[n.to_u64()].parent
+    if up == NONE || p.doc.nodes[n.to_u64()].text == t { return }
+    p.placed.clear()
+    p.doc.nodes[n.to_u64()].text = t.clone()
+    if p.doc.nodes[up.to_u64()].svg { p.touch(up) } else { p.shifts.push(up) }
+}
 
 priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     let op = kilat.js.num(0).to_u32()
