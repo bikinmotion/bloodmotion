@@ -6,6 +6,8 @@
 - **Files from the web.** Pictures, clips, sounds, scripts, stylesheets and fonts behind an `http` address are fetched when they are needed and kept in `~/.cache/bloodmotion`. A font family that neither the page nor the font pack has comes from Google Fonts.
 - **Scripts start in the order of a HyperFrames render**, and clips without a size get that of the film.
 - **Filters** inside turned boxes and turned filters, masks over a backdrop, cards seen from the side, and boxes that overlap in 3D are drawn as in Chrome.
+- **Letters on canvases, in frames and in SVG picture files** are hinted as in Chrome, so particles made out of such letters stand where they do there. All letters have the edges Skia gives them.
+- **Gradients** have the same fine steps as in Chrome, pixel for pixel, outside of filters.
 - **Length and size of a film** are read as HyperFrames reads them, also when the page leaves them out.
 - Fewer processes when memory is short.
 

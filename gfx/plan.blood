@@ -51,12 +51,13 @@ struct Clip { up: u64, form: Form, out: bool, area: Area, hard: bool, key: u64 }
 
 struct Plan { cmds: Vec<Cmd>, clips: Vec<Clip>, segs: Vec<Seg>, rungs: Vec<Rung>, walks: Vec<Walked>, stamps: Vec<Stamp>, shades: Vec<Shade>, grads: Vec<Grad>, texs: Vec<Tex> }
 
-struct Outline { path: kilat.geom.Path, box: Seg, key: u64 }
+/// `way`: 0 for letters of a page, 1 for letters that get Skia's own edges and contrast, 2 for those whose outline is not cut to 1/64 of a pixel either.
+struct Outline { path: kilat.geom.Path, box: Seg, key: u64, way: u8 }
 
 /// What outlives a frame and is read while drawing.
 /// `curves` go between sRGB and linearRGB, empty until a filter needs them. `spare` are pixels that no picture needs.
-struct Store { pics: Vec<Pic>, outlines: Vec<Outline>, tones: Vec<u8>, keep: Keep, curves: Vec<f32>, spare: Vec<Vec<u8>>, costs: Costs }
-fn Store.new() -> Store { Store { pics: [], outlines: [], tones: tone_tables(), keep: Keep.new(), curves: [], spare: [], costs: Costs { on: false, last: 0, list: Map.new() } } }
+struct Store { pics: Vec<Pic>, outlines: Vec<Outline>, tones: Vec<u8>, keep: Keep, curves: Vec<f32>, spare: Vec<Vec<u8>>, costs: Costs, true_tones: Vec<u8> }
+fn Store.new() -> Store { Store { pics: [], outlines: [], tones: tone_tables(1.2), true_tones: tone_tables(1.1875), keep: Keep.new(), curves: [], spare: [], costs: Costs { on: false, last: 0, list: Map.new() } } }
 /// Bytes of `spare` at most.
 const SPARE: u64 = 64000000
 
@@ -496,6 +497,7 @@ fn Planner.plain(mut p: Planner, color: Color, blend: Blend) -> Option<Ink> {
 fn Planner.grad(mut p: Planner, move g: Grad, stops: [Stop]) -> Option<Ink> {
     let g = move g
     g.fade = p.fade
+    g.tiles = p.lens.tiles
     g.set_stops(stops)
     p.plan.grads.push(move g)
     .Some(.Grad { i: p.plan.grads.len() - 1 })

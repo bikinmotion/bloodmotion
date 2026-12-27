@@ -6,10 +6,12 @@ pub struct Raster { priv store: Store, priv last: Last, priv bench: Bench }
 pub fn Raster.new() -> Raster { Raster { store: Store.new(), last: Last.new(), bench: Bench.new() } }
 
 /// Registers a glyph outline in font units, y down.
-pub fn Raster.add_outline(mut r: Raster, move path: kilat.geom.Path) -> u32 {
+pub fn Raster.add_outline(mut r: Raster, move path: kilat.geom.Path) -> u32 { r.add_letter(move path, 0) }
+/// The same for a letter with Skia's own edges. `way` 2 is for an outline whose points are not cut to 1/64 of a pixel.
+pub fn Raster.add_letter(mut r: Raster, move path: kilat.geom.Path, way: u8) -> u32 {
     let box = path_box(path)
-    let key = mix_path(15, path)
-    r.store.outlines.push(Outline { path: move path, box, key })
+    let key = mix_path(15 + way.to_u64() * 256, path)
+    r.store.outlines.push(Outline { path: move path, box, key, way })
     (r.store.outlines.len() - 1).to_u32()
 }
 pub fn Raster.add_image(mut r: Raster, move image: Image) -> u32 {
@@ -154,7 +156,7 @@ pub fn Raster.all_kept(r: Raster) -> Vec<bool> { Vec.filled<bool>(r.last.keys.le
 pub fn Raster.render(mut r: Raster, scene: Scene, w: u32, h: u32, background: Color, mut out: Vec<u8>) needs { std.tasks.Tasks } {
     let view = Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
     let ground = premul(background)
-    let plan = plan_ops(scene.ops, view, Lens.none(), ground, mut r.store)
+    let plan = plan_ops(scene.ops, view, Lens { tiles: tiles_for(w, h), ..Lens.none() }, ground, mut r.store)
     r.store.costs.begin()
     r.last.paint(plan, r.store, view, ground, mut out)
     r.store.costs.note("frame", view)

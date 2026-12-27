@@ -152,7 +152,7 @@ fn mix_nodes(h: u64, nodes: [FilterNode], pics: [Pic]) -> u64 {
 
 /// A map put before every map of a scene. `same` when it changes nothing.
 @derive(Copy)
-struct Lens { mat: kilat.geom.Mat, same: bool, way: Way = Way {} }
+struct Lens { mat: kilat.geom.Mat, same: bool, way: Way = Way {}, tiles: Tiles = Tiles {} }
 fn Lens.none() -> Lens { Lens { mat: kilat.geom.Mat.id(), same: true } }
 fn Lens.of(l: Lens, m: kilat.geom.Mat) -> kilat.geom.Mat { if l.same { m } else { coarse_mat(kilat.geom.Mat.mul(l.mat, m)) } }
 

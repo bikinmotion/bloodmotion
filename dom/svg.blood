@@ -1322,12 +1322,12 @@ priv fn Painter.text_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Font
                 let (sn, cs) = (std.f32.sin(r.turn * 0.017453292), std.f32.cos(r.turn * 0.017453292))
                 for k in 0..r.list.len() {
                     let at = kilat.geom.Mat.mul(q, kilat.geom.Mat { a: cs, b: sn, c: -sn, d: cs, e: pen, f: r.y })
-                    if line { o.stroke_shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, width, t.join, paint) } else { o.shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, paint) }
+                    if line { o.stroke_shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, width, t.join, t.miter, paint) } else { o.shaped(f, r.list, k, k + 1, t, 0.0, 0.0, 0.0, "", at, paint) }
                     pen += r.list[k].adv
                 }
             }
             else if r.path != NONE { o.run_on_path(d, c, l, f, r, t, m, v, paint, if line { width } else { 0.0 }) }
-            else if line { o.stroke_shaped(f, r.list, 0, r.list.len(), t, r.x, r.y, 0.0, "", q, width, t.join, paint) }
+            else if line { o.stroke_shaped(f, r.list, 0, r.list.len(), t, r.x, r.y, 0.0, "", q, width, t.join, t.miter, paint) }
             else { o.shaped(f, r.list, 0, r.list.len(), t, r.x, r.y, 0.0, "", q, paint) }
         }
         if boxed { o.note(.Spoken) }
@@ -1368,7 +1368,7 @@ priv fn Painter.run_on_path(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fo
         let (x, y, a) = ruler.beside(mid, r.back)
         let (sn, cs) = (std.f32.sin(a), std.f32.cos(a))
         let q = kilat.geom.Mat.mul(m, kilat.geom.Mat { a: cs, b: sn, c: -sn, d: cs, e: x, f: y })
-        if width > 0.0 { o.stroke_shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, width, t.join, paint) } else { o.shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, paint) }
+        if width > 0.0 { o.stroke_shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, width, t.join, t.miter, paint) } else { o.shaped(f, r.list, k, k + 1, t, -g.adv / 2.0, r.y, 0.0, "", q, paint) }
     }
 }
 /// For each letter of a <text> or of a part of it: the pen's place, how far it goes, the height over and under it, and its turn in degrees.

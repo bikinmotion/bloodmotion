@@ -92,6 +92,7 @@ pub struct Painter {
     pub inks: Vec<u32>
     /// The box of each outline in font units.
     pub ink_boxes: Vec<Hull>
+    fits: Fits
     pub pics: Vec<u32>
     /// Boxes in the way of an endless loop of masks and patterns.
     pub depth: u32
@@ -142,7 +143,7 @@ pub struct Painter {
     priv rimmed: bool
 }
 pub fn Painter.new() -> Painter {
-    Painter { part: 0, floating: false, rimmed: false, zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    Painter { part: 0, floating: false, rimmed: false, zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], fits: Fits.new(), pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 }
 
 /// A box to draw later in its stacking context. `flow` is for one that comes before those that are placed.
@@ -265,7 +266,7 @@ priv fn without_empty(move ops: Vec<kilat.gfx.Op>) -> Vec<kilat.gfx.Op> {
 }
 
 pub fn Painter.sync(mut o: Painter, f: Fonts) {
-    while o.inks.len() < f.paths.len() { let p = f.paths[o.inks.len()].clone(); o.shapes.push(p.clone()); o.ink_boxes.push(points_of(p)); let id = o.raster.add_outline(p); o.inks.push(id) }
+    while o.inks.len() < f.paths.len() { let p = f.paths[o.inks.len()].clone(); o.shapes.push(p.clone()); o.ink_boxes.push(points_of(p)); let id = o.raster.add_letter(p, 1); o.inks.push(id) }
     while o.units.len() < f.faces.len() { let v = f.faces[o.units.len()].units; o.units.push(v) }
     while o.pics.len() < f.emoji.len() { let id = o.raster.add_image(f.emoji[o.pics.len()].image.clone()); o.pics.push(id) }
 }
@@ -1816,12 +1817,19 @@ priv fn Painter.flush_part(mut o: Painter, f: Fonts, face: u32, t: Inh, part: f3
 }
 priv fn paint_alpha(p: kilat.gfx.Paint) -> f32 { if p is .Solid(c) { c.a } else { 1.0 } }
 
-pub fn Painter.flush(mut o: Painter, f: Fonts, face: u32, t: Inh, mat: kilat.geom.Mat, paint: kilat.gfx.Paint, mut glyphs: Vec<kilat.gfx.Glyph>) {
+pub fn Painter.flush(mut o: Painter, f: Fonts, face: u32, t: Inh, m: kilat.geom.Mat, paint: kilat.gfx.Paint, mut glyphs: Vec<kilat.gfx.Glyph>) {
     if glyphs.len() == 0 { return }
+    let mat = if t.rough { squared(m) } else { m }
     let list = std.mem.replace(mut glyphs, [])
     let fc = f.faces[face.to_u64()]
     let scale = set_size(t.size) / fc.units
+    if t.rough {
+        let px = 0i32
+        if fit_of(fc, true, t.size, mat) is .Some(v) { px = v.0; scale = v.1 } else if plain_of(fc, t.size, mat) is .Some(v) { px = v.0; scale = v.1 }
+        for k in 0..list.len() { list[k].outline = o.fitted(f, list[k].outline, px) }
+    }
     o.note(.Letters { size: t.size })
+    if t.rough && fc.fake_bold { if o.edges(f, list, scale, t.size, kilat.gfx.Stroke { width: bolder(t.size), miter: 4.0 }, true, fc.fake_slant, mat, paint) { return } }
     if fc.fake_slant { for g in list { let m = kilat.geom.Mat.mul(kilat.geom.Mat.mul(mat, kilat.geom.Mat.shift(g.x, g.y)), kilat.geom.Mat { c: -0.25 }); o.ops.push(.Text { glyphs: [kilat.gfx.Glyph { outline: g.outline, x: 0.0, y: 0.0 }], scale, mat: m, paint: paint.clone() }) } }
     else { o.ops.push(.Text { glyphs: list.clone(), scale, mat, paint: paint.clone() }) }
     if fc.fake_bold {
@@ -1831,8 +1839,8 @@ pub fn Painter.flush(mut o: Painter, f: Fonts, face: u32, t: Inh, mat: kilat.geo
 /// Skia thickens the outline by a share of the size that falls from 1/24 to 1/32.
 priv fn bolder(size: f32) -> f32 { size * (if size <= 9.0 { 1.0 / 24.0 } else if size >= 36.0 { 1.0 / 32.0 } else { 1.0 / 24.0 + (size - 9.0) / 27.0 * (1.0 / 32.0 - 1.0 / 24.0) }) }
 pub fn Painter.stroke_glyph(mut o: Painter, f: Fonts, g: kilat.gfx.Glyph, scale: f32, width: f32, join: kilat.gfx.Join, slant: bool, mat: kilat.geom.Mat, paint: kilat.gfx.Paint) {
-    let ink = o.inks.find_index({ v => v == g.outline }) ?? 0
-    let p = f.paths[ink].clone()
+    let p = kilat.geom.Path.new()
+    if o.fits.paths.get_view(g.outline) is .Some(v) { p = v.to_owned() } else { p = f.paths[o.inks.find_index({ v => v == g.outline }) ?? 0].clone() }
     for k in 0..p.pts.len() { if k % 2 == 0 { p.pts[k] = g.x + (p.pts[k] - (if slant { p.pts[k + 1] * 0.25 } else { 0.0 })) * scale } else { p.pts[k] = g.y + p.pts[k] * scale } }
     o.ops.push(.Line { path: p, stroke: kilat.gfx.Stroke { width, join }, mat, paint: paint.clone(), blend: .Over })
 }
@@ -1840,15 +1848,24 @@ pub fn Painter.stroke_glyph(mut o: Painter, f: Fonts, g: kilat.gfx.Glyph, scale:
 pub fn Painter.outline_run(mut o: Painter, l: Layout, f: Fonts, t: Inh, fr: Frag, x: f32, y: f32, mat: kilat.geom.Mat, color: kilat.gfx.Color) {
     let bx = l.boxes[fr.box.to_u64()]
     let list = f.shaped[bx.shaped.to_u64()].list
-    if fr.level % 2 == 1 { let flipped = backward(list, fr); o.stroke_shaped(f, flipped, 0, flipped.len(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, .Solid(color)); return }
-    o.stroke_shaped(f, list, fr.from.to_u64(), fr.to.to_u64(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, .Solid(color))
+    if fr.level % 2 == 1 { let flipped = backward(list, fr); o.stroke_shaped(f, flipped, 0, flipped.len(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, 4.0, .Solid(color)); return }
+    o.stroke_shaped(f, list, fr.from.to_u64(), fr.to.to_u64(), t, x + fr.x, y + fr.base, fr.extra, bx.text, mat, t.stroke_w, .Miter, 4.0, .Solid(color))
 }
-pub fn Painter.stroke_shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, to: u64, t: Inh, x: f32, y: f32, extra: f32, text: str, mat: kilat.geom.Mat, width: f32, join: kilat.gfx.Join, paint: kilat.gfx.Paint) {
+pub fn Painter.stroke_shaped(mut o: Painter, f: Fonts, list: Vec<G>, from: u64, to: u64, t: Inh, x: f32, y: f32, extra: f32, text: str, m: kilat.geom.Mat, width: f32, join: kilat.gfx.Join, miter: f32, paint: kilat.gfx.Paint) {
+    let mat = if t.rough { squared(m) } else { m }
     let pen = x
     o.note(.Letters { size: t.size })
     for k in from..to {
         let g = list[k]
-        if g.ink != NONE { let fc = f.faces[g.face.to_u64()]; o.stroke_glyph(f, kilat.gfx.Glyph { outline: o.inks[g.ink.to_u64()], x: pen + g.dx, y: y + g.dy }, lu(t.size * g.part) / fc.units, if fc.fake_bold { width + bolder(t.size) } else { width }, join, fc.fake_slant, mat, paint) }
+        if g.ink != NONE {
+            let fc = f.faces[g.face.to_u64()]
+            let (outline, scale) = (o.inks[g.ink.to_u64()], lu(t.size * g.part) / fc.units)
+            if fit_of(fc, t.rough, t.size * g.part, mat) is .Some(v) { outline = o.fitted(f, outline, v.0); scale = v.1 }
+            else if t.rough { if plain_of(fc, t.size * g.part, mat) is .Some(v) { outline = o.fitted(f, outline, v.0); scale = v.1 } }
+            let one = kilat.gfx.Glyph { outline, x: pen + g.dx, y: y + g.dy }
+            let wide = if fc.fake_bold { width + bolder(t.size) } else { width }
+            if !t.rough || !o.edges(f, [one], scale, t.size * g.part, kilat.gfx.Stroke { width: wide, join, miter }, false, fc.fake_slant, mat, paint) { o.stroke_glyph(f, one, scale, wide, join, fc.fake_slant, mat, paint) }
+        }
         pen += g.adv
         if extra > 0.0 && text.byte(g.at.to_u64()) == ' ' { pen += extra }
     }

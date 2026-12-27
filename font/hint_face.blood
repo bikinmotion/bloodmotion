@@ -1,0 +1,701 @@
+namespace kilat.font
+
+// What the auto-hinter learns from a whole font before it moves a glyph: the script of each glyph, the lines that script's letters stand on and reach up to, and how thick its stems are.
+
+/// A font at one variation, ready to hint its glyphs.
+pub struct Hinter {
+    coords: Vec<i32>
+    styles: Vec<HintStyle>
+    /// The style of each glyph, as its number, plus `IS_MARK`.
+    map: Vec<u16>
+    /// What is known about the styles asked for so far, and where each style has it.
+    looks: Vec<HintLook>
+    places: Vec<u64>
+}
+/// A script, or one feature of a script, whose letters are hinted by their own lines.
+@derive(Copy)
+struct HintStyle {
+    /// The place in `HINT_SCRIPTS`.
+    script: u64
+    /// 0 for the usual letters.
+    feature: u64
+}
+/// What the letters of a style have in common.
+struct HintLook {
+    /// Hinted as Latin letters are, else as Chinese ones.
+    latin: bool
+    /// Edges are taken from the top down.
+    down: bool
+    /// Stems that stand and stems that lie.
+    side: Stems
+    up: Stems
+    zones: Vec<Zone>
+}
+@derive(Copy)
+struct Stems {
+    /// Levels closer than this are one.
+    close: i32 = 0
+    /// The thickest stem, 0 when nobody knows.
+    widest: i32 = 0
+}
+
+priv const NO_STYLE: u16 = 0xFF
+priv const IS_MARK: u16 = 0x100
+/// Cyrillic, Greek and Latin have a style for each of these.
+priv const HINT_FEATURES: [str; 10] = ["c2cp", "c2sc", "ordn", "pcap", "ruby", "sinf", "smcp", "subs", "sups", "titl"]
+
+priv fn hint_styles() -> Vec<HintStyle> {
+    let out: Vec<HintStyle> = []
+    for script in 0..HINT_SCRIPTS.len() {
+        let name: str = HINT_SCRIPTS[script][0..4]
+        if name == "Cyrl" || name == "Grek" || name == "Latn" {
+            for f in HINT_FEATURES { out.push(HintStyle { script, feature: tag(f) }) }
+        }
+        out.push(HintStyle { script, feature: 0 })
+    }
+    out
+}
+
+pub fn Font.hinter(f: Font, i: Inst) -> Hinter {
+    // Letters of CFF fonts have hints of their own.
+    if f.t.cff.has() && !f.t.glyf.has() { return Hinter { coords: [], styles: [], map: [], looks: [], places: [] } }
+    let styles = hint_styles()
+    let map = f.map_styles(styles)
+    Hinter { coords: i.coords.clone(), places: Vec.filled<u64>(styles.len(), NOBODY), styles, map, looks: [] }
+}
+
+/// Adds a glyph's hinted outline to `out`, in pixels with y down. `size` is that of the letters, in 1/64 of a pixel.
+pub fn Font.hinted(f: Font, mut h: Hinter, glyph: u32, size: i32, mut out: kilat.geom.Path) {
+    let g = glyph.to_u64()
+    if f.t.cff.has() && !f.t.glyf.has() { f.cff_hinted(g, size, mut out); return }
+    if g >= h.map.len() { return }
+    let s = HintShape.of(f, h.coords, g)
+    if s.points.len() == 0 { return }
+    s.study()
+    let k = h.look_of(f, (h.map[g] & 0xFF).to_u64())
+    let l: view HintLook = h.looks[k]
+    let side = div16(size, s.units)
+    let (up, fitted) = l.fit(side, s.units)
+    s.scale(side, up)
+    // Without lines there is nothing to go by.
+    if !l.latin { s.hint(l, false, side, fitted, false) }
+    if !l.latin || l.zones.len() > 0 { s.hint(l, true, up, fitted, h.map[g] & IS_MARK != 0) }
+    s.trace(mut out)
+}
+/// The same without any hinting, cut to 1/64 of a pixel as the font scaler of Chrome does. Says no for the fonts it has other ways for: those with cubic curves and variable ones.
+pub fn Font.plain(f: Font, i: Inst, glyph: u32, size: i32, mut out: kilat.geom.Path) -> bool {
+    if !f.t.glyf.has() || i.coords.len() > 0 { return false }
+    let s = HintShape.of(f, i.coords, glyph.to_u64())
+    let side = div16(size, s.units)
+    s.scale(side, side)
+    s.trace(mut out)
+    true
+}
+fn Hinter.look_of(mut h: Hinter, f: Font, style: u64) -> u64 {
+    if h.places[style] == NOBODY {
+        h.places[style] = h.looks.len()
+        h.looks.push(f.hint_look(h.coords, h.styles[style]))
+    }
+    h.places[style]
+}
+
+/// Hints the levels of one direction.
+fn HintShape.hint(mut s: HintShape, l: HintLook, up: bool, scale: i32, fitted: [Fitted], mark: bool) {
+    let stems = if up { l.up } else { l.side }
+    let a = Levels.of(s, up)
+    a.find_segments(mut s)
+    if l.latin { a.link(s.units, stems.widest) } else { a.link_cjk(s.units, scale) }
+    a.find_edges(l.latin, l.down, stems.close, scale)
+    // Accents sit where their letter puts them.
+    if up && (!l.latin || !mark) { a.find_zones(l.latin, l.zones, fitted, s.units, scale) }
+    a.place(l.latin, l.down)
+    s.bring(mut a, l.latin)
+}
+
+/// The scale upward and the place of every zone. The scale is changed a little, so that small letters are a whole number of pixels high.
+@overflow(wrap)
+fn HintLook.fit(l: HintLook, side: i32, units: i32) -> (i32, Vec<Fitted>) {
+    let up = side
+    if l.latin && l.zones.find_index({ z => z.kind & Z_SCALE != 0 }) is .Some(k) {
+        let has = mul16(side, l.zones[k].round)
+        let fits = (has + 40) & -64
+        if has != fits {
+            let new = mul_div(side, fits, has)
+            let tall = units
+            for z in l.zones { tall = std.num.max(tall, std.num.max(z.high, 0 - z.low)) }
+            // But no letter may change by two pixels.
+            if std.i32.abs(mul16(tall, new - side)) < 128 { up = new }
+        }
+    }
+    let out: Vec<Fitted> = []
+    for z in l.zones {
+        let dist = mul16(z.flat - z.round, up)
+        // A zone taller than three quarters of a pixel is none.
+        if dist < -48 || dist > 48 { out.push(Fitted {}); continue }
+        let flat = whole(mul16(z.flat, up))
+        let by: i32 = if l.latin {
+            let d = std.i32.abs(dist)
+            let step = if d < 32 { 0 } else if d < 48 { 32 } else { 64 }
+            if dist < 0 { 0 - step } else { step }
+        } else {
+            let d = div16(flat, up) - z.round
+            let step = mul16(std.i32.abs(d), up)
+            step = if step < 32 { 0 } else { whole(step) }
+            if d < 0 { 0 - step } else { step }
+        }
+        out.push(Fitted { flat, round: flat - by, live: true })
+    }
+    // A top under another top counts only where the two do not meet.
+    for k in 0..out.len() {
+        if l.zones[k].kind & Z_SUB == 0 || !out[k].live { continue }
+        for j in 0..out.len() {
+            if l.zones[j].kind & Z_SUB != 0 || !out[j].live { continue }
+            if out[j].flat <= out[k].round && out[j].round >= out[k].flat { out[k].live = false; break }
+        }
+    }
+    (up, out)
+}
+
+// Which style a glyph has. Letters say it themselves. Glyphs that only substitutions bring in get it from the script whose lookups do so.
+
+fn Font.map_styles(f: Font, styles: [HintStyle]) -> Vec<u16> {
+    let out = Vec.filled<u16>(f.glyphs, NO_STYLE)
+    let (latin, rest) = (0u64, 0u64)
+    for k in 0..styles.len() {
+        if styles[k].feature != 0 { f.claim(styles[k], k, false, mut out); continue }
+        let name: str = HINT_SCRIPTS[styles[k].script][0..4]
+        if name == "Latn" { latin = k }
+        if name == "Hani" { rest = k }
+    }
+    f.map_letters(mut out)
+    for k in 0..styles.len() { if styles[k].feature == 0 { f.claim(styles[k], k, false, mut out) } }
+    f.claim(styles[latin], latin, true, mut out)
+    for g in mut out { if g & 0xFF == NO_STYLE { g = (g & 0xFF00) | rest.to_u16() } }
+    out
+}
+
+/// Goes through all characters in their order.
+fn Font.map_letters(f: Font, mut out: Vec<u16>) {
+    let d: [u8] = f.data
+    let at = f.cmap.at
+    let next: u64 = 0
+    match f.cmap.format {
+        4 => {
+            let twice = be16(d, at + 6) & 0xFFFE
+            for k in 0..fit(d, at + 14, twice / 2, 8) {
+                let end = be16(d, at + 14 + k * 2)
+                for cp in std.num.max(next, be16(d, at + 16 + twice + k * 2))..end + 1 { map_letter(cp, cmap4(d, at, cp), mut out) }
+                next = std.num.max(next, end + 1)
+            }
+        }
+        12 | 13 => {
+            for k in 0..fit(d, at + 16, be32(d, at + 12), 12) {
+                let row = at + 16 + k * 12
+                let (start, end) = (be32(d, row), std.num.min(be32(d, row + 4), 0x10FFFF))
+                for cp in std.num.max(next, start)..end + 1 { map_letter(cp, be32(d, row + 8) + if f.cmap.format == 13 { 0 } else { cp - start }, mut out) }
+                next = std.num.max(next, end + 1)
+            }
+        }
+        _ => for cp in 0u64..0x10000 { map_letter(cp, f.cmap.raw(d, cp), mut out) }
+    }
+}
+priv fn map_letter(cp: u64, glyph: u64, mut out: Vec<u16>) {
+    if glyph == 0 || glyph >= out.len() { return }
+    let row = range_at(HINT_RANGES, cp)
+    if cp > (row >> 8) & 0xFFFFFF { return }
+    let style = (row & 127).to_u16()
+    // The first style wins, and who was a mark once stays one.
+    if style <= out[glyph] & 0xFF { out[glyph] = (out[glyph] & 0xFF00) | style | if row & 128 != 0 { IS_MARK } else { 0 } }
+}
+
+/// The OpenType tags of a script, the best one first.
+priv fn script_tags(name: str) -> Vec<u64> {
+    let new: str = match name {
+        "Beng" => "bng"
+        "Deva" => "dev"
+        "Gujr" => "gjr"
+        "Guru" => "gur"
+        "Knda" => "knd"
+        "Mlym" => "mlm"
+        "Mymr" => "mym"
+        "Orya" => "ory"
+        "Taml" => "tml"
+        "Telu" => "tel"
+        _ => ""
+    }
+    let old = match name { "Laoo" => tag("lao"), "Yiii" => tag("yi"), "Nkoo" => tag("nko"), "Vaii" => tag("vai"), _ => tag(name) | 0x20000000 }
+    if new == "" { [old] } else if new == "mym" { [tag("mym2"), old] } else { [tag("${new}3"), tag("${new}2"), old] }
+}
+
+/// Glyphs that the lookups of a style bring in.
+struct Claim {
+    seen: Vec<bool>
+    glyphs: Vec<u64>
+    /// Letters that show the style's lines, and whether a lookup swaps one of them. A feature that swaps none has no lines of its own.
+    letters: Vec<u64>
+    fits: bool
+}
+/// Gives a style to the glyphs that its lookups bring in and that have none. `any` also takes the lookups for scripts without rules of their own.
+fn Font.claim(f: Font, style: HintStyle, number: u64, any: bool, mut out: Vec<u16>) {
+    let d: [u8] = f.data
+    let t = f.t.gsub
+    let (scripts, features) = (link16(d, t.at, t.at + 4), link16(d, t.at, t.at + 6))
+    let row: str = HINT_SCRIPTS[style.script]
+    let name: str = row[0..4]
+    if !t.has() || scripts == 0 || features == 0 || name == "Khms" || name == "Latb" || name == "Latp" { return }
+    let c = Claim { seen: Vec.filled<bool>(f.subs.len(), false), glyphs: [], letters: [], fits: style.feature == 0 }
+    let count = fit(d, features + 2, be16(d, features), 6)
+    if style.feature != 0 {
+        let has = false
+        for k in 0..count { if be32(d, features + 2 + k * 6) == style.feature { has = true } }
+        if !has { return }
+        let parts = row.split(";")
+        for k in 3..parts.len() {
+            let from = std.text.find(parts[k], "=") ?? 0
+            for ch in parts[k][from + 1..].chars() { let g = f.glyph(ch); if g != 0 { c.letters.push(g.to_u64()) } }
+        }
+    }
+    let wants = script_tags(name)
+    if any { wants.push(tag("DFLT")) }
+    for want in wants {
+        let rows = fit(d, scripts + 2, be16(d, scripts), 6)
+        let k: u64 = 0
+        while k < rows && be32(d, scripts + 2 + k * 6) != want { k += 1 }
+        if k == rows { continue }
+        let s = link16(d, scripts, scripts + 6 + k * 6)
+        if s == 0 { continue }
+        let langs = fit(d, s + 4, be16(d, s + 2), 6)
+        for l in 0..langs + 1 {
+            let lang = link16(d, s, if l == langs { s } else { s + 8 + l * 6 })
+            if lang == 0 { continue }
+            for i in 0..fit(d, lang + 6, be16(d, lang + 4), 2) {
+                let index = be16(d, lang + 6 + i * 2)
+                if index >= count || style.feature != 0 && be32(d, features + 2 + index * 6) != style.feature { continue }
+                let feature = link16(d, features, features + 6 + index * 6)
+                if feature == 0 { continue }
+                for q in 0..fit(d, feature + 4, be16(d, feature + 2), 2) { f.bring_in(be16(d, feature + 4 + q * 2), 1, mut c) }
+            }
+        }
+    }
+    if !c.fits { return }
+    for g in c.glyphs { if g < out.len() && out[g] & 0xFF == NO_STYLE { out[g] = (out[g] & 0xFF00) | number.to_u16() } }
+}
+/// Notes every glyph a lookup can put in.
+fn Font.bring_in(f: Font, index: u64, depth: u64, mut c: Claim) {
+    if depth > 64 || index >= c.seen.len() || c.seen[index] { return }
+    c.seen[index] = true
+    let d: [u8] = f.data
+    let l: view Lookup = f.subs[index]
+    for s in l.subs {
+        let sub = s.at
+        let cover = link16(d, sub, sub + 2)
+        if (l.kind == 1 || l.kind == 2) && depth == 1 && !c.fits {
+            for g in c.letters { if coverage(d, cover, g) != NOT_COVERED { c.fits = true } }
+        }
+        match l.kind {
+            1 => if be16(d, sub) == 1 { for g in covered(d, cover) { c.glyphs.push((g + be16(d, sub + 4)) & 0xFFFF) } } else { note_row(d, sub + 4, mut c) }
+            // Rows of rows: sequences, alternates, and ligatures, whose rows begin with the glyph.
+            2 | 3 | 4 => for k in 0..fit(d, sub + 6, be16(d, sub + 4), 2) {
+                let row = link16(d, sub, sub + 6 + k * 2)
+                if row == 0 { continue }
+                if l.kind != 4 { note_row(d, row, mut c); continue }
+                for q in 0..fit(d, row + 2, be16(d, row), 2) { c.glyphs.push(be16(d, row + be16(d, row + 2 + q * 2))) }
+            }
+            5 | 6 => for k in f.calls(l.kind, sub) { f.bring_in(k, depth + 1, mut c) }
+            8 => {
+                let after = sub + 6 + be16(d, sub + 4) * 2
+                note_row(d, after + 2 + be16(d, after) * 2, mut c)
+            }
+            _ => {}
+        }
+    }
+}
+/// Notes a row of glyphs that begins with their number.
+priv fn note_row(d: [u8], at: u64, mut c: Claim) { for k in 0..fit(d, at + 2, be16(d, at), 2) { c.glyphs.push(be16(d, at + 2 + k * 2)) } }
+/// The glyphs of a Coverage table.
+priv fn covered(d: [u8], at: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if at == 0 { return out }
+    let ranged = be16(d, at) == 2
+    for k in 0..fit(d, at + 4, be16(d, at + 2), if ranged { 6 } else { 2 }) {
+        if !ranged { out.push(be16(d, at + 4 + k * 2)); continue }
+        for g in be16(d, at + 4 + k * 6)..be16(d, at + 6 + k * 6) + 1 { if out.len() < 0x10000 { out.push(g) } }
+    }
+    out
+}
+/// The lookups that a contextual one calls.
+fn Font.calls(f: Font, kind: u64, sub: u64) -> Vec<u64> {
+    let d: [u8] = f.data
+    let out: Vec<u64> = []
+    let format = be16(d, sub)
+    if format == 3 {
+        if kind == 5 { note_calls(d, sub + 6 + be16(d, sub + 2) * 2, be16(d, sub + 4), mut out); return out }
+        let r = read_chain(d, sub + 2, false, .Cover, sub, sub, sub)
+        note_calls(d, r.records, r.actions, mut out)
+        return out
+    }
+    let sets = sub + if format == 1 { 4 } else if kind == 5 { 6 } else { 10 }
+    for k in 0..fit(d, sets + 2, be16(d, sets), 2) {
+        let set = link16(d, sub, sets + 2 + k * 2)
+        if set == 0 { continue }
+        for q in 0..fit(d, set + 2, be16(d, set), 2) {
+            let row = set + be16(d, set + 2 + q * 2)
+            if kind == 5 { note_calls(d, row + 2 + be16(d, row) * 2, be16(d, row + 2), mut out); continue }
+            let r = read_chain(d, row, true, .Glyph, sub, sub, sub)
+            note_calls(d, r.records, r.actions, mut out)
+        }
+    }
+    out
+}
+priv fn note_calls(d: [u8], at: u64, count: u64, mut out: Vec<u64>) { for k in 0..fit(d, at, count, 4) { let v = be16(d, at + k * 4 + 2); if !out.contains(v) { out.push(v) } } }
+
+// The lines and stems of a style, from letters that show them.
+
+fn Font.hint_look(f: Font, coords: [i32], style: HintStyle) -> HintLook {
+    let parts = HINT_SCRIPTS[style.script].split(";")
+    let l = HintLook { latin: parts[1].starts_with("-"), down: parts[1].ends_with("d"), side: Stems {}, up: Stems {}, zones: [] }
+    if f.cmap.symbol { return l }
+    let units = f.units.to_i32()
+    let swaps = f.feature_lookups(tag(parts[0]) | 0x20000000, style.feature)
+    let usual = Stems { close: units * 50 / 2048 / 5 }
+    l.side = usual
+    l.up = usual
+    for text in parts[2].split(" ") {
+        let g = f.letters(text, swaps)
+        if g.len() != 1 || g[0] == 0 { continue }
+        let s = HintShape.of(f, coords, g[0])
+        if s.points.len() == 0 { break }
+        s.study()
+        l.side = s.stems(false)
+        l.up = s.stems(true)
+        break
+    }
+    for k in 3..parts.len() {
+        let at = std.text.find(parts[k], "=") ?? 0
+        let kind: u8 = 0
+        for c in parts[k][0..at].chars() { let sign: u32 = c; kind |= match sign { 't' => Z_TOP, 's' => Z_SUB, 'e' => Z_NEITHER, 'x' => Z_SCALE, 'l' => Z_LONG, _ => 0 } }
+        let row = parts[k][at + 1..].clone()
+        let z = if l.latin { f.latin_zone(coords, kind, row, swaps) } else { f.cjk_zone(coords, kind, row, swaps) }
+        if z is .Some(v) { l.zones.push(v) }
+    }
+    if l.latin { part_zones(mut l.zones) }
+    l
+}
+
+/// The lookups of a feature that a style stands for. None when the script has no such feature.
+fn Font.feature_lookups(f: Font, script: u64, feature: u64) -> Option<Vec<u64>> {
+    if feature == 0 { return .None }
+    let d: [u8] = f.data
+    let lang = language_system(d, f.t.gsub, script)
+    let list = link16(d, f.t.gsub.at, f.t.gsub.at + 6)
+    if lang == 0 || list == 0 { return .None }
+    for k in 0..fit(d, lang + 6, be16(d, lang + 4), 2) {
+        let index = be16(d, lang + 6 + k * 2)
+        if index >= be16(d, list) || be32(d, list + 2 + index * 6) != feature { continue }
+        let at = link16(d, list, list + 6 + index * 6)
+        let out: Vec<u64> = []
+        for q in 0..fit(d, at + 4, be16(d, at + 2), 2) { out.push(be16(d, at + 4 + q * 2)) }
+        return .Some(out)
+    }
+    .None
+}
+/// The glyphs of a few characters. For a feature those it puts in, and none when it swaps nothing.
+fn Font.letters(f: Font, text: str, swaps: Option<Vec<u64>>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for c in text.chars() { out.push(f.glyph(c).to_u64()) }
+    if swaps is .Some(list) {
+        let d: [u8] = f.data
+        let any = false
+        for index in list {
+            if index >= f.subs.len() || f.subs[index].kind != 1 { continue }
+            for g in mut out {
+                for s in f.subs[index].subs {
+                    let k = coverage(d, link16(d, s.at, s.at + 2), g)
+                    let same = be16(d, s.at) == 1
+                    if k == NOT_COVERED || !same && k >= be16(d, s.at + 4) { continue }
+                    g = if same { (g + be16(d, s.at + 4)) & 0xFFFF } else { be16(d, s.at + 6 + k * 2) }
+                    any = true
+                    break
+                }
+            }
+        }
+        if !any { out.clear() }
+    }
+    out
+}
+
+/// How thick the stems of a glyph are.
+@overflow(wrap)
+fn HintShape.stems(mut s: HintShape, up: bool) -> Stems {
+    let a = Levels.of(s, up)
+    a.find_segments(mut s)
+    a.link(s.units, 0)
+    let widths: Vec<i32> = []
+    for i in 0..a.segments.len() {
+        let k = a.segments[i].link
+        if k == NOBODY || k <= i || a.segments[k].link != i { continue }
+        if widths.len() == 16 { break }
+        widths.push(std.i32.abs(a.segments[i].at - a.segments[k].at))
+    }
+    if widths.len() == 0 { widths.push(0) }
+    gather(mut widths, s.units / 100)
+    Stems { close: widths[0] / 5, widest: widths[widths.len() - 1] }
+}
+/// Sorts widths and puts one in the place of those that are nearly equal. The mean it takes is not right, but the original has it so.
+@overflow(wrap)
+priv fn gather(mut w: Vec<i32>, near: i32) {
+    if w.len() < 2 { return }
+    w.sort()
+    let (from, v) = (0u64, w[0])
+    let last = w.len() - 1
+    let i: u64 = 1
+    while i <= last {
+        if w[i] - v > near || i == last {
+            if w[i] - v <= near { i += 1 }
+            let sum: i32 = 0
+            for k in from..i { sum += w[k]; w[k] = 0 }
+            w[from] = sum / i.to_i32()
+            if i < last { from = i + 1; v = w[from] }
+        }
+        i += 1
+    }
+    let n: u64 = 1
+    for k in 1..w.len() { if w[k] != 0 { w[n] = w[k]; n += 1 } }
+    w.truncate(n)
+}
+
+/// A line of Latin letters: the middle one of all flat ends, and the middle one of all round ones.
+@overflow(wrap)
+fn Font.latin_zone(f: Font, coords: [i32], kind: u8, row: str, swaps: Option<Vec<u64>>) -> Option<Zone> {
+    let z = Zone { flat: 0, round: 0, high: std.i32.MIN, low: std.i32.MAX, kind: kind & ~Z_LONG }
+    let flats: Vec<i32> = []
+    let rounds: Vec<i32> = []
+    for text in row.split(" ") {
+        let best: Option<(i32, bool)> = .None
+        for g in f.letters(text, swaps) {
+            if g == 0 { continue }
+            let s = HintShape.of(f, coords, g)
+            if s.points.len() <= 2 { continue }
+            if s.end_of(kind, mut z) is .Some(e) {
+                if best is .Some(b) { if (if kind & Z_TOP != 0 { e.0 <= b.0 } else { e.0 >= b.0 }) { continue } }
+                best = .Some(e)
+            }
+        }
+        if best is .Some(b) { if b.1 { rounds.push(b.0) } else { flats.push(b.0) } }
+    }
+    if flats.len() == 0 && rounds.len() == 0 { return .None }
+    flats.sort()
+    rounds.sort()
+    z.flat = if flats.len() == 0 { rounds[rounds.len() / 2] } else { flats[flats.len() / 2] }
+    z.round = if rounds.len() == 0 { z.flat } else { rounds[rounds.len() / 2] }
+    // Round letters go further than flat ones, or something is wrong.
+    if z.round != z.flat && z.is_top() != (z.round > z.flat) {
+        z.flat = (z.round + z.flat) / 2
+        z.round = z.flat
+    }
+    .Some(z)
+}
+fn Zone.is_top(z: Zone) -> bool { z.kind & (Z_TOP | Z_SUB) != 0 }
+
+/// The highest or lowest place of a glyph, and whether the outline is round there. Notes in `z` how far the glyph reaches.
+@overflow(wrap)
+fn HintShape.end_of(s: HintShape, kind: u8, mut z: Zone) -> Option<(i32, bool)> {
+    let best: Option<i32> = .None
+    let (ring, spot) = (Ring { first: 0, last: 0 }, NOBODY)
+    for r in s.rings {
+        if r.first == r.last { continue }
+        for k in r.first..=r.last {
+            let y = s.points[k].fy
+            let new = if best is .Some(b) { if z.is_top() { y > b } else { y < b } } else { true }
+            if new { best = .Some(y); ring = r; spot = k }
+            if new == z.is_top() { z.high = std.num.max(z.high, y) } else { z.low = std.num.min(z.low, y) }
+        }
+    }
+    let .Some(y0) = best else { return .None }
+    let n = ring.last - ring.first + 1
+    let c = Bow { at: spot - ring.first, first: spot - ring.first, last: spot - ring.first, on_first: NOBODY, on_last: NOBODY, y: y0 }
+    if s.points[spot].on { c.on_first = c.at; c.on_last = c.at }
+    // Go both ways as long as the outline stays level.
+    for k in 1..=n {
+        let i = (c.at + n - k) % n
+        let p = s.points[ring.first + i]
+        if leaves(p, s.points[spot], y0) { break }
+        c.first = i
+        if p.on { c.on_first = i; if c.on_last == NOBODY { c.on_last = i } }
+    }
+    let after: u64 = 0
+    for k in 1..=n {
+        let i = (c.at + k) % n
+        let p = s.points[ring.first + i]
+        after = i
+        if leaves(p, s.points[spot], y0) { break }
+        c.last = i
+        if p.on { c.on_last = i; if c.on_first == NOBODY { c.on_first = i } }
+    }
+    if kind & Z_LONG != 0 && !s.go_long(ring, after, mut c) { return .None }
+    let at = ring.first
+    let flat = c.on_first != NOBODY && c.on_last != NOBODY && std.i32.abs(s.points[at + c.on_last].fx - s.points[at + c.on_first].fx) > s.units / 14
+    let round = !flat && (!s.points[at + c.first].on || !s.points[at + c.last].on)
+    if round && kind & Z_NEITHER != 0 { return .None }
+    .Some((c.y, round))
+}
+/// The level part of a line around its end. All places count from the start of the line.
+struct Bow {
+    at: u64
+    first: u64
+    last: u64
+    /// Its outermost points on the outline.
+    on_first: u64
+    on_last: u64
+    y: i32
+}
+@overflow(wrap)
+priv fn leaves(p: HintPoint, q: HintPoint, y: i32) -> bool {
+    let d = std.i32.abs(p.fy - y)
+    d > 5 && std.i32.abs(p.fx - q.fx) <= 20 * d
+}
+/// Hebrew letters have small bumps on their long lines. Looks for the long part next to the end, and answers false when the glyph says nothing.
+@overflow(wrap)
+priv fn HintShape.go_long(s: HintShape, r: Ring, after: u64, mut c: Bow) -> bool {
+    let n = r.last - r.first + 1
+    let p: [HintPoint] = s.points.view_of()[r.first..r.last + 1]
+    let least = s.units / 25
+    let steps = if c.first <= c.last { c.last - c.first } else { n - c.first + c.last }
+    if std.i32.abs(p[c.last].fx - p[c.first].fx) >= least || steps + 3 > n { return true }
+    let prev = c.at
+    for k in 1..=n { let i = (c.at + n - k) % n; if p[i].fx != p[c.at].fx { prev = i; break } }
+    if prev == c.at { return false }
+    let right = p[prev].fx < p[c.at].fx
+    let (first, last) = (c.last, c.last)
+    let (on_first, on_last) = (NOBODY, NOBODY)
+    let going = false
+    loop {
+        if !going {
+            first = last
+            on_first = if p[first].on { first } else { NOBODY }
+            on_last = on_first
+            going = true
+        }
+        last = (last + 1) % n
+        let d = std.i32.abs(p[last].fy - p[first].fy)
+        if std.i32.abs(c.y - p[first].fy) > s.units / 4 || d > 5 && std.i32.abs(p[last].fx - p[first].fx) <= 20 * d {
+            going = false
+            if last == c.first { return true }
+            continue
+        }
+        if p[last].on { on_last = last; if on_first == NOBODY { on_first = last } }
+        let dx = p[last].fx - p[first].fx
+        if (dx > 0) == right && std.i32.abs(dx) >= least {
+            loop {
+                last = (last + 1) % n
+                if std.i32.abs(p[last].fy - p[first].fy) > 5 && std.i32.abs(p[after].fx - p[first].fx) <= 20 * d { last = (last + n - 1) % n; break }
+                on_last = last
+                if p[last].on && on_first == NOBODY { on_first = last }
+                if last == c.first { break }
+            }
+            c.y = p[first].fy
+            c.first = first
+            c.last = last
+            c.on_first = on_first
+            c.on_last = on_last
+            return true
+        }
+        if last == c.first { return true }
+    }
+}
+
+/// From the bottom up, no zone may reach past the next.
+priv fn part_zones(mut z: Vec<Zone>) {
+    let order: Vec<u64> = []
+    for k in 0..z.len() {
+        let i = k
+        order.push(k)
+        while i > 0 && z[k].inner() < z[order[i - 1]].inner() { order[i] = order[i - 1]; i -= 1 }
+        order[i] = k
+    }
+    for i in 1..order.len() {
+        let (p, q) = (order[i - 1], order[i])
+        let to = if z[q].is_top() { z[q].round } else { z[q].flat }
+        if z[p].is_top() { z[p].round = std.num.min(z[p].round, to) } else { z[p].flat = std.num.min(z[p].flat, to) }
+    }
+}
+/// The lower level of a zone.
+fn Zone.inner(z: Zone) -> i32 { if z.is_top() { z.flat } else { z.round } }
+
+/// A line of Chinese characters: how far those reach that fill their square, and after the `|` those that end flat.
+@overflow(wrap)
+fn Font.cjk_zone(f: Font, coords: [i32], kind: u8, row: str, swaps: Option<Vec<u64>>) -> Option<Zone> {
+    let top = kind & Z_TOP != 0
+    let fills: Vec<i32> = []
+    let flats: Vec<i32> = []
+    let filling = true
+    for text in row.split(" ") {
+        if text == "|" { filling = false; continue }
+        for g in f.letters(text, swaps) {
+            if g == 0 { continue }
+            let s = HintShape.of(f, coords, g)
+            if s.points.len() <= 2 { continue }
+            let y = s.points[0].fy
+            for p in s.points { y = if top { std.num.max(y, p.fy) } else { std.num.min(y, p.fy) } }
+            if filling { fills.push(y) } else { flats.push(y) }
+        }
+    }
+    if fills.len() == 0 && flats.len() == 0 { return .None }
+    fills.sort()
+    flats.sort()
+    let z = Zone { flat: 0, round: 0, kind: kind & Z_TOP }
+    z.flat = if fills.len() == 0 { flats[flats.len() / 2] } else { fills[fills.len() / 2] }
+    z.round = if flats.len() == 0 { z.flat } else { flats[flats.len() / 2] }
+    if z.round != z.flat && top != (z.round < z.flat) {
+        z.flat = (z.round + z.flat) / 2
+        z.round = z.flat
+    }
+    .Some(z)
+}
+
+test "widths that are nearly equal become one" {
+    let w: Vec<i32> = [60, 20, 40, 35]
+    gather(mut w, 10)
+    assert w == [20, 35, 13, 60]
+    w = [60, 20, 40, 35]
+    gather(mut w, 20)
+    assert w == [31, 60]
+}
+/// The heights of an outline in 1/64 of a pixel, lowest first.
+priv fn heights(p: kilat.geom.Path) -> Vec<i32> {
+    let out: Vec<i32> = []
+    let k: u64 = 1
+    while k < p.pts.len() { let y = (p.pts[k] * -64.0).to_i32(); if !out.contains(y) { out.push(y) }; k += 2 }
+    out.sort()
+    out
+}
+priv fn heights_of(file: str, weight: f32, letter: u32, size: i32) -> Vec<i32> needs { std.sys.Fs } {
+    let p = kilat.geom.Path.new()
+    let bytes = std.sys.Fs.read(file) catch { _ => [] }
+    if (try Font.parse(bytes, 0)).ok() is .Some(f) {
+        let h = f.hinter(f.at([Coord { tag: "wght", value: weight }]))
+        f.hinted(mut h, f.glyph(letter), size, mut p)
+    }
+    heights(p)
+}
+// The numbers are those of FreeType 2.13.2 with FT_LOAD_TARGET_LIGHT.
+test "letters stand on whole pixels and reach up to them" {
+    provide { std.sys.Host } {
+        assert heights_of("fonts/lato/1.woff2", 400.0, 'H', 1472) == [0, 474, 576, 1088]
+        assert heights_of("fonts/inter/13.woff2", 333.0, 'H', 1184) == [0, 370, 450, 832]
+    }
+}
+// 80 units are 97/64 of a pixel here. The upper stroke would lie at 876, and goes down until its top is as good as whole.
+test "a Chinese stroke moves until one side is near a whole pixel" {
+    let p = Points { xs: [100.0, 100.0, 900.0, 900.0, 180.0, 820.0, 820.0, 180.0], ys: [0.0, 800.0, 800.0, 0.0, 80.0, 80.0, 720.0, 720.0], on: [true, true, true, true, true, true, true, true], ends: [4, 8] }
+    let s = HintShape.from(p, 0.0, 1000)
+    let l = HintLook { latin: false, down: false, side: Stems {}, up: Stems {}, zones: [] }
+    let scale = div16(1216, 1000)
+    s.study()
+    s.scale(scale, scale)
+    s.hint(l, false, scale, [], false)
+    s.hint(l, true, scale, [], false)
+    let out = kilat.geom.Path.new()
+    s.trace(mut out)
+    assert heights(out) == [0, 97, 866, 963]
+}

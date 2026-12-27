@@ -25,7 +25,7 @@ else
   for l in libicu74 libglib2.0-0t64 libatomic1; do cp /usr/share/doc/$l/copyright $to/licences/${l%74}.txt; done
   for l in LGPL-2.1 GPL-3; do cp /usr/share/common-licenses/$l $to/licences/$l.txt; done
 fi
-cp -r fonts $to/fonts; cp LICENSE $to/licences/Apache-2.0.txt; cp NOTICE.md $to/licences/NOTICE.md
+cp -r fonts $to/fonts; cp LICENSE $to/licences/Apache-2.0.txt; cp NOTICE.md $to/licences/NOTICE.md; cp font/FTL.TXT $to/licences/FreeType.txt
 find $to -type f -exec chmod u+w {} +
 LD_LIBRARY_PATH= $to/bloodmotion --version
 du -sh $to | cut -f1
