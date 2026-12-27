@@ -5,17 +5,21 @@
 # Linux and macOS ask for the time of a file, and set it, each in its own way.
 fresh() { [ "$(stat -c %Y "$1" 2> /dev/null || stat -f %m "$1" 2> /dev/null || echo 0)" -gt "$now" ]; }
 til() { e=$(($(date +%s) + $2)); touch -t "$(date -r "$e" +%Y%m%d%H%M.%S 2> /dev/null || date -d "@$e" +%Y%m%d%H%M.%S)" "$1"; }
+# Who asks stands in a link, which is there at once or not at all. Windows does not let everybody make links, so there it is a file.
+own() { ln -s $$ "$1" 2> /dev/null; }
+who() { readlink "$1"; }
+case $(uname -s) in Windows*) own() { (set -C; echo $$ > "$1") 2> /dev/null; }; who() { cat "$1" 2> /dev/null; } ;; esac
 take() {
   k=0
-  until ln -s $$ "$1.who" 2> /dev/null; do
-    o=$(readlink "$1.who")
+  until own "$1.who"; do
+    o=$(who "$1.who")
     # Nobody has it, and for two seconds it could not be taken: nothing can be written here.
     if [ -z "$o" ]; then k=$((k + 1)); [ $k -lt 40 ] || return 0
     elif ! kill -0 "$o" 2> /dev/null || [ -z "$(find "$1.who" -maxdepth 0 -mmin -5 2> /dev/null)" ]; then leave "$1" "$o"; fi
     sleep 0.05
   done
 }
-leave() { [ "$(readlink "$1.who")" != "$2" ] || rm -f "$1.who"; }
+leave() { [ "$(who "$1.who")" != "$2" ] || rm -f "$1.who"; }
 get() {
   u=$1; f=$2; t=$f.$$.$3; h=${1#*://}; off=${2%/*}/off-${h%%[/?]*}; n=10; ok=
   take "$f"

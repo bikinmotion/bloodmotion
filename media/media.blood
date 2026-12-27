@@ -86,8 +86,10 @@ pub fn plain(v: f64) -> str {
 pub fn output(cmd: str) -> str needs { Pipe } {
     let .Some(s) = Stream.open(cmd, "r") else { return "" }
     let (all, _) = s.rest()
-    std.text.from_utf8(all) ?? ""
+    words(all)
 }
+/// What a command wrote as text. Programs of Windows end their lines with two characters.
+pub fn words(said: Vec<u8>) -> str { let s = std.text.from_utf8(said) ?? ""; if WINDOWS { s.replace("\r\n", "\n") } else { s } }
 
 /// A video file, read at a steady picture rate from `start` seconds on.
 pub struct Clip {
@@ -150,7 +152,7 @@ pub const ASKED: str = "stream=codec_name,width,height,pix_fmt,color_space,color
 pub fn Clip.ask(path: str) -> Option<Stream> needs { Pipe } {
     Stream.open("ffprobe -v error -select_streams v:0 -show_entries $ASKED -of default=noprint_wrappers=1 ${quoted(path)} 2>/dev/null", "r")
 }
-pub fn Clip.told(s: Stream) -> str needs { Pipe } { let (all, _) = s.rest(); std.text.from_utf8(all) ?? "" }
+pub fn Clip.told(s: Stream) -> str needs { Pipe } { let (all, _) = s.rest(); words(all) }
 pub fn Clip.open(path: str, t: str) -> Option<Clip> {
     let (w, h) = (real(value(t, "width")).to_u32(), real(value(t, "height")).to_u32())
     if w == 0 || h == 0 { return .None }

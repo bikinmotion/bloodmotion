@@ -1,7 +1,7 @@
 #!/bin/sh
 # Turns prelude.js into a Blood constant. Run it after every change to prelude.js. The HyperFrames runtime for color grading becomes one too.
 cd "$(dirname "$0")"
-python3 -I - <<'P'
+python3 -I -X utf8 - <<'P'
 import json
 esc = lambda t: t.replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '')
 open('prelude.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from prelude.js.\npub const PRELUDE: str = "' + esc(open('prelude.js').read()) + '"\n\n/// Made by build.sh from web.sh.\npub const FETCH: str = "' + esc(open('web.sh').read()) + '"\n\n/// Made by build.sh from chrome.json: the names of all properties that Chrome knows.\npub const CHROME_PROPS: str = " ' + ' '.join(json.load(open('chrome.json'))['css']) + ' "\n')
