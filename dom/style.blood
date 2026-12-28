@@ -1493,7 +1493,12 @@ priv fn mix_color(a: kilat.gfx.Color, b: kilat.gfx.Color, t: f32) -> kilat.gfx.C
 /// `a` moved toward `b` by `t`. Values of the same shape blend number by number; others flip halfway.
 pub fn mix_text(a: str, b: str, t: f32) -> str {
     if a == b { return a.clone() }
-    if read_color(a) is .Some(x) && read_color(b) is .Some(y) { return color_text(mix_color(x, y, t)) }
+    if read_wide(a) is .Some(x) && read_wide(b) is .Some(y) {
+        let old = is_old(a) && is_old(b)
+        // What `currentcolor` stands for is known later.
+        if ink_at(a, 0) is .Some(_) || ink_at(b, 0) is .Some(_) { return "color-mix(in ${if old { "srgb" } else { "oklab" }}, $a ${(1.0 - t) * 100.0}%, $b ${t * 100.0}%)" }
+        return color_text(if old { mix_color(x, y, t) } else { mix_in(Mixing { space: 2 }, x, y, t) })
+    }
     let half: str = if t < 0.5 { a.clone() } else { b.clone() }
     let (la, lb) = (split(a, ','), split(b, ','))
     if la.len() > 1 && la.len() == lb.len() { return mix_list(la, lb, t, ", ") }
@@ -1845,6 +1850,8 @@ priv fn own_value(own: [Decl], st: Style, name: str) -> str {
 /// Mixes two values of a property.
 fn mix_value(name: str, a: str, b: str, t: f32, u: Units) -> str {
     if a == b { return a.clone() }
+    // Chrome does not mix shadows with a color made from `currentcolor`.
+    if (name.ends_with("-shadow") || name.ends_with("filter")) && (mixes_ink(a) || mixes_ink(b)) { return if t < 0.5 { a.clone() } else { b.clone() } }
     match name {
         "margin" | "padding" | "inset" | "border-width" | "border-color" | "gap" => mix_text(spelled(a, if name == "gap" { 2 } else { 4 }), spelled(b, if name == "gap" { 2 } else { 4 }), t)
         "border-radius" => {
@@ -2223,6 +2230,7 @@ test "shorthands land in the right fields" {
     assert st.border[2] == 2.0 && st.line[0] == 1
     apply(mut st, "border-radius", "10px 20px / 5px", u)
     assert st.radius[0].px == 10.0 && st.radius[1].px == 5.0 && st.radius[2].px == 20.0
+    assert mix_text("#000", "currentcolor", 0.25) == "color-mix(in srgb, #000 75.0%, currentcolor 25.0%)" && mix_text("oklch(1 0 0)", "red", 0.5).starts_with("rgba(")
     assert mix_text("translate(0px, 10px) rotate(0deg)", "translate(10px, 20px) rotate(90deg)", 0.5) == "translate(5px, 15px) rotate(45deg)"
 }
 priv fn is_solid(s: str) -> bool { let t = lower(s); t.contains("3d(") || t.contains("translatez(") || t.contains("rotatex(") || t.contains("rotatey(") || t.contains("scalez(") }

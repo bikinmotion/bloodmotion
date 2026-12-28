@@ -12,7 +12,11 @@ pub fn tidy(v: f32) -> str {
 }
 pub fn rgb_text(c: kilat.gfx.Color) -> str {
     let (r, g, bl) = (byte_of(c.r), byte_of(c.g), byte_of(c.b))
-    if c.a >= 1.0 { "rgb($r, $g, $bl)" } else { "rgba($r, $g, $bl, ${tidy(std.f32.round(c.a * 1000.0) / 1000.0)})" }
+    if c.a >= 1.0 { return "rgb($r, $g, $bl)" }
+    // Two digits, or three where two would name another byte.
+    let a = byte_of(c.a)
+    let few = std.f32.round(a.to_f32() / 2.55) / 100.0
+    "rgba($r, $g, $bl, ${tidy(if byte_of(few) == a { few } else { std.f32.round(a.to_f32() / 0.255) / 1000.0 })})"
 }
 priv fn byte_of(v: f32) -> u32 { std.f32.round(std.f32.clamp(v, 0.0, 1.0) * 255.0).to_u32() }
 pub fn len_text(l: Len) -> str {

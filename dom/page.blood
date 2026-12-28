@@ -1060,7 +1060,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             give_bool(hit)
         }
         55 => {
-            if read_color(kilat.js.text(1)) is .Some(c) { let v: [f64; 4] = [c.r.to_f64(), c.g.to_f64(), c.b.to_f64(), c.a.to_f64()]; kilat.js.Vm.reply_nums(v) }
+            if read_ink(kilat.js.text(1)) is .Some(c) { let v: [f64; 4] = [c.r.to_f64(), c.g.to_f64(), c.b.to_f64(), c.a.to_f64()]; kilat.js.Vm.reply_nums(v) }
         }
         57 => { p.doc.shadowed = true }
         // What changed since the last time this was asked: the number of the layout, whether every style is new, and the elements that got a new one.

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Files from the web that left a full cache are fetched again.** When the cache was full, or the disk nearly so, fonts, pictures and clips from the web were taken out of it first, because they have the date of their server. The marks that say how long a file is good for stayed, so every later film went without these files, for up to a year. Now such a file is fetched again, and the parts of old films leave the cache first.
+- **Colors between two keys** of an animation mix in Oklab when one of them is `oklch()`, `color-mix()`, `color()` or another of the new kinds, as in Chrome. They mixed in sRGB before, which was up to 48 of 255 levels off. `currentcolor` in a key is the color of the element. It gave a wrong color before. And where an animation moves `color`, all that is mixed from `currentcolor` moves with it.
+- Colors with a fraction of opacity (`rgba(0, 0, 0, .35)`) have the level that they have in Chrome, on canvases too, and `getComputedStyle` and `fillStyle` print them as there. `hwb(from ...)`, `hwb()` with plain numbers and `color(from ... display-p3 ...)` are read right.
 
 ## 0.5.0
 

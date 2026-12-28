@@ -822,7 +822,9 @@ class ImageData { constructor(a, b, c) { if (typeof a === 'number') { this.width
 // Colors and fonts as a canvas gives them back. Null for text that is no color or font.
 const inkNames = new Map(), fontNames = new Map();
 const keep = (m, k, v) => { if (m.size > 4000) m.clear(); m.set(k, v); return v; };
-const inkName = s => { let v = inkNames.get(s); if (v !== undefined) return v; const c = H(COLOR, s.trim()); if (!c) v = null; else if (/^\s*(ok|lab|lch|color)/i.test(s)) v = s; else { const b = c.slice(0, 3).map(x => Math.round(Math.min(1, Math.max(0, x)) * 255)); v = c[3] >= 1 ? '#' + b.map(x => x.toString(16).padStart(2, '0')).join('') : `rgba(${b.join(', ')}, ${+(+c[3].toFixed(3))})`; } return keep(inkNames, s, v); };
+// Two digits, or three where two would name another byte.
+const shortAlpha = v => { const a = Math.round(v * 255), few = Math.round(a / 2.55) / 100; return Math.round(few * 255) === a ? few : Math.round(a / .255) / 1000; };
+const inkName = s => { let v = inkNames.get(s); if (v !== undefined) return v; const c = H(COLOR, s.trim()); if (!c) v = null; else if (/^\s*(ok|lab|lch|color)/i.test(s)) v = s; else { const b = c.slice(0, 3).map(x => Math.round(Math.min(1, Math.max(0, x)) * 255)); v = c[3] >= 1 ? '#' + b.map(x => x.toString(16).padStart(2, '0')).join('') : `rgba(${b.join(', ')}, ${shortAlpha(c[3])})`; } return keep(inkNames, s, v); };
 const fontName = (s, em) => {
   const k = s + '|' + em; let v = fontNames.get(k); if (v !== undefined) return v;
   const m = /^\s*((?:[a-z-]+\s+|[1-9]\d{0,3}(?:\.\d+)?\s+)*?)((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(px|pt|pc|in|cm|mm|q|r?em|ex|ch|v[wh]|vmin|vmax|%)|calc\(.+?\)|(?:xx?-)?(?:small|large)|xxx-large|medium|smaller|larger)(?:\s*\/\s*[\w.%]+)?\s+([^\s].*?)\s*$/i.exec(s);

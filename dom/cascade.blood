@@ -669,20 +669,20 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
         if !c.moving.contains(n) { c.moving.push(n) }
         let now = if which == REAL { on_clock(most_zero(c.now - clip_start(d, n))) } else { on_clock(c.now) }
         let here = c.own_units(st.inh, u)
-        let (was, laid): (f32, Vec<Decl>) = (st.inh.size, [])
+        let (was, ink, laid): (f32, kilat.gfx.Color, Vec<Decl>) = (st.inh.size, st.inh.color, [])
         for a in anims {
             let some = filled_frames(c.sheet.frames, c.vars, st.vars, a.name)
             let extra = if some is .Some(x) { animate(x, a, now, list, st, here) } else { animate(c.sheet.frames, a, now, list, st, here) }
             for i in 0..extra.len() { if substitute(c.vars, st.vars, extra[i].value, 0) is .Some(v) { extra[i].value = v } }
             c.set_all(mut st, extra, up, u)
-            if c.sheet.sizes_move { for x in extra { laid.push(x.clone()) } }
+            if c.sheet.sizes_move || c.sheet.inks_move { for x in extra { laid.push(x.clone()) } }
             // Chrome gives what still moves or fades a layer, stopped clock or not.
             let (moves, fades, bends) = if some is .Some(x) { stirs(x, a, now) } else { stirs(c.sheet.frames, a, now) }
             if moves { st.will = true; st.will_hold = 2; st.lively = true }
             if bends { st.bends = true }
             if fades { st.will = true; st.will_fade = true }
         }
-        if st.inh.size != was { c.set_again(mut st, list, laid, up, u) }
+        if st.inh.size != was || st.inh.color != ink { c.set_again(mut st, list, laid, st.inh.size != was, up, u) }
     }
     if d.easels && which == REAL { c.stage(d, n, mut st) }
     if n == d.html || n == d.body || st.place == .Absolute || st.place == .Fixed || st.float != 0 { st.in_line = st.inline; st.inline = false }
@@ -745,7 +745,7 @@ priv fn Cascade.moved_by_script(mut c: Cascade, d: Doc, n: u32, which: u8, list:
     let own = list.clone()
     if which == REAL { let told = d.nodes[n.to_u64()].told.clone(); c.set_all(mut st, told, up, u); for x in told { own.push(x.clone()) } }
     let here = c.own_units(st.inh, u)
-    let (was, laid): (f32, Vec<Decl>) = (st.inh.size, [])
+    let (was, ink, laid): (f32, kilat.gfx.Color, Vec<Decl>) = (st.inh.size, st.inh.color, [])
     for l in d.nodes[n.to_u64()].motion.split("\n") {
         let w = words(l)
         if w.len() < 4 { continue }
@@ -762,7 +762,7 @@ priv fn Cascade.moved_by_script(mut c: Cascade, d: Doc, n: u32, which: u8, list:
         if bends { st.bends = true }
         if fades { st.will = true; st.will_fade = true }
     }
-    if st.inh.size != was { c.set_again(mut st, list, laid, up, u) }
+    if st.inh.size != was || st.inh.color != ink { c.set_again(mut st, list, laid, st.inh.size != was, up, u) }
 }
 /// A script hands the browser milliseconds, and the browser counts in seconds. The last digit is theirs.
 priv fn on_clock(t: f64) -> f64 { t * 1000.0 / 1000.0 }
@@ -807,19 +807,29 @@ pub fn by_font(s: str) -> bool {
     false
 }
 
-/// `currentcolor` inside another color, as the color it stands for.
-priv fn with_ink(list: Vec<Decl>, up: Inh, u: Units) -> Vec<Decl> {
-    let now = Style { inh: up.clone() }
-    for x in list { if x.prop == "color" { let _ = apply_early(mut now, "color", x.value, up, u) } }
-    let k = now.inh.color
-    let ink: str = "rgb(${k.r * 255.0} ${k.g * 255.0} ${k.b * 255.0} / ${k.a})"
+/// `currentcolor` inside another color, as the color it stands for: in `color` that of the element above, elsewhere the element's own.
+priv fn with_ink(list: Vec<Decl>, st: Style, up: Inh, u: Units) -> Vec<Decl> {
+    let now = Style { inh: st.inh.clone() }
     let out = list.clone()
-    for i in 0..out.len() { if mixes_ink(out[i].value) { out[i].value = out[i].value.replace("currentColor", ink).replace("currentcolor", ink) } }
+    for i in 0..out.len() {
+        if out[i].prop != "color" { continue }
+        if mixes_ink(out[i].value) { out[i].value = inked(out[i].value, up.color) }
+        let _ = apply_early(mut now, "color", out[i].value, up, u)
+    }
+    for i in 0..out.len() { if mixes_ink(out[i].value) { out[i].value = inked(out[i].value, now.inh.color) } }
     out
 }
-priv fn mixes_ink(s: str) -> bool { s.len() > 24 && s.contains("urrent") && (s.contains("color-mix(") || s.contains("(from ")) }
+priv fn inked(s: str, k: kilat.gfx.Color) -> str {
+    let ink: str = "rgb(${k.r * 255.0} ${k.g * 255.0} ${k.b * 255.0} / ${k.a})"
+    let out: str = ""
+    let from: u64 = 0
+    while ink_at(s, from) is .Some(at) { out.push(s[from..at]); out.push(ink); from = at + 12 }
+    out.push(s[from..])
+    out
+}
+pub fn mixes_ink(s: str) -> bool { s.len() > 24 && (s.contains("color-mix(") || s.contains("(from ")) && ink_at(s, 0) is .Some(_) }
 pub fn Cascade.set_all(mut c: Cascade, mut st: Style, list: Vec<Decl>, up: u32, u: Units) {
-    for x in list { if mixes_ink(x.value) { let plain = with_ink(list, c.pool[up.to_u64()].inh, u); c.set_all(mut st, plain, up, u); return } }
+    for x in list { if mixes_ink(x.value) { let plain = with_ink(list, st, c.pool[up.to_u64()].inh, u); c.set_all(mut st, plain, up, u); return } }
     // `all` wipes what stands before it, and only that. The fonts below are read ahead of the rest.
     let wipe = NONE.to_u64()
     for i in 0..list.len() { if list[i].prop == "all" { wipe = i } }
@@ -847,11 +857,13 @@ pub fn Cascade.set_all(mut c: Cascade, mut st: Style, list: Vec<Decl>, up: u32, 
         st.inh.size = size
     }
 }
-/// After an animation changed the size of the font: what stands in `em` is measured by the new one, and the animations lie on top of it.
-priv fn Cascade.set_again(mut c: Cascade, mut st: Style, list: Vec<Decl>, laid: Vec<Decl>, up: u32, u: Units) {
+/// After an animation changed the size of the font or the color: what stands in `em` is measured by the new size, what is mixed from `currentcolor` takes the new color, and the animations lie on top of it.
+priv fn Cascade.set_again(mut c: Cascade, mut st: Style, list: Vec<Decl>, laid: Vec<Decl>, sized: bool, up: u32, u: Units) {
     let more: Vec<Decl> = []
-    for x in list { if x.prop != "font-size" && x.prop != "font" && !x.prop.starts_with("animation") && in_ems(x.value) { more.push(x.clone()) } }
-    if more.len() == 0 { return }
+    for x in list { if x.prop != "font-size" && x.prop != "font" && x.prop != "color" && !x.prop.starts_with("animation") && ((sized && in_ems(x.value)) || mixes_ink(x.value)) { more.push(x.clone()) } }
+    let old = more.len() > 0
+    for x in laid { if mixes_ink(x.value) { old = true } }
+    if !old { return }
     for x in laid { if x.prop != "font-size" { more.push(x.clone()) } }
     c.set_all(mut st, more, up, u)
 }

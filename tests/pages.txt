@@ -31,7 +31,7 @@ boxes-as-in-films 0.999917
 boxes-asked-after-each-change 0.999995
 broken-image 0.999570
 buttons-as-wide-as-their-words 0.999971
-canvas-blend 0.999532
+canvas-blend 0.999874
 canvas-filters 0.999282
 canvas-lines 0.999987
 canvas-lines-thin 0.999802
@@ -49,7 +49,9 @@ clip-under-a-drawings-filter 0.999792
 clips-between-layers 0.999996
 clips-in-the-flow 1.000000
 color-filter-turned 0.999776
-colors-in-spaces 0.998232
+colors-as-written 0.999989
+colors-between-keys 0.999958
+colors-in-spaces 0.998820
 colors-of-every-space 0.999283
 columns 0.999835
 columns-as-tall-as-what-they-hold 0.999909

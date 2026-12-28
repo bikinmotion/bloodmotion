@@ -1575,7 +1575,7 @@ priv fn place_stops(g: Grad, len: f32, now: kilat.gfx.Color) -> Vec<kilat.gfx.St
         if mid >= 1.0 { out.push(kilat.gfx.Stop { at: z, color: ca }); continue }
         for i in 1..16u64 { let t = i.to_f32() / 16.0; out.push(kilat.gfx.Stop { at: a + (z - a) * t, color: if g.mixing.space == 0 { mix_color(ca, cz, std.f32.pow(t, std.f32.ln(0.5) / std.f32.ln(mid))) } else { mix_in(g.mixing, ca, cz, std.f32.pow(t, std.f32.ln(0.5) / std.f32.ln(mid))) } }) }
     }
-    if g.mixing.space == 0 || out.len() < 2 { return out }
+    if g.mixing.space == 0 || out.len() < 2 { return within(move out) }
     // Any other space is followed with many short steps in sRGB.
     let fine: Vec<kilat.gfx.Stop> = [out[0]]
     for q in 1..out.len() {
@@ -1583,8 +1583,9 @@ priv fn place_stops(g: Grad, len: f32, now: kilat.gfx.Color) -> Vec<kilat.gfx.St
         if z.at > a.at && a.color != z.color || g.mixing.hue == 1 { for i in 1..64u64 { let t = i.to_f32() / 64.0; fine.push(kilat.gfx.Stop { at: a.at + (z.at - a.at) * t, color: mix_in(g.mixing, a.color, z.color, t) }) } }
         fine.push(z)
     }
-    fine
+    within(move fine)
 }
+priv fn within(move list: Vec<kilat.gfx.Stop>) -> Vec<kilat.gfx.Stop> { for k in 0..list.len() { list[k].color = clipped(list[k].color) }; list }
 /// Rescales stops to 0..1 and says where 0 and 1 were.
 priv fn squeeze(mut s: Vec<kilat.gfx.Stop>) -> (f32, f32) {
     let (a, z) = (s[0].at, s[s.len() - 1].at)

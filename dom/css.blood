@@ -88,6 +88,8 @@ pub struct Sheet {
     pub moves_vars: bool
     /// Whether keyframes change the font, whose size is what `em` measures.
     pub sizes_move: bool
+    /// Whether keyframes hold colors. One of them may be `color`, which `currentcolor` stands for.
+    pub inks_move: bool
     /// Some `@keyframes` measure by the font.
     pub gauges: bool = false
     /// Some rule names a pseudo element that only the box tree makes, such as `::marker`.
@@ -100,7 +102,7 @@ pub struct Sheet {
     priv when: u32
 }
 pub fn Sheet.new() -> Sheet {
-    Sheet { rules: [], blocks: [], frames: [], faces: [], by_id: Map.new(), by_class: Map.new(), by_tag: Map.new(), loose: [], layers: [Layer { name: "", up: NONE, rank: 0 }], whens: [], props: [], moves_vars: false, sizes_move: false, parts: false, vw: 1920.0, vh: 1080.0, layer: 0, when: NONE }
+    Sheet { rules: [], blocks: [], frames: [], faces: [], by_id: Map.new(), by_class: Map.new(), by_tag: Map.new(), loose: [], layers: [Layer { name: "", up: NONE, rank: 0 }], whens: [], props: [], moves_vars: false, sizes_move: false, inks_move: false, parts: false, vw: 1920.0, vh: 1080.0, layer: 0, when: NONE }
 }
 
 pub fn strip_comments(s: str) -> str {
@@ -590,7 +592,7 @@ pub fn Sheet.at_rule(mut sh: Sheet, head: str, body: str, outer: str) {
     let word_end = name_end(head, 1)
     let word = lower(head[1..word_end].clone())
     let rest = head[word_end..].trim()
-    if word.ends_with("keyframes") { if body.contains("--") { sh.moves_vars = true }; if by_font(body) { sh.gauges = true }; if body.contains("font") { sh.sizes_move = true }; sh.frames.push(Keyframes.of(unquote(rest), parse_keys(body))) }
+    if word.ends_with("keyframes") { if body.contains("--") { sh.moves_vars = true }; if by_font(body) { sh.gauges = true }; if body.contains("font") { sh.sizes_move = true }; if body.contains("color") { sh.inks_move = true }; sh.frames.push(Keyframes.of(unquote(rest), parse_keys(body))) }
     else if word == "font-face" { parse_face(mut sh.faces, read_decls(body, false)) }
     else if word == "property" {
         let one = Prop { name: rest.clone(), syntax: "*", inherits: true, first: "" }

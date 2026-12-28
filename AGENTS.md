@@ -266,6 +266,17 @@ HyperFrames sets `text-rendering: geometricPrecision` on every element of a page
 - `steps()` adds the jump at the start before it rounds down. Just at a step the new value shows. The old one shows before an animation begins (with `backwards`) and, when it runs in reverse, after it has ended. An `element.animate` with a delay also shows it at the very start, because Chrome does not look again while the progress stays 0.
 - A property that the first key does not name goes by the easing of the animation there, not by that key's own. Chrome 153 still took that of the key.
 
+## Colors
+
+`read_color`, `read_ink`, `read_wide` and `is_old` in `dom/value.blood` do what Chrome 158 has in `css_color_function_parser.cc`, `css_parser_fast_paths.cc` and `interpolable_color.cc` (`colors-as-written`, `colors-between-keys`).
+
+- A stylesheet keeps the numbers of a color as they are written. Only `rgb()` with commas makes one byte of its alpha: `.5` is 128 of 255. Hex colors are bytes anyway.
+- A color that a script gives to a canvas goes a quicker way, if it is `rgb()` or `hsl()` with plain numbers. There the alpha of both and the channels of `rgb()` become bytes, but not when the alpha stands in percent.
+- `getComputedStyle` and `fillStyle` go by the byte: two digits, or three where two would name another byte.
+- Two colors of the old kinds (names, hex, `rgb()`, `hsl()`, `hwb()`) mix in sRGB, all others in Oklab, between keys and in gradients that name no space. `none` and `rgb(from ...)` make a color a new one. Colors beyond sRGB are mixed as they are and cut at the end.
+- `currentcolor` in a key is the color of the element itself, and in the property `color` that of the element above. Where an animation moves `color`, all that is mixed from `currentcolor` on that element moves with it (`Cascade.set_again`).
+- A shadow whose color is made from `currentcolor`, as in `color-mix(in srgb, currentcolor 60%, transparent)`, is not mixed between two keys. It changes halfway, also in `drop-shadow()`. The word alone is mixed (`interpolable_shadow.cc`).
+
 ## What the judge says and what it cannot say
 
 The browser of the judge is the one HyperFrames picks for itself: Chrome 158.0.8127.107 for HyperFrames 0.10.69. Until 2026-12-26 it was 153. Ten of 257 test pages look different between the two, and none of the 280 pictures of productions that are the same way to a moment. When HyperFrames moves on, take the pictures of `tests/pages` again and look at what changed.
@@ -275,7 +286,7 @@ HyperFrames with several workers deals out the frames in turns, so each of them 
 
 `tools/score` compares single pictures by SSIM. Our bar is 0.99 for every picture, and 0.9981 is the mean now. SSIM hides small shifts of color and thin lines, so also look at the difference picture. Films with `<video>` are judged against frames from the HyperFrames renderer itself, not from Chrome's own video element.
 
-Not copied on purpose: Chrome draws in 256 px tiles, and pixels on the seams of turned layers differ by a step or two.
+Not copied on purpose: Chrome draws in 256 px tiles, and pixels on the seams of turned layers differ by a step or two. And between two keys with `drop-shadow()`, one with a color of the old kinds and one of the new, Chrome 158 mixes the bare numbers of two spaces: a pink in Oklab on its way to yellow is pure red.
 
 ## Styles that are copies
 
@@ -322,6 +333,7 @@ HTML and CSS
 - a margin at the top of a column, which Chrome drops. `view-transition-name` does not make a box stack by itself here
 - `text-wrap: pretty` was measured, not read: 5 of 508 paragraphs break elsewhere (`wrap-pretty`)
 - 3D matrix interpolation in `@keyframes`
+- `none` in a stop of a gradient counts as 0. Chrome takes the channel of the next stop. `getComputedStyle` gives `oklch()`, `color()` and `color-mix()` as `rgba()`
 - Chrome 158: the soft edge of a clip to the content box inside round corners is a little smaller than ours, and dashed or double borders with a `corner-shape` are cut elsewhere (`corner-shapes`)
 - `margin-trim` and `text-decoration-inset`, which are new in Chrome 158
 - a padding in percent on a box as wide as what it holds counts for nothing in that width. `getComputedStyle` calls the `display` of a flex item `inline` when it was that before

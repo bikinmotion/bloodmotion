@@ -163,7 +163,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                 let kind = n[k + 1].to_u32()
                 k += 2
                 let tint: Option<Tint> = .None
-                if kind == 0 { let w = n[k].to_u64(); if inks.lookup(w) is .Some(q) { tint = .Some(.Paint(.Solid(q))) } else if read_color(words[w]) is .Some(q) { let q = solid(q, rgba(0.0, 0.0, 0.0, 1.0)); inks.insert(w, q); tint = .Some(.Paint(.Solid(q))) }; k += 1 }
+                if kind == 0 { let w = n[k].to_u64(); if inks.lookup(w) is .Some(q) { tint = .Some(.Paint(.Solid(q))) } else if read_ink(words[w]) is .Some(q) { let q = solid(q, rgba(0.0, 0.0, 0.0, 1.0)); inks.insert(w, q); tint = .Some(.Paint(.Solid(q))) }; k += 1 }
                 else if kind == 4 { tint = .Some(.Tile { node: n[k].to_u32(), how: n[k + 1].to_u32(), m: kilat.geom.Mat { a: f(n, k + 2), b: f(n, k + 3), c: f(n, k + 4), d: f(n, k + 5), e: f(n, k + 6), f: f(n, k + 7) } }); k += 8 }
                 else {
                     let size: u64 = match kind { 1 => 4, 2 => 6, _ => 3 }
@@ -172,7 +172,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                     let count = n[k].to_u64()
                     k += 1
                     let stops: Vec<kilat.gfx.Stop> = []
-                    for q in 0..count { stops.push(kilat.gfx.Stop { at: f(n, k), color: solid(read_color(words[n[k + 1].to_u64()]) ?? rgba(0.0, 0.0, 0.0, 1.0), rgba(0.0, 0.0, 0.0, 1.0)) }); k += 2 }
+                    for q in 0..count { stops.push(kilat.gfx.Stop { at: f(n, k), color: solid(read_ink(words[n[k + 1].to_u64()]) ?? rgba(0.0, 0.0, 0.0, 1.0), rgba(0.0, 0.0, 0.0, 1.0)) }); k += 2 }
                     stops.sort_by { a, b => if a.at < b.at { Ordering.Less } else if a.at > b.at { Ordering.Greater } else { Ordering.Equal } }
                     let mat = kilat.geom.Mat {}
                     let paint: kilat.gfx.Paint = if stops.len() == 0 { .Solid(rgba(0.0, 0.0, 0.0, 0.0)) } else if kind == 1 { .Linear { x0: f(n, at), y0: f(n, at + 1), x1: f(n, at + 2), y1: f(n, at + 3), stops, spread: .Pad, premul: false, mat } }
@@ -190,7 +190,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
             28 => { c.pen.stroke.dash_offset = f(n, k); k += 1 }
             29 => { c.pen.alpha = f(n, k); k += 1 }
             30 => { c.pen.blend = BLENDS[n[k].to_u64()]; k += 1 }
-            31 => { let color = read_color(words[n[k].to_u64()]) ?? c.pen.shade.color; c.pen.shade = Shade { x: f(n, k + 2), y: f(n, k + 3), blur: f(n, k + 1), spread: 0.0, color, inset: false }; k += 4 }
+            31 => { let color = read_ink(words[n[k].to_u64()]) ?? c.pen.shade.color; c.pen.shade = Shade { x: f(n, k + 2), y: f(n, k + 3), blur: f(n, k + 1), spread: 0.0, color, inset: false }; k += 4 }
             32 => { let was = c.pen.font.clone(); c.pen.font = font_of(words[n[k].to_u64()], was.letter); c.pen.font.word = was.word; c.pen.font.kern = was.kern; c.pen.font.rough = was.rough; k += 1 }
             33 => { c.pen.align = n[k].to_u8(); k += 1 }
             34 => { c.pen.base = n[k].to_u8(); k += 1 }
