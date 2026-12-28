@@ -30,7 +30,7 @@ fn found_in(mut p: kilat.dom.Page) -> str needs { std.sys.Fs, std.sys.Stdio, std
     p.gave = ""
     p.call("__kilat.findings()", "report")
     let out = p.gave.clone()
-    for l in p.log { if l.starts_with("video not readable: ") { out.push("\nfile\t${l[7..]}\tpicture differs\t1\tvideo") } }
+    for l in p.log { if l.starts_with("video not readable: ") { out.push("\nfile\t${l[20..]}\tpicture differs\t1\tvideo") } }
     for w in p.wrong { out.push("\nscript error\t${w.replace("\n", " ").replace("\t", " ")}\tpicture differs\t1\t") }
     out
 }
@@ -44,4 +44,13 @@ test "findings of two processes are one" {
     assert l[0].count == 3 && l[0].bad()
     add_found(mut l, "css property\tzoom: 2\tharmless\t9\tp\t1")
     assert l[0].count == 3 && l[0].place == "div" && l[0].bad()
+}
+
+test "a video that cannot be read is named by its file" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
+        kilat.js.Vm.open()
+        let p = kilat.dom.Page.open(".", "", 200.0, 100.0)
+        p.log.push("video not readable: test.mp4")
+        assert found_in(mut p).contains("file\ttest.mp4\tpicture differs\t1\tvideo")
+    }
 }
