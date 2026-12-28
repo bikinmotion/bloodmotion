@@ -258,8 +258,9 @@ pub struct Style {
     pub order: i32 = 0
     pub justify_content: Pos = .Normal
     pub align_content: Pos = .Normal
-    /// The look of a form control the page has not dressed, how far along it is, and what its arrow or grip needs.
+    /// The look of a form control the page has not dressed, whether the control is switched off, how far along it is, and what its arrow or grip needs.
     pub theme: u8 = 0
+    pub off: bool = false
     pub share: f32 = 0.0
     pub arrow: bool = false
     /// It holds boxes with copies of what it hands down.

@@ -444,6 +444,11 @@ pub fn Doc.parse(mut d: Doc, root: u32, s: str) {
             let k = at
             while k != NONE && k != root && lower(d.nodes[k.to_u64()].tag) != tag { k = d.nodes[k.to_u64()].parent }
             if k != NONE && k != root && k != d.body && k != d.head { at = d.nodes[k.to_u64()].parent }
+            else if tag == "p" && !d.nodes[at.to_u64()].svg {
+                // The end of a paragraph that something else has ended before makes an empty one.
+                let n = d.make(.Element, "p", false)
+                d.append(at, n)
+            }
             continue
         }
         if !is_alpha(b) {

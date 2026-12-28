@@ -22,7 +22,7 @@ animation-edges-beside-a-moment 1.000000
 at-rules-of-today 0.999981
 backgrounds-masks-and-borders 0.999226
 blanks-between-the-items-of-a-row 0.999994
-blocks-in-the-middle-of-a-line 0.998909
+blocks-in-the-middle-of-a-line 0.999959
 bold-from-variable-font 0.999977
 border-image 0.999993
 borders 0.999650
@@ -90,6 +90,7 @@ em-under-animated-size 0.999910
 emoji-between-words 0.999769
 emoji-lines 0.996325
 entities 0.996519
+fields-set-by-scripts 0.999856
 fieldset 0.999936
 files-from-the-web 0.999430
 film-without-a-timeline-of-its-own 1.000000
@@ -108,8 +109,8 @@ font-variable-that-names-a-kind 0.999976
 fonts-from-google 0.999823
 fonts-of-the-user 0.999884
 foreign-percent 0.999998
-form-controls 0.999602
-form-controls-dressed 0.999352
+form-controls 0.999990
+form-controls-dressed 0.999769
 frames 0.997381
 frames-before-the-first 1.000000
 frames-from-scripts 1.000000
@@ -192,6 +193,8 @@ lines-over-and-through 0.998695
 lines-wavy-double-dotted 0.997906
 lists-and-counters 0.999618
 logical-and-zoom 0.999993
+looks-of-controls 0.999657
+margins-at-line-ends 0.999902
 masks-in-a-round-box 0.999733
 masks-over-what-lies-behind 0.998646
 module-that-waits-in-braces 1.000000
@@ -268,6 +271,7 @@ sizes-by-the-last-digit 0.999868
 sizes-that-ignore-the-content 1.000000
 spaces-at-the-end-of-a-line 0.999952
 spread-between-square-letters 0.999623
+states-of-controls 0.999920
 static-place 0.999995
 steps-beside-a-moment 1.000000
 sticky 0.998880

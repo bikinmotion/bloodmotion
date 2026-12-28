@@ -1,0 +1,28 @@
+<!doctype html><!-- The controls of Chrome itself: of every size, switched on and off, on light and on dark ground. --><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0}#r{position:relative;overflow:hidden;width:960px;height:400px;background:#f4f1ea;font:500 15px/20px Outfit,sans-serif;color:#1d2433;padding:14px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px;align-content:start}
+p{margin:0;background:#fff;padding:4px 8px}.dark{background:#1d2433;color:#fff}input[type=range]{width:90px}input:not([type]){width:24px}
+</style></head><body><div id="r" data-composition-id="main" data-width="960" data-height="400" data-start="0" data-duration="2">
+<!-- Sliders stand on the line, whatever their size, and their knob keeps its own. -->
+<p>a <input type="range"> b <input type="range" style="margin:10px" value="0"></p>
+<p>a <input type="range" style="height:30px" value="100"> b <input type="range" style="height:9px" value="10"></p>
+<p>a <input type="range" style="padding:5px;border:2px solid red;background:#fea" value="90"> b</p>
+<!-- Check boxes and radios are the largest square in the middle. -->
+<p>a <input type="checkbox" style="width:22px;height:22px" checked> <input type="radio" style="width:22px;height:22px" checked> <input type="checkbox" style="width:23px;height:23px"> <input type="radio" style="width:23px;height:23px"> b</p>
+<p>a <input type="checkbox" style="width:40px" checked> <input type="radio" style="width:40px;height:20px"> <input type="checkbox" style="width:16px;height:33px"> <input type="radio" style="height:31px" checked> b</p>
+<p>a <input type="checkbox" style="width:2px;height:9px"> <progress value=".333" style="width:51px;height:13px"></progress> <progress value=".004" style="width:60px"></progress> <meter value=".5" style="width:41px;height:15px"></meter> <meter value=".37" style="width:60px;height:22px"></meter></p>
+<!-- On light and on dark ground, switched on and off. -->
+<p>a <input type="checkbox" checked> <input type="checkbox"> <input type="radio" checked> <input type="radio"> <input value="x"> <button>k</button> <select><option>s</select></p>
+<p>a <input type="checkbox" checked disabled> <input type="checkbox" disabled> <input type="radio" checked disabled> <input type="radio" disabled> <input value="x" disabled> <button disabled>k</button> <select disabled><option>s</select></p>
+<p>a <input type="range" disabled> <textarea disabled style="width:60px;height:40px">off</textarea> <input type="button" value="v" disabled></p>
+<p class="dark">a <input type="checkbox" checked> <input type="checkbox"> <input type="radio" checked> <input type="radio"> <input value="x"> <button>k</button> <select><option>s</select></p>
+<p class="dark">a <input type="checkbox" checked disabled> <input type="checkbox" disabled> <input type="radio" checked disabled> <input type="radio" disabled> <input value="x" disabled> <button disabled>k</button> <select disabled><option>s</select></p>
+<p class="dark">a <input type="range" disabled> <textarea disabled style="width:60px;height:40px">off</textarea> <input type="button" value="v" disabled></p>
+<!-- A light accent color takes a dark mark. -->
+<p style="accent-color:gold">a <input type="checkbox" checked> <input type="checkbox"> <input type="radio" checked> <input type="radio"> <input type="range"> <progress value=".4" style="width:50px"></progress></p>
+<p style="accent-color:crimson">a <input type="checkbox" checked> <input type="checkbox"> <input type="radio" checked> <input type="radio"> <input type="range"> <progress value=".4" style="width:50px"></progress></p>
+<p style="accent-color:#949494">a <input type="checkbox" checked> <input type="radio" checked> <input type="range"> <progress value=".4" style="width:50px"></progress></p>
+<!-- Dressed by the page. -->
+<p><button disabled style="background:gold">k</button> <button disabled style="border-radius:9px">k</button> <input disabled style="background:gold" value="x"> <select disabled style="background:gold"><option>s</select> <textarea disabled style="background:gold;width:60px;height:30px">t</textarea></p>
+<div class="legend"><span style="display:inline-block"><fieldset style="outline:3px solid #d1495b;border:1px solid #888"><legend>legend</legend>text</fieldset></span></div>
+<p>a <a>no address</a> <a href="#x">address</a></p>
+</div></body></html>

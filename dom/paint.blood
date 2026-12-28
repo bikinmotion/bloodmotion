@@ -706,10 +706,11 @@ priv fn Painter.part_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
             }
         } else { o.decorate(c, l, f, b, plain, flat, x, y + over, bx.w, flat.h, sp, true, true) }
     } else if bx.legend != NONE {
-        // The frame of a fieldset goes through the middle of its legend.
+        // The frame of a fieldset goes through the middle of its legend, its outline around both.
         let flat = bx.clone()
         flat.border[0] -= bx.over
-        o.decorate(c, l, f, b, st, flat, x, y + bx.sunk, bx.w, bx.h - bx.sunk, sp, true, true)
+        let sunk = if part == RIM { 0.0 } else { bx.sunk }
+        o.decorate(c, l, f, b, st, flat, x, y + sunk, bx.w, bx.h - sunk, sp, true, true)
     } else if b != l.root { o.decorate(c, l, f, b, st, bx, x, y, bx.w, bx.h, sp, true, true) }
     if part == FRONT { o.picture(d, c, l, f, bx, st, x, y, sp) }
     if o.feels && part != RIM && bx.node != NONE && !st.inh.deaf { o.touches.push(Touch { node: bx.node, x, y, w: bx.w, h: bx.h, mat: sp.flat(), at: o.ops.len() }) }
@@ -791,7 +792,7 @@ pub fn Painter.decorate(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32,
     let bleed = o.bleed(st, outer, [bx.border[0], br, bx.border[2], bl], inks)
     // What lies on top of each other in a rounded box is drawn square and cut once, so that nothing shines through at the edge.
     if bleed == .Cut { o.ops.push(.ClipBox { rect: outer, mat }); o.ops.push(.Push(kilat.gfx.Layer { mat })) }
-    if st.theme != 0 { o.themed(st, outer, mat) } else { o.backs(c, l, f, st, sp, kilat.gfx.RRect { x, y, w, h }, outer, pad, inside, b, bleed) }
+    if st.theme != 0 { o.themed(st, bx, outer, x, y, w, h, mat) } else { o.backs(c, l, f, st, sp, kilat.gfx.RRect { x, y, w, h }, outer, pad, inside, b, bleed) }
     let q = st.shadows.len()
     while q > 0 {
         q -= 1
