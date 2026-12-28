@@ -301,16 +301,7 @@ pub fn Painter.svg_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
     let drawn = o.ops.len()
     if shape is .Some(p) {
         if st.inh.seen() {
-            if marked && st.inh.marks_at < 2 {
-                // Markers under a stroke or a fill: each paint goes on its own.
-                let (fill, line) = (st.clone(), st.clone())
-                fill.inh.stroke = .None
-                line.inh.fill = .None
-                if st.inh.marks_at == 0 { o.markers(d, c, l, f, n, st, p, m, v) }
-                o.shape(d, c, l, f, n, if st.inh.stroke_first { line } else { fill }, p, m, v, fade)
-                if st.inh.marks_at == 1 { o.markers(d, c, l, f, n, st, p, m, v) }
-                o.shape(d, c, l, f, n, if st.inh.stroke_first { fill } else { line }, p, m, v, fade)
-            } else {
+            if marked && st.inh.marks_at < 2 { o.shape_by_paints(d, c, l, f, n, st, p, m, v, fade) } else {
                 o.shape(d, c, l, f, n, st, p, m, v, fade)
                 if marked { o.markers(d, c, l, f, n, st, p, m, v) }
             }
@@ -361,26 +352,38 @@ pub fn Painter.svg_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
         o.mask_url(d, c, l, f, mask, b.l, b.t, b.w(), b.h(), m, v)
         o.pop()
     }
-    if layered {
-        // Pictures are laid out in the box of the shapes without their strokes, or in that of the whole drawing, and go on over the strokes, but not over what a filter adds.
-        let b = o.area(d, c, n, v)
-        let fill = b.rect()
-        let h = o.extent(drawn, m)
-        if !h.empty() { b.add(h.x0, h.y0); b.add(h.x1, h.y1) }
-        let luma = st.mask.images.len() == 1 && o.goes_by_light(d, c, st.mask, 0)
-        o.ops.push(.Push(kilat.gfx.Layer { blend: .DstIn, luma, mat: m }))
-        o.note_last(.Real { direct: false })
-        let ends = o.mask_ends(b.rect(), m)
-        let own = st.clone()
-        for k in 0..own.mask.origins.len() { own.mask.origins[k] = if own.mask.origins[k] == 4 { 2 } else { 1 } }
-        for k in 0..own.mask.clips.len() { own.mask.clips[k] = match own.mask.clips[k] { 0 => 0, 4 => 2, _ => 1 } }
-        o.mask_layers(d, c, l, f, own, m, b.rect(), b.rect(), fill, kilat.gfx.RRect { x: 0.0, y: 0.0, w: v.w, h: v.h }, fill, m, v, true)
-        if ends { o.pop() }
-        o.pop()
-    }
+    if layered { o.mask_shapes(d, c, l, f, n, st, m, v, drawn) }
     for k in 0..ups { o.pop() }
     if fade < 1.0 { o.note(.Cut) }
     o.back_to(came)
+}
+/// A shape whose markers lie under its stroke or its fill: each paint goes on its own.
+/// This and `mask_shapes` stand apart because a style is large, and `svg_node` has its room on the stack once for each group inside another.
+priv fn Painter.shape_by_paints(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, n: u32, st: Style, p: kilat.geom.Path, m: kilat.geom.Mat, v: View, fade: f32) {
+    let (fill, line) = (st.clone(), st.clone())
+    fill.inh.stroke = .None
+    line.inh.fill = .None
+    if st.inh.marks_at == 0 { o.markers(d, c, l, f, n, st, p, m, v) }
+    o.shape(d, c, l, f, n, if st.inh.stroke_first { line } else { fill }, p, m, v, fade)
+    if st.inh.marks_at == 1 { o.markers(d, c, l, f, n, st, p, m, v) }
+    o.shape(d, c, l, f, n, if st.inh.stroke_first { fill } else { line }, p, m, v, fade)
+}
+/// Pictures as a mask on what was drawn since the step `drawn`. They are laid out in the box of the shapes without their strokes, or in that of the whole drawing, and go on over the strokes, but not over what a filter adds.
+priv fn Painter.mask_shapes(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, n: u32, st: Style, m: kilat.geom.Mat, v: View, drawn: u64) {
+    let b = o.area(d, c, n, v)
+    let fill = b.rect()
+    let h = o.extent(drawn, m)
+    if !h.empty() { b.add(h.x0, h.y0); b.add(h.x1, h.y1) }
+    let luma = st.mask.images.len() == 1 && o.goes_by_light(d, c, st.mask, 0)
+    o.ops.push(.Push(kilat.gfx.Layer { blend: .DstIn, luma, mat: m }))
+    o.note_last(.Real { direct: false })
+    let ends = o.mask_ends(b.rect(), m)
+    let own = st.clone()
+    for k in 0..own.mask.origins.len() { own.mask.origins[k] = if own.mask.origins[k] == 4 { 2 } else { 1 } }
+    for k in 0..own.mask.clips.len() { own.mask.clips[k] = match own.mask.clips[k] { 0 => 0, 4 => 2, _ => 1 } }
+    o.mask_layers(d, c, l, f, own, m, b.rect(), b.rect(), fill, kilat.gfx.RRect { x: 0.0, y: 0.0, w: v.w, h: v.h }, fill, m, v, true)
+    if ends { o.pop() }
+    o.pop()
 }
 
 /// The place and size of an <svg> inside another one. Only its attributes count there, not its CSS.

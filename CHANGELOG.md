@@ -21,6 +21,7 @@
 - **Grids, dots and other patterns that repeat** have the levels that they have in Chrome. See-through ones were a level off over the whole of their ground. Gradients in percent, in the content of a box and in masks lie on the same pixels as there when their box lies between two.
 - **Shadows** of cards that lie between pixels, or grow, were up to 41 of 255 levels off at their edges.
 - **Text in SVG**: `textPath`, `textLength`, `dy` and `rotate`, baselines, anchors and right to left stand as in Chrome.
+- A drawing with more than about 200 groups inside each other no longer ends the program.
 - **Lines on text**, dotted, dashed, wavy or double, make way for letters as in Chrome. A line on a box now shows on the blocks, lists, cells and flex items inside it too. It lies where Chrome puts it and is as thick, also where the text is smaller, raised or lowered, and a wave goes on from one piece of text to the next. `text-underline-position: from-font` is read. Letters with a space between them no longer join.
 - **Text made of several pieces** stands where it stands in Chrome. Pieces after the first were up to a quarter of a pixel off, and text beside something raised could lie on another row.
 - **Pictures** with round corners, with `object-fit` or with a color behind them have the edges that they have in Chrome when they lie between pixels, and `overflow: visible` lets a picture reach out of its box. A `clip-path` that is a box no longer makes the edge of the card around it fainter, and round clips that are turned have the tones of Chrome.
