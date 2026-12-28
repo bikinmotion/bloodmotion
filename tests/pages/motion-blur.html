@@ -1,0 +1,12 @@
+<!doctype html><!-- at 0.5 played --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:480px;height:300px;overflow:hidden;background:linear-gradient(#e9eef7,#c9d3ea);font:700 28px Inter}
+#root>*{position:absolute}.card{left:20px;top:30px;width:90px;height:70px;border-radius:12px;background:#d5452f;box-shadow:0 8px 16px #0006}.dot{position:absolute;left:10px;top:20px;width:24px;height:24px;border-radius:50%;background:#ffd34d}
+.under{left:200px;top:20px;width:60px;height:40px;background:#2b8a5b}.over{left:230px;top:80px;width:60px;height:40px;background:#fff}.bar{left:40px;top:190px;width:160px;height:16px;background:#1d5c9c}.word{left:300px;top:150px;color:#14243c}.late{left:300px;top:230px;width:120px;height:30px;background:#8a3ffc}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="480" data-height="300" data-motion-blur="on">
+<div class="under"></div><div class="card"><div class="dot"></div></div><div class="over"></div><div class="bar"></div><div class="word">Quick</div><div class="late"></div></div>
+<script>
+// A card that moves with a dot that moves in it, between two boxes that stand still. A bar that turns, a word that grows, and a box that comes in from the right.
+const tl = gsap.timeline({ paused: true });
+tl.to('.card', { x: 330, duration: .8, ease: 'power2.inOut' }, .1).to('.dot', { x: 44, duration: .4 }, .3).to('.bar', { rotation: 200, duration: .8, ease: 'power1.inOut' }, .1).fromTo('.word', { scale: .4 }, { scale: 1.6, duration: .7, ease: 'power2.in' }, .2).from('.late', { x: 300, opacity: 0, duration: .3 }, .4);
+window.__timelines = { main: tl };
+</script></body></html>

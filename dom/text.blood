@@ -68,10 +68,11 @@ pub struct Fonts {
 /// Fontconfig's folders and those of macOS: the machine's, then the user's own. Emoji from the font pack come last, for machines that have none.
 pub fn Fonts.open(pack: str) -> Fonts needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, kilat.media.Pipe } {
     let dirs: Vec<str> = ["/usr/share/fonts", "/usr/local/share/fonts", "/System/Library/Fonts", "/Library/Fonts"]
-    let home = std.sys.Env.var("HOME") ?? ""
+    let home = kilat.media.home()
     let data = std.sys.Env.var("XDG_DATA_HOME") ?? ""
     if data != "" { dirs.push("$data/fonts") } else if home != "" { dirs.push("$home/.local/share/fonts") }
     if home != "" { dirs.push("$home/.fonts"); dirs.push("$home/Library/Fonts") }
+    if kilat.media.WINDOWS { dirs = ["${kilat.media.tidy(std.sys.Env.var("SystemRoot") ?? "C:/Windows")}/Fonts", "${kilat.media.tidy(std.sys.Env.var("LOCALAPPDATA") ?? home)}/Microsoft/Windows/Fonts", "$home/.fonts"] }
     dirs.push("$pack/noto-color-emoji")
     Fonts.of(dirs)
 }
@@ -80,11 +81,13 @@ fn Fonts.of(dirs: Vec<str>) -> Fonts needs { std.sys.Fs, kilat.media.Pipe } {
     Fonts { files: [], faces: [], by_url: Map.new(), by_face: Map.new(), picks: Map.new(), lists: [], rough: [], shapes: Map.new(), shaped: [], paths: [], owners: [], emoji: [], signs: Map.new(), system: kilat.font.System.scan(dirs), back: false }
 }
 
-pub fn Fonts.load(mut f: Fonts, files: Files, url: str, index: u32) -> Option<u32> needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
-    let key = "$url#$index"
+/// A page gets the fonts that are `installed` here also when it may not read their files.
+pub fn Fonts.load(mut f: Fonts, files: Files, url: str, index: u32, installed: bool) -> Option<u32> needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    let key = "$url#$index${if installed { " installed" } else { "" }}"
     if f.by_url.lookup(key) is .Some(i) { return if i == NONE { .None } else { .Some(i) } }
     let got: u32 = NONE
-    if files.read(url) is .Some(bytes) {
+    let read = if installed { (try std.sys.Fs.read(url)).ok() } else { files.read(url) }
+    if read is .Some(bytes) {
         if (try kilat.font.Font.parse(bytes.clone(), index)).ok() is .Some(font) {
             f.files.push(font.clone())
             got = (f.files.len() - 1).to_u32()
@@ -168,7 +171,7 @@ pub fn Fonts.pick(mut f: Fonts, files: Files, sheet: Sheet, t: Inh) -> u32 needs
                 let i = sheet.faces.len() - 1 - k
                 let x = sheet.faces[i]
                 if x.framed != t.framed || lower(x.family) != want || weight_miss(x.low, x.high, t.weight) + (if x.italic != t.italic { 5000.0 } else { 0.0 }) != best { continue }
-                let id: Option<u32> = if x.url.len() > 0 { f.load(files, x.url, 0) } else { .None }
+                let id: Option<u32> = if x.url.len() > 0 { f.load(files, x.url, 0, false) } else { .None }
                 if id is .Some(file) { let id2 = f.face(file, t, x.low, x.high, x.loose, x.italic, x.ranges, false, false, x.tune); list.push(id2) }
             }
             continue
@@ -184,7 +187,7 @@ pub fn Fonts.pick(mut f: Fonts, files: Files, sheet: Sheet, t: Inh) -> u32 needs
 }
 /// `named`: asked for by its family, and not found for a character that the others lack. Only then does fontconfig have a say in how Chrome draws it.
 pub fn Fonts.system_face(mut f: Fonts, files: Files, hit: kilat.font.Found, t: Inh, named: bool) -> Option<u32> needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
-    let .Some(file) = f.load(files, hit.path, hit.index) else { return .None }
+    let .Some(file) = f.load(files, hit.path, hit.index, true) else { return .None }
     let id = f.face(file, t, hit.weight.to_f32(), hit.weight.to_f32(), false, hit.italic, [], true, named, Tune {})
     if named { f.faces[id.to_u64()].hint_from = hit.hint_from }
     .Some(id)

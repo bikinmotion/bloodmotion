@@ -1,0 +1,16 @@
+<!doctype html><!-- Scripts hear every part of a `font` shorthand by its own name, and all of it as `font`. A line is written in what the one before it was told. -->
+<html><head><meta charset="utf-8"><style>
+@font-face{font-family:Jakarta Here;src:url(jakarta.ttf);font-weight:200 800}
+@font-face{font-family:Jakarta2;src:url(jakarta.ttf);font-weight:200 800}
+body{margin:0;background:#fff}#root{position:relative;width:480px;height:300px;color:#223}
+#root p{margin:6px 0 0 10px}#c{font:italic 700 20px/26px 'Jakarta2',"Not Here",serif}
+canvas{display:block;margin:6px 0 0 10px}
+</style></head><body><div id="root" data-composition-id="main" data-width="480" data-height="300" data-start="0" data-duration="1">
+<p id="a" style="font:20px Jakarta Here">by the style of the element</p><p id="b">told by the first</p><p id="c">three families and a weight <i id="i">inside</i></p><p id="d">told by the third</p>
+<canvas id="k" width="440" height="40"></canvas><p id="e"></p><p id="f"></p><p id="g"></p>
+</div><script>
+const $ = id => document.getElementById(id), of = id => getComputedStyle($(id));
+$('b').style.font = of('a').font; $('d').style.fontFamily = of('c').fontFamily; $('d').style.fontWeight = of('c').fontWeight; $('d').style.fontSize = of('c').fontSize;
+const k = $('k').getContext('2d'); k.fillStyle = '#223'; k.font = of('i').font; k.fillText('on a canvas, as the word inside', 0, 26);
+for (const [to, says] of [['e', of('a').font], ['f', of('c').font], ['g', of('i').fontFamily + ' and ' + getComputedStyle(document.documentElement).font]]) { $(to).style.font = '16px Jakarta2'; $(to).textContent = says; }
+</script></body></html>

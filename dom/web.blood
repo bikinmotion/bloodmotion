@@ -34,7 +34,7 @@ priv fn Files.fresh(f: Files, mark: str) -> bool needs { std.sys.Fs } { if (try 
 priv fn Files.fetch(f: Files, list: Vec<str>) needs { std.sys.Fs, kilat.media.Pipe } {
     if list.len() == 0 { return }
     let _ = (try std.sys.Fs.make_dir_all(f.web)).ok()
-    let c: str = "now=${f.now / 1000000000}\n$FETCH\n"
+    let c: str = "now=${f.now / 1000000000}\naway=${if f.inside == "" { "" } else { "1" }}\n$FETCH\n"
     for i in 0..list.len() {
         c.push("get ${kilat.media.quoted(list[i])} ${kilat.media.quoted(f.kept_as(list[i]))} $i &\n")
         // No server has to answer a hundred questions at once.
@@ -203,4 +203,36 @@ test "addresses keep their ending" {
     assert seen_from("https://a.example/css/x.css", "/y.png") == "https://a.example/y.png" && seen_from("css/x.css", "y.png") == "css/y.png"
     assert seen_from("css/x.css", "data:image/png,a/b") == "data:image/png,a/b" && seen_from("css/x.css", "#a") == "#a"
     assert rebased("a{b:url( 'c.png' ) url(d.png)}", "x/y.css") == "a{b:url( 'x/c.png' ) url(x/d.png)}"
+}
+test "a page of somebody else reads its own folder and nothing around it" {
+    provide { std.sys.Host, kilat.media.Pipe } {
+        let top = "${kilat.media.tidy(std.sys.Env.var("TMPDIR") ?? kilat.media.scratch())}/bloodmotion-inside-${std.sys.Process.pid()}"
+        std.sys.Fs.make_dir_all("$top/film/assets")?
+        std.sys.Fs.make_dir_all("$top/film-2")?
+        std.sys.Fs.make_dir_all("$top/pack")?
+        for name in ["film/a.txt", "film/assets/b.txt", "film-2/c.txt", "pack/d.txt", "secret.txt"] { std.sys.Fs.write_atomic("$top/$name", "$name")? }
+        // Windows does not let everybody make links, but folders that lead to others are for all.
+        if kilat.media.WINDOWS { kilat.media.output("cd '$top/film' && cmd.exe /c mklink /J up .. && cmd.exe /c mklink /J more assets") } else {
+            std.sys.Fs.symlink("../secret.txt", "$top/film/link.txt")?
+            std.sys.Fs.symlink("..", "$top/film/up")?
+            std.sys.Fs.symlink("assets", "$top/film/more")?
+        }
+        let f = Files { base: "$top/film", blobs: [], made: Map.new(), pack: "$top/pack" }
+        let away: Vec<str> = ["file://$top/secret.txt", "$top/secret.txt", "../secret.txt", "../film-2/c.txt", "link.txt", "up/secret.txt", "%2e%2e/secret.txt", "/@page/../secret.txt", "kilat-fonts:../secret.txt", "http://x/../../secret.txt", "..\\secret.txt", "file:////localhost/c$$/Windows/win.ini"]
+        let own: Vec<str> = ["a.txt", "./a.txt?1", "$top/film/a.txt", "assets/../a.txt", "more/b.txt", "/@page/assets/b.txt", "kilat-fonts:d.txt"]
+        // Without a folder of its own a page reads what its user can.
+        assert f.read("../secret.txt") is .Some(_) && f.read("up/secret.txt") is .Some(_) && (kilat.media.WINDOWS || f.read("link.txt") is .Some(_))
+        f.inside = "$top/film"
+        for u in away { assert f.read(u) is .None }
+        for u in own { assert f.read(u) is .Some(_) }
+        // Its letters come from the fonts of this computer all the same.
+        std.sys.Fs.copy_file_with("fonts/lato/1.woff2", "$top/lato.woff2", std.sys.CopyOptions {})?
+        let fonts = Fonts.of([])
+        assert fonts.load(f, "$top/lato.woff2", 0, false) is .None && fonts.load(f, "$top/lato.woff2", 0, true) is .Some(_)
+        if kilat.media.WINDOWS { kilat.media.output("cd '$top/film' && cmd.exe /c rmdir up && cmd.exe /c rmdir more") }
+        std.sys.Fs.remove_tree(top)?
+        // Which servers stand in the network around this computer.
+        let said = kilat.media.output("$FETCH\nfor a in localhost x.localhost printer.local 127.0.0.1 127.1 10.0.0.8 172.16.0.1 172.31.9.9 192.168.1.1 169.254.169.254 100.100.1.1 0.0.0.0 ::1 fd12::3 FE80::1 example.com 10.example.com fd.example.com 172.32.0.1 100.128.0.1 8.8.8.8 2606:4700::1111; do near $$a && printf '%s ' $$a; done; :")
+        assert said.trim() == "localhost x.localhost printer.local 127.0.0.1 127.1 10.0.0.8 172.16.0.1 172.31.9.9 192.168.1.1 169.254.169.254 100.100.1.1 0.0.0.0 ::1 fd12::3 FE80::1"
+    }
 }

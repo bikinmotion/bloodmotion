@@ -1,11 +1,17 @@
 /// WebGL for page scripts on the system's EGL and GLES, opened only when a page asks for a context.
 Package {
     name: "kilat.gl"
+    version: "0.5.0"
     ffi: Ffi {
         symbols: ["kgl_*"]
-        common: Link {
+        linux: Link {
             lib_dirs: ["lib"]
             libs: ["kgl", "dl"]
         }
+        macos: Link {
+            lib_dirs: ["lib"]
+            libs: ["kgl", "dl"]
+        }
+        windows: Link { c_sources: ["gl.c"], include_dirs: ["include"], c_flags: ["-D_CRT_SECURE_NO_WARNINGS"] }
     }
 }

@@ -24,7 +24,13 @@ const one = (text, decls, file) => {
   return issues(v, decls);
 };
 // A path without `.` and `..`, seen from the folder the command was given in.
-const resolve = (cwd, p) => { const out = []; for (const x of (p.startsWith('/') ? p : cwd + '/' + p).split('/')) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x); } return '/' + out.join('/'); };
+// On Windows a path begins with the letter of its disk.
+const DISK = /^[a-z]:(?=\/)/i;
+const resolve = (cwd, p) => {
+  const here = (DISK.exec(cwd) || [''])[0], whole = p.startsWith('/') ? here + p : here && DISK.test(p) ? p : cwd + '/' + p, disk = here && DISK.exec(whole)[0], out = [];
+  for (const x of whole.slice(disk.length).split('/')) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x); }
+  return disk + '/' + out.join('/');
+};
 const up = p => p.slice(0, p.lastIndexOf('/')) || '/', holds = (dir, p) => p === dir || p.startsWith(dir === '/' ? '/' : dir + '/');
 let sheet = null;
 const plan = o => {
@@ -39,7 +45,7 @@ const plan = o => {
   });
   const outs = rows.map((r, i) => resolve(o.cwd, fill(r, i))), first = o.output.search(/\{[A-Za-z0-9_.-]+\}/);
   if (o.output !== '{path}' && first >= 0) { const head = o.output.slice(0, first), dir = first === 0 ? o.cwd : head.endsWith('/') ? resolve(o.cwd, head) : up(resolve(o.cwd, head)); outs.forEach((p, i) => { if (p === dir || !holds(dir, p)) no('Batch output outside --output folder', `Row ${i} resolves to ${p}, outside ${dir}. Row values may name subfolders of the --output folder but not leave it.`); }); }
-  let common = up(outs[0]); for (const p of outs) while (!holds(common, up(p))) common = up(common);
+  let common = up(outs[0]); for (const p of outs) while (common !== '/' && !holds(common, up(p))) common = up(common);
   const manifest = (common === '/' ? '' : common) + '/manifest.json';
   if (manifest === path) no('Batch manifest collision', `The generated manifest would overwrite the batch input: ${path}. Use a separate output directory in --output, such as renders/{index}.mp4.`);
   outs.forEach((p, i) => { const j = outs.indexOf(p); if (j < i) no('Batch output collision', `Rows ${j} and ${i} both resolve to ${p}. Use placeholders such as {index} or a unique row key in --output.`); if (p === manifest) no('Batch output collision', `Row ${i} resolves to the manifest path: ${manifest}.`); });

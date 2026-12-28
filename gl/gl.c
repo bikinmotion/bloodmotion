@@ -6,14 +6,23 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl32.h>
 #include <GLES2/gl2ext.h>
-#include <dirent.h>
-#include <dlfcn.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#include "win.h"
+#define LIB(name) name ".dll"
+#else
+#include <dirent.h>
+#include <dlfcn.h>
 #include <unistd.h>
+#define LIB(name) name ".so"
+static int64_t program_folder(char *to, size_t n) { int64_t k = readlink("/proc/self/exe", to, n); while (k > 0 && to[k - 1] != '/') k--; return k; }
+static double worked(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+#endif
 
 #define GL_FUNCTIONS(X) \
     X(ActiveTexture) X(AttachShader) X(BeginQuery) X(BeginTransformFeedback) X(BindAttribLocation) X(BindBuffer) X(BindBufferBase) X(BindBufferRange) X(BindFramebuffer) X(BindRenderbuffer) \
@@ -51,6 +60,8 @@ enum { NOTHING, ARRAY, BOUND_BUFFER, PICTURE, IMAGE_DATA };
 enum { LARGEST = 1 << 16 };
 /* For sums of sizes that a page made up. */
 typedef __int128 Wide;
+/* The bytes of a row with what fills it up to a multiple of `align`. Both factors of `n` are small enough for 64 bits, and the runtime of Windows cannot divide more. */
+static Wide row_of(int64_t n, int align) { return (Wide)((n + align - 1) / align) * align; }
 
 typedef struct {
     uint32_t id; EGLContext egl;
@@ -130,7 +141,7 @@ static int load(void *e, void *g) {
 static int beside(char *to, size_t n, const char *name) {
     const char *from = getenv("BM_GL_FROM"); if (from && !strcmp(from, "system")) return 0;
     if (from) return snprintf(to, n, "%s/%s", from, name) < (int)n;
-    ssize_t k = readlink("/proc/self/exe", to, n - 1); while (k > 0 && to[k - 1] != '/') k--;
+    int64_t k = program_folder(to, n - 1);
     return k > 0 && snprintf(to + k, n - k, "lib/gl/%s", name) < (int)(n - k);
 }
 static int open_driver(void) {
@@ -140,7 +151,7 @@ static int open_driver(void) {
     const char *share = getenv("BLOOD_THREADS"); int few = share ? atoi(share) : 0; char at[4096], threads[16];
     /* A process that is to split must not start threads. */
     if (few == 1) setenv("BM_GL_ALONE", "1", 0);
-    void *e = beside(at, sizeof at, "libEGL.so") ? dlopen(at, RTLD_NOW | RTLD_LOCAL) : NULL, *g = beside(at, sizeof at, "libGLESv2.so") ? dlopen(at, RTLD_NOW | RTLD_LOCAL) : NULL;
+    void *e = beside(at, sizeof at, LIB("libEGL")) ? dlopen(at, RTLD_NOW | RTLD_LOCAL) : NULL, *g = beside(at, sizeof at, LIB("libGLESv2")) ? dlopen(at, RTLD_NOW | RTLD_LOCAL) : NULL;
     if (e && g && load(e, g) && (screen = browser_screen())) return same = 1;
     /* Whoever holds a card has no use for another driver. */
     if (holds) return 0;
@@ -155,17 +166,20 @@ static int open_driver(void) {
     return screen != NULL;
 }
 
+#ifndef _WIN32
 static int threads(void) { DIR *d = opendir("/proc/self/task"); int n = 0; if (d) { while (readdir(d)) n++; closedir(d); } return n - 2; }
+#endif
 /* Whether all this goes on working in the copies of a process that splits: nothing is open yet, or the software driver works without threads of its own,
    which are those that draw and those that write compiled shaders to disk. A copy does not have them, and would wait for them forever. */
 static int32_t near_splits(void) {
-#ifdef __APPLE__
-    /* The frameworks of macOS stop a copy that goes on without starting its program again. */
+#if defined(__APPLE__) || defined(_WIN32)
+    /* The frameworks of macOS stop a copy that goes on without starting its program again, and Windows has no copies. */
     return 0;
-#endif
+#else
     if (same && screen) return threads() == 1;
     const char *draw = getenv("LP_NUM_THREADS"), *disk = getenv("MESA_SHADER_CACHE_DISABLE");
     return !screen || (soft && draw && !strcmp(draw, "0") && disk && !strcmp(disk, "true"));
+#endif
 }
 
 static Ctx *find(uint32_t id) { for (int i = 0; i < n_all; i++) if (all[i]->id == id) return all[i]; return NULL; }
@@ -590,7 +604,7 @@ static void upload(Ctx *c, const Upload *u, size_t left, const uint8_t *picture,
     if (drawn && w == -1 && h == -1) { w = sw; h = sh; }
     if (w < 0 || h < 0 || d < 0 || w > LARGEST || h > LARGEST || d > LARGEST || (from == BOUND_BUFFER && u->size < 0) || (drawn && (!src || sw < 1 || sh < 1))) { wrong(c, GL_INVALID_VALUE); return; }
     /* `across` pixels make a row of the source and `down` rows a layer. An upload may not take more than that of either. */
-    Wide bytes = pixel_bytes(format, type), across = c->row ? c->row : w, down = layers && c->rows ? c->rows : h, stride = (across * bytes + c->align - 1) / c->align * c->align, start = c->skip_y * stride + c->skip_x * bytes;
+    Wide bytes = pixel_bytes(format, type), across = c->row ? c->row : w, down = layers && c->rows ? c->rows : h, stride = row_of(across * bytes, c->align), start = c->skip_y * stride + c->skip_x * bytes;
     int fits = !!bound == (from == BOUND_BUFFER);
     if (from == ARRAY || from == BOUND_BUFFER) fits = fits && c->skip_x + (Wide)w <= across && !(turned && (layers || bound)) && (!layers || c->skip_y + (Wide)h <= down);
     if (from == ARRAY) fits = fits && u->size >= 0 && (size_t)u->size <= left && (!w || !h || !d || start + (d - 1 + (layers ? (Wide)c->skip_z : 0)) * down * stride + (h - 1) * stride + w * bytes <= u->size);
@@ -622,7 +636,7 @@ static void read_pixels(Ctx *c, const int32_t *a) {
     if (bound) { gl.ReadPixels(a[0], a[1], w, h, a[4], type, (void *)(intptr_t)a[7]); return; }
     gl.GetIntegerv(GL_PACK_ALIGNMENT, &align); gl.GetIntegerv(GL_PACK_ROW_LENGTH, &row); gl.GetIntegerv(GL_PACK_SKIP_PIXELS, &x); gl.GetIntegerv(GL_PACK_SKIP_ROWS, &y);
     if (!w || !h) return;
-    Wide bytes = pixel_bytes(a[4], type), across = row ? row : w, stride = (across * bytes + align - 1) / align * align, need = (y + (Wide)h - 1) * stride + (x + (Wide)w) * bytes;
+    Wide bytes = pixel_bytes(a[4], type), across = row ? row : w, stride = row_of(across * bytes, align), need = (y + (Wide)h - 1) * stride + (x + (Wide)w) * bytes;
     if (x + (Wide)w > across || need > a[7]) { wrong(c, GL_INVALID_OPERATION); return; }
     gl.ReadPixels(a[0], a[1], w, h, a[4], type, answer((size_t)need));
 }
@@ -631,29 +645,35 @@ static void read_pixels(Ctx *c, const int32_t *a) {
 /* The text at the end of a call. One that goes on past the call counts as empty. */
 static const char *text_in(const int32_t *a, int words) { return words > 0 && memchr(a, 0, (size_t)words * 4) ? (const char *)a : ""; }
 static void text(const char *s) { size_t n = s ? strlen(s) : 0; memcpy(answer(n), s ? s : "", n); }
+/* A text that grows. */
+typedef struct { char *s; size_t n, cap; } Text;
+static void add(Text *t, const char *form, ...) {
+    va_list a; va_start(a, form); int k = vsnprintf(NULL, 0, form, a); va_end(a);
+    if (t->n + k >= t->cap) { t->cap = (t->n + k + 1) * 2; if (!(t->s = realloc(t->s, t->cap))) { fprintf(stderr, "No memory left for WebGL.\n"); _exit(1); } }
+    va_start(a, form); vsnprintf(t->s + t->n, k + 1, form, a); va_end(a); t->n += k;
+}
 /* Everything a page may ask about a linked program, in one answer. */
 static void describe_program(GLuint p, int ours) {
     GLint linked = 0, n = 0, blocks = 0; char s[1024]; GLint size; GLenum type;
-    char *all_of_it; size_t len;
-    FILE *page = open_memstream(&all_of_it, &len);
+    Text page = { 0 };
     gl.GetProgramiv(p, GL_LINK_STATUS, &linked);
-    fprintf(page, "{\"linked\":%d,\"attribs\":[", linked);
+    add(&page, "{\"linked\":%d,\"attribs\":[", linked);
     if (linked) gl.GetProgramiv(p, GL_ACTIVE_ATTRIBUTES, &n);
-    for (int i = 0; i < n; i++) { gl.GetActiveAttrib(p, i, sizeof s, NULL, &size, &type, s); fprintf(page, "%s[\"%s\",%d,%u,%d]", i ? "," : "", s, size, type, gl.GetAttribLocation(p, s)); }
-    fprintf(page, "],\"uniforms\":["); n = 0;
+    for (int i = 0; i < n; i++) { gl.GetActiveAttrib(p, i, sizeof s, NULL, &size, &type, s); add(&page, "%s[\"%s\",%d,%u,%d]", i ? "," : "", s, size, type, gl.GetAttribLocation(p, s)); }
+    add(&page, "],\"uniforms\":["); n = 0;
     if (linked) gl.GetProgramiv(p, GL_ACTIVE_UNIFORMS, &n);
     for (int i = 0; i < n; i++) {
         gl.GetActiveUniform(p, i, sizeof s, NULL, &size, &type, s);
         static const GLenum asked[] = { GL_UNIFORM_BLOCK_INDEX, GL_UNIFORM_OFFSET, GL_UNIFORM_ARRAY_STRIDE, GL_UNIFORM_MATRIX_STRIDE, GL_UNIFORM_IS_ROW_MAJOR };
         GLint v[5]; GLuint k = i;
         for (int j = 0; j < 5; j++) gl.GetActiveUniformsiv(p, 1, &k, asked[j], v + j);
-        fprintf(page, "%s[\"%s\",%d,%u,%d,%d,%d,%d,%d", i ? "," : "", s, size, type, v[0], v[1], v[2], v[3], v[4]);
+        add(&page, "%s[\"%s\",%d,%u,%d,%d,%d,%d,%d", i ? "," : "", s, size, type, v[0], v[1], v[2], v[3], v[4]);
         size_t z = strlen(s);
-        if (v[0] < 0 && z > 3 && !strcmp(s + z - 3, "[0]")) for (int j = 0; j < size; j++) { snprintf(s + z - 3, sizeof s - z, "[%d]", j); fprintf(page, ",%d", gl.GetUniformLocation(p, s)); }
-        else fprintf(page, ",%d", v[0] < 0 ? gl.GetUniformLocation(p, s) : -1);
-        fputc(']', page);
+        if (v[0] < 0 && z > 3 && !strcmp(s + z - 3, "[0]")) for (int j = 0; j < size; j++) { snprintf(s + z - 3, sizeof s - z, "[%d]", j); add(&page, ",%d", gl.GetUniformLocation(p, s)); }
+        else add(&page, ",%d", v[0] < 0 ? gl.GetUniformLocation(p, s) : -1);
+        add(&page, "]");
     }
-    fprintf(page, "],\"blocks\":[");
+    add(&page, "],\"blocks\":[");
     if (linked) gl.GetProgramiv(p, GL_ACTIVE_UNIFORM_BLOCKS, &blocks);
     for (int i = 0; i < blocks; i++) {
         GLint bytes, vs, fs, count; GLint list[1024];
@@ -662,15 +682,15 @@ static void describe_program(GLuint p, int ours) {
         gl.GetActiveUniformBlockiv(p, i, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, &count);
         if (count > 1024) count = 0;
         if (count) gl.GetActiveUniformBlockiv(p, i, GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, list);
-        fprintf(page, "%s[\"%s\",%d,%d,%d,[", i ? "," : "", s, bytes, vs, fs);
-        for (int j = 0; j < count; j++) fprintf(page, "%s%d", j ? "," : "", list[j]);
-        fprintf(page, "]]");
+        add(&page, "%s[\"%s\",%d,%d,%d,[", i ? "," : "", s, bytes, vs, fs);
+        for (int j = 0; j < count; j++) add(&page, "%s%d", j ? "," : "", list[j]);
+        add(&page, "]]");
     }
-    fprintf(page, "],\"varyings\":["); n = 0;
+    add(&page, "],\"varyings\":["); n = 0;
     if (linked && !ours) gl.GetProgramiv(p, GL_TRANSFORM_FEEDBACK_VARYINGS, &n);
-    for (int i = 0; i < n; i++) { gl.GetTransformFeedbackVarying(p, i, sizeof s, NULL, &size, &type, s); fprintf(page, "%s[\"%s\",%d,%u]", i ? "," : "", s, size, type); }
-    fprintf(page, "]}");
-    fclose(page); text(all_of_it); free(all_of_it);
+    for (int i = 0; i < n; i++) { gl.GetTransformFeedbackVarying(p, i, sizeof s, NULL, &size, &type, s); add(&page, "%s[\"%s\",%d,%u]", i ? "," : "", s, size, type); }
+    add(&page, "]}");
+    text(page.s); free(page.s);
 }
 static void varyings(GLuint p, GLenum mode, int n, const char *s, size_t left) {
     const char *list[64];
@@ -960,7 +980,6 @@ void kgl_calls_copy(char *out, size_t n) { memcpy(out, kgl_calls(), n); }
 /* With BM_GL=<file> every call is finished before the next one starts, and the file tells how much processor time each kind of call and each program took. `tools/gl` reads it. */
 static const char *watch; static double spent;
 static struct Seen { int op, program, count, w, h, samples; uint32_t times; double ms; } seen[1024]; static int n_seen;
-static double worked(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void note(int op, const int32_t *a, int n) {
     if (op < 0 || op > CALL_COUNT + 1) return;
     gl.Finish();

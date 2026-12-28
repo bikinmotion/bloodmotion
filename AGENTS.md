@@ -13,7 +13,7 @@ The product is called bloodmotion. The packages keep their first name, `kilat.*`
 | `gfx` | a list of drawing steps (`scene.blood`) to pixels, following Skia bit for bit where it can. `plan` turns steps into edges and clips, `walk` and `cover` find coverage, `paint` draws in bands on every core, `tile` redraws only what changed, `keep` holds shadows and filtered layers across frames |
 | `js` | JavaScriptCore as a coroutine: a script runs until it asks the host something |
 | `gl` | WebGL (`gl.c`, `webgl.js`) on the driver Chrome uses, which lies in `gl/driver` and is built by `gl/driver.py`. `card.c` sends the same calls to a process that holds a graphics card, `exact/` rewrites the shaders so that a card works them out like that driver, and `trial.c` looks whether it does. WebGPU (`gpu.c`, `webgpu.js`) runs on Dawn, which `dawn.sh` builds, in a process of the same kind |
-| `dom` | HTML, CSS, layout, SVG, canvas and the answers to scripts. `prelude.js` is the browser the page's scripts see and also the HyperFrames player. `layers.blood` copies how Chrome splits a page into composited layers, and `planes.blood` how it sorts and cuts the planes of a 3D scene |
+| `dom` | HTML, CSS, layout, SVG, canvas and the answers to scripts. `prelude.js` is the browser the page's scripts see and also the HyperFrames player. `layers.blood` copies how Chrome splits a page into composited layers, and `planes.blood` how it sorts and cuts the planes of a 3D scene. `prints.blood` keeps the pictures of elements that a canvas draws. `touch.blood` and the functions of `Page` that change a node (`put`, `write`, `words`, `dress`) are for programs that use a page as their interface, without scripts |
 | `media` | video frames through FFmpeg. `mp4` reads the head of the usual MP4 files, so that ffprobe only starts for the others |
 | `h264` | the encoder of drafts and the writer of MP4 files. `coder` decides what each block of 16 x 16 pixels is made of, `guess` predicts it from its neighbours or the picture before, `turn` is the transform and the quantiser, `cavlc`, `bits` and `tables` write the numbers down, `head` says what a decoder has to know first, `film` puts the pieces and the sound into a file |
 | `sound` | the sound of a film: `fx` runs the chain and has the filters and level effects, `shape` saturation and bit crushing, `time` delay, chorus, phaser, pitch and reverb, `fold` convolution, `source` WAV files and other sampling rates, `mp3` its decoder, `mix` tracks and buses, `aac` the encoder, which also knows what a decoder makes of its frames, `deliver` true peak guard. `tables` holds the code tables of both formats. Only other file types and tracks with a changed speed still go through ffmpeg |
@@ -53,7 +53,7 @@ Run them from anywhere. They find their own checkout, so each git worktree has i
 | `tools/crowd <production or page>...` | the same film with 1, 2, 4 and 8 processes: what grows with their number is done again by each. On 8 cores only the last of these opens the page once for all | 1 min a film |
 | `tools/found [name...]` | what `check` says the engine cannot do, for the 70 productions | 5 min for all |
 | `tools/package [folder]` | `dist/bloodmotion/`, the folder to ship, and with a folder the archive of a release | 5 s |
-| `tools/host` | makes a checkout fit for Linux on arm64 or macOS: the C parts and, on arm64, JavaScriptCore | 5 s |
+| `tools/host` | makes a checkout fit for Linux on arm64, macOS or Windows: the C parts and, on arm64 and Windows, JavaScriptCore | 5 s |
 | `tools/look <out.png> <name:k>...` | ours, Chrome and the difference for picture k of a production | 10 s |
 | `tools/compare <ours.mp4> <hyperframes.mp4>` | pictures and sound of two films | 20 s |
 | `tools/sound [effects, mixes, exact, clock] [name...]` | every sound effect against HyperFrames' own code in Chrome, small whole mixes against its stored sound (`exact`: before the encoder, needs `PCM=<folder>` from `--hf`), and how long a mix takes | 1 min |
@@ -82,7 +82,8 @@ A change that makes things faster also needs the same pictures with and without 
 
 ## Platforms and releases
 
-- Linux on x86-64 and arm64 and macOS on Apple silicon are built from one source. Windows runs the Linux program through WSL2 (`install.ps1`).
+- Linux on x86-64 and arm64, macOS on Apple silicon and Windows on x86-64 are built from one source.
+- **Windows.** `media/pipe.c`, `js/win.h`, `js/win_split.h` and `gl/win.h` hold what Windows does in its own way, and `media/place.blood` what a path looks like there. Inside the engine every path has `/`: what comes from outside goes through `kilat.media.tidy` first. Commands run in `lib/busybox.exe`, a shell with the usual tools, so they read the same everywhere. It has no `nice` and no `taskset`. What a command says as text goes through `kilat.media.words`, because ffprobe ends its lines with two characters there. A process cannot be copied, so every copy starts the program again, as on macOS. JavaScriptCore is a library out of Playwright's WebKit (`tools/host`), and `js/swap.h` tells Windows about the stack of a coroutine. The tools run in Git Bash.
 - `js/jsc.c` holds what differs. macOS brings JavaScriptCore itself and asks other functions for the stack, so `js/stack.c` puts others in their place with `__interpose`. That has to be a library: macOS passes over it in the program itself. A copy of a process that used Apple's frameworks may not go on, so there every copy starts the program again (`begin_anew`), and `kgl_splits` says no.
 - Commands for the shell have to work with the tools of macOS too: no `mv -t`, no `readlink -f`, no `/proc`. The program's own path comes from `kilat.js.program()`.
 - `.github/workflows/build.yml` builds, tests the archive and installs it on empty machines. `ci.yml` runs it for `dev` and pull requests, `release.yml` for a new `VERSION` on `main`.
@@ -161,7 +162,7 @@ Blood 0.0.25. Its documentation is at https://github.com/anomalyco/blood, and ea
 ## WebGL
 
 - HyperFrames draws WebGL without a graphics card: ANGLE on SwiftShader. `gl/driver` is the same code, and only that gives the same pictures. Shaders like `fract(sin(x) * 43758.5)` turn the last bit of a sum into another picture. 126 expressions (`sin`, `exp`, `pow`, divisions, sums inside functions) come out with Chrome's bits, and Mesa's driver reached 46 of them. Copying Chrome's arithmetic into the shaders was tried and given up: it turns `x / 3.` into `x * (1. / 3.)` and `a*b + a*c` into `a * (b + c)` before it compiles, and Mesa changes the order again.
-- `gl/driver.py` builds it on Modal in four minutes and says what differs from Chrome's build. The files come out the same to the last byte on every machine, so whoever builds it elsewhere can prove that nobody touched them: two machines of different owners have to agree. When HyperFrames moves to another Chrome, take the revision of ANGLE from the `DEPS` of that Chrome.
+- `gl/driver.py` builds it on Modal in four minutes and says what differs from Chrome's build. That of Windows (`gl/driver/windows`) comes from the same recipe through the workflow `driver`, which is started by hand and takes 45 minutes. The files come out the same to the last byte on every machine, so whoever builds it elsewhere can prove that nobody touched them: two machines of different owners have to agree. When HyperFrames moves to another Chrome, take the revision of ANGLE from the `DEPS` of that Chrome.
 - `gl.c` asks for a hardened context, as Chrome's is: variables and textures nobody filled are zero, and an index past the end of an array is held back.
 - **`gl.c` looks at every size, offset and count of a call before the driver does**, and answers with Chrome's codes: 501 for what is below zero or far too large, 502 for what does not fit, 505 for a part of a picture without width or height, 500 for names that WebGL does not know. It never relies on what `webgl.js` has checked. The letters of a line in `CALLS` say how many numbers it needs at least, and nothing is read past `given`. `webgl-calls-with-mistakes` holds 140 such calls. Ask Chrome with the arguments of `tools/ref.mjs`: with others it answers differently.
 - `BM_GL_FROM=<folder>` takes the driver from elsewhere. `BM_GL_FROM=system` takes the one of the machine. Mesa's software driver is faster on heavy shaders, with other noise.
@@ -220,6 +221,17 @@ A mask cuts two things one after the other: first what `backdrop-filter` drew of
 
 `getContext('2d', {alpha: false})` starts black, `clearRect` makes it black again, and no blend leaves it see-through. As a source for `drawImage` it is empty until something was drawn on it. WebGL with `alpha: false` shows black before the first drawing, and Chrome keeps only 16 WebGL contexts at a time. The edges of `clearRect` are never soft (`canvases-before-the-first-drawing`).
 
+## Canvases that draw elements
+
+HyperFrames starts its Chrome with `CanvasDrawElement`. Chrome 158 knows only the newer form of it: `<canvas content="drawable">`, and the attribute `drawable` on every element that may be drawn. The older `layoutsubtree` does nothing there and `drawElementImage` throws, so a page of the registry that still uses it draws nothing in HyperFrames. Ours answers the same, with the same words.
+
+- **Layout.** What stands right in such a canvas is a block in the corner of its border box, as wide as what it holds, whatever `position`, `float` and the insets say (`Cascade.stage`, `what-elements-on-canvases-hold`). A `drawable` one deeper inside lies where the flow puts it and is left out of the picture of the one around it. What stands in any other canvas has no boxes.
+- **Pictures.** A paint takes a picture of every drawable element (`Page.take_prints` in `dom/prints.blood`). It is the list of its drawing steps, with its own transform, opacity, filter, clip and mask and without those of its parents. `drawElementImage` puts these steps into the canvas, so letters stay sharp at any size. Textures of WebGL and WebGPU get theirs through a canvas that nobody sees (`onStage`). The rectangle it is drawn into cuts without soft edges, on the pixels that Skia takes (`scan_crisp` in `gfx/cover.blood`, `the-edge-of-elements-on-canvases`).
+- **Size.** An element is as large on the canvas as on the page, times the pixels of the canvas for each pixel it shows. How large it shows is that of the last paint, how many pixels it has is that of the moment.
+- **Time.** A film has one paint per frame, after the seek. What a page draws in `onUpdate` shows the element as the frame before left it, and what it draws in the `paint` event shows the frame itself (`drawn-elements-in-time`). So a jump goes to the frame before first (`before` in the prelude). `present` paints.
+- **HyperFrames uses it too.** With `data-motion-blur-tier="capture"` its motion blur takes a picture of each moving part and adds up many of them on a canvas (`motion-blur-by-capture`). For that it paints several times in a frame, until `__blur.busy()` says no. The canvas has 16 bits a channel (`colorType: 'float16'`). Pictures that are added up on such a canvas one after the other share a sum (`Layer.sum` in `gfx/scene.blood`) and are rounded once: rounded one by one, thirty faint ones were up to 17 levels off.
+- A page can also put its picture together by itself when all has been painted (`pictures-that-a-page-puts-together`). It puts its own function around `__hf.seek`, and all that moves runs inside of it (`turns`). There it sets `__hf_page_composite_pending`, and then it is called at `__hf_page_composite_prepare` before the paint and at `__hf_page_composite_resolve` after it. HyperFrames gives pages `__hf` from the start, and the functions in it and in `__player` when their scripts are done.
+
 ## SVG files as pictures
 
 An SVG file in `<img>`, a background, a mask or `drawImage` is a document of its own (`Vector` in `dom/images.blood`), with its own layout and fonts. Nothing outside the file is loaded.
@@ -276,6 +288,7 @@ The layout gives some boxes a style of its own: vertical text, tables with a cap
 Any address that begins with `http:`, `https:` or `//` goes through `Files.fetched` in `dom/web.blood`: pictures, clips, sounds, scripts, stylesheets, fonts, `fetch()`. `dom/web.sh` runs curl and keeps the file in `~/.cache/bloodmotion/web`. The scripts of a page wait for it, as in a browser. What the text of a page names in plain sight is fetched ahead, all at once.
 
 - A file stays valid as long as its server promises, when that is 30 days or more, and Google's font sheets for a day. Everything else is asked for once in each run (`If-None-Match`). A run is known by the moment it began, which a render tells its drawing processes (`--since`): a mark on disk that is newer than that needs no question.
+- `BM_INSIDE=<folder>` (`Files.inside` for a program that opens pages itself) is for films that somebody else made. Their pages read that folder, the font pack and the web, and write in the fonts of this computer, and nothing else: no other file of the user, also not through a link in the folder, and no server on this computer or in the network around it. A name or a redirect on the web can still lead to such a server: it is asked then, and the page does not get the answer. What these pages fetch lies apart from the rest, in `web-inside`.
 - One process asks for a file, and others that want it wait. `<file>.who` names the one who asks. When that process is gone, the next one takes over.
 - A server that does not answer is left alone for five minutes. Files that were fetched before are used then.
 - `dressFonts` in `dom/prelude.js` asks Google for families that are neither in the font pack nor brought by the page, with the same words as HyperFrames: all letters of the page in both cases (`text=`), eleven weights. A `<link>` of the page to that family is asked instead. `tools/symbols.py` puts the arrows and signs of the pack's families into the pack, so a page with these does not need the web.
@@ -310,6 +323,7 @@ HTML and CSS
 - 3D matrix interpolation in `@keyframes`
 - Chrome 158: the soft edge of a clip to the content box inside round corners is a little smaller than ours, and dashed or double borders with a `corner-shape` are cut elsewhere (`corner-shapes`)
 - `margin-trim` and `text-decoration-inset`, which are new in Chrome 158
+- a padding in percent on a box as wide as what it holds counts for nothing in that width. `getComputedStyle` calls the `display` of a flex item `inline` when it was that before
 - a font sheet on the web that names its files by relative addresses works here as in a browser. HyperFrames looks for the files in the folder of the page, does not find them, and shows the next font. And of a linked sheet with any `@font-face` it keeps only those rules, while ours keeps all of them
 
 SVG
@@ -325,7 +339,11 @@ Fonts
 WebGL
 - on a graphics card: colors that lie halfway between two of 256 steps go down where SwiftShader goes up, edges are cut at 1/256 of a pixel and not at 1/16, and pictures are smoothed with other fractions. So grain made from a position on the screen has another pattern and the same look. Of 39 public pages at four moments, 37 stay at SSIM 0.996 or more against the processor. The other two have grain all over (`vfx-liquid-glass` 0.955, `vfx-text-cursor` 0.341 in one frame)
 - WebGPU on macOS and arm64. Canvases in `display-p3` are shown as if they were sRGB
-- `drawElementImage`, which draws elements into a canvas with `layoutsubtree`. HyperFrames turns it on in its Chrome, and 11 items of the registry use it. `check` names it
+
+Canvases that draw elements
+- a canvas with `colorType: 'float16'` has its 16 bits only for pictures that are added up (`lighter`). What else is drawn on it is rounded to 8. Chrome adds up in half floats, which can lose a level that ours keeps
+- `data-vfx-chain`, the effect chains in HyperFrames' runtime, which work on such pictures. No item of the registry uses them. `check` names them
+- edges of turned shapes that the cut goes through: Skia cuts the outline first, so a few pixels are up to 19 levels off
 
 Pictures
 - the choice of smaller picture levels under half size, tiles whose gradient is scaled differently in x and y

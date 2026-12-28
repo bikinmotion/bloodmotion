@@ -1,5 +1,24 @@
 # Changes
 
+## 0.5.0
+
+- **Windows without WSL2.** `bloodmotion.exe` runs by itself on Windows 10 and 11 on x86-64. The same line in PowerShell installs it, and it takes the place of the command that went through WSL2. It needs ffmpeg for Windows: `winget install Gyan.FFmpeg`. WebGL is drawn there by the same ANGLE and SwiftShader as on Linux. A graphics card is not used yet, and WebGPU is not drawn. Pages find the fonts of Windows, so a page that names Arial or `sans-serif` is drawn with the Arial of Windows, as in Chrome there. Emoji are Google's, as on Linux and macOS. So far it was tried on the Windows machines of GitHub, and not yet on a computer at home.
+- **Starts on Arch Linux** and others that come without `libselinux.so.1`. The library is part of the download now ([#18](https://github.com/bikinmotion/bloodmotion/issues/18)).
+- **Canvases that draw HTML elements** (`drawElementImage`, HTML in Canvas) work as in the Chrome of HyperFrames: `<canvas content="drawable">` with `drawable` on the element, on 2D canvases, in WebGL and WebGPU textures, with the `paint` event, `captureElementImage` and the calls that say where an element stands. The phone of HyperFrames' catalog (`vfx-iphone-device`) shows its screen now: 0.9999 against HyperFrames where it was 0.894. Pages with the older `layoutsubtree` get the same error as in HyperFrames.
+- **Motion blur by capture** (`data-motion-blur-tier="capture"`) turns and stretches with what moves, and adds up its pictures with 16 bits. Before, such a film got the blur by filter.
+- A page that puts its picture together by itself after the paint (`__hf_page_composite_resolve`), such as `filmed-screen` of the catalog on a drawn canvas, comes out as in HyperFrames. It showed nothing before, and `check` did not say so.
+- Shapes that are cut or drawn without soft edges take the pixels that Skia takes.
+- Rules of stylesheets have the classes and fields that they have in Chrome (`CSSMediaRule`, `CSSLayerBlockRule`, `CSSImportRule` and so on), nested ones too.
+- `check` names effect chains (`data-vfx-chain`), which this program cannot do.
+- **Fonts that a script brings as bytes** (`new FontFace(name, buffer)`, as `@remotion/google-fonts` does) are drawn, and `unicodeRange` and the other settings of a `FontFace` count.
+- **Rules that look at the style of an element** (`[style*="--mark"]`) see what a script has set. On pages made with React they never held.
+- Buttons, and boxes beside floats, are as wide as in Chrome. Spaces that are kept hang over the end of a line, a closed `<dialog>` does not show, and `:scope` is the element that asks.
+- An element whose text a script takes away holds nothing, `url(#id)` finds only what is in the page, and the variables of an element no longer end up in those of the page.
+- A picture of one or two pixels can be drawn much larger. The program stopped there.
+- `render --progress` tells how many frames are drawn while it works.
+- **Films that somebody else made** can be kept to their own folder: with `BM_INSIDE=<folder>` their pages read that folder, the font pack and the web, and no other file and no server of this computer or its network.
+- Programs written in Blood can use a page as their interface, without scripts.
+
 ## 0.4.1
 
 - **Smoothed textures in WebGL** come out with the last bits that they have in HyperFrames. They were off by up to 5 / 65536, which shows where a shader makes small steps large.

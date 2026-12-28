@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- at 0 -->
+<html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:640px;height:270px;overflow:hidden;background:#fff;font:14px/18px Inter}
+canvas{position:absolute;inset:0;width:640px;height:270px}#c{pointer-events:none}.k{width:80px;height:40px;background:linear-gradient(90deg,#c33 50%,#36c8 50%);color:#fff;border-bottom:4px solid #fc0;box-sizing:border-box}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="270" data-requires-webgpu>
+<canvas id="other" content="drawable" width="1920" height="540"><div class="k" id="x" drawable>Other</div></canvas>
+<canvas id="c" content="drawable" width="640" height="270"><div class="k" id="a" drawable>Hello</div><div class="k" id="b" drawable style="width:60.4px;height:30.6px;outline:5px solid #0a0">Hi</div><div class="k" id="d" drawable style="opacity:.6;border-radius:12px">faint</div></canvas></div>
+<script>
+// Elements of the page in textures of WebGPU. Each cell shows a texture of 120 x 60 that was grey before.
+const c = document.getElementById('c'), other = document.getElementById('other'), $ = i => document.getElementById(i), ready = navigator.gpu.requestAdapter().then(a => a.requestDevice());
+const go = async () => {
+  const d = await ready, g = c.getContext('webgpu'), format = 'rgba8unorm'; g.configure({ device: d, format, alphaMode: 'premultiplied' }); other.getContext('2d');
+  const m = d.createShaderModule({ code: `@group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var<uniform> at: vec4f;
+    @vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { let q = vec2f(f32(i & 1), f32(i >> 1)); return vec4f((at.xy + q * at.zw) / vec2f(320., -135.) + vec2f(-1., 1.), 0., 1.); }
+    @fragment fn f(@builtin(position) p: vec4f) -> @location(0) vec4f { let o = textureLoad(t, vec2i(p.xy - at.xy), 0); return vec4f(mix(vec3f(1.), o.rgb, o.a), 1.); }` });
+  const p = d.createRenderPipeline({ layout: 'auto', vertex: { module: m }, fragment: { module: m, targets: [{ format }] }, primitive: { topology: 'triangle-strip' } });
+  const to = g.getCurrentTexture().createView(); let n = 0, first = true;
+  const show = (source, from = {}, how = {}) => {
+    const t = d.createTexture({ size: [120, 60], format, usage: 0x1f }); d.queue.writeTexture({ texture: t }, new Uint8Array(120 * 60 * 4).fill(220), { bytesPerRow: 480 }, [120, 60]);
+    try { d.queue.drawElementImageToTexture({ source, ...from }, { texture: t, ...how }); } catch (x) { console.log(n, x.message); }
+    const b = d.createBuffer({ size: 16, usage: 72 }); d.queue.writeBuffer(b, 0, new Float32Array([8 + n % 5 * 126, 8 + Math.floor(n / 5) * 66, 120, 60])); n++;
+    const e = d.createCommandEncoder(), r = e.beginRenderPass({ colorAttachments: [{ view: to, loadOp: first ? 'clear' : 'load', storeOp: 'store', clearValue: [1, 1, 1, 1] }] }); first = false;
+    r.setPipeline(p); r.setBindGroup(0, d.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: t.createView() }, { binding: 1, resource: { buffer: b } }] })); r.draw(4); r.end(); d.queue.submit([e.finish()]);
+  };
+  show($('a')); show($('b')); show($('d')); show($('a'), {}, { origin: [20, 10] }); show($('d'), {}, { premultipliedAlpha: true });
+  show($('a'), {}, { size: [40, 50] }); show($('b'), { sourceX: 10, sourceY: 5, sourceWidth: 30.5, sourceHeight: 20.5 }); show($('b'), { sourceX: 10, sourceY: 5, sourceWidth: 30.5, sourceHeight: 20.5 }, { size: [90, 60] }); show($('b'), { sourceX: 40, sourceY: 10, sourceWidth: -30, sourceHeight: 20 }); show($('a'), { sourceX: 40, sourceY: 10, sourceWidth: 60, sourceHeight: 40 });
+  // Larger than the texture, from a canvas with three times as many pixels.
+  show($('x')); show($('x'), { sourceX: 0, sourceY: 0, sourceWidth: 20, sourceHeight: 20 }); show($('a'), {}, { size: [200, 30] }); show(c.captureElementImage($('d')), {}, { origin: { x: 9, y: 5 } }); show(document.body);
+  show($('a'), { sourceX: 1 }); show($('a'), {}, { size: { width: 30.7, height: 30.2 } }); show($('a'), {}, { size: [50] }); show($('d'), {}, { origin: [30, 12], size: [90, 48] }); show($('b'), {}, { size: [0, 9] });
+};
+const tl = gsap.timeline({ paused: true }); tl.to({}, { duration: 2 }); window.__timelines = { main: tl };
+c.onpaint = e => { c.onpaint = null; const done = go(); window.addEventListener('hf-seek', e => e.detail.waitUntil(done)); };
+</script></body></html>

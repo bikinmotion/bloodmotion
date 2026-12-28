@@ -12,6 +12,16 @@ runs:
           # The same fonts as on Linux, where the pictures were made.
           mkdir -p ~/.local/share/fonts; while read -r sum url; do f=$RUNNER_TEMP/${url##*/}; curl -fsSL --retry 5 -o "$f" "http://archive.ubuntu.com/ubuntu/pool/$url"
             echo "$sum  $f" | shasum -a 512 -c - > /dev/null; mkdir "$f.d"; tar -xOf "$f" 'data.tar.*' | zstd -dcq | tar -xf - -C "$f.d"; cp -R "$f.d/usr/share/fonts" ~/.local/share/fonts/"$(basename "$f" .deb)"; done < .github/fonts.sha512
+        elif [ "$RUNNER_OS" = Windows ]; then
+          # Fonts of the user need no rights there. `tar` of Windows reads zip and deb files.
+          tar=/c/Windows/System32/tar.exe; to=$LOCALAPPDATA/Microsoft/Windows/Fonts; mkdir -p "$to" "$RUNNER_TEMP/get"; cd "$RUNNER_TEMP/get"
+          while read -r sum url; do ( f=${url##*/}; curl -fsSL --retry 5 -o "$f" "http://archive.ubuntu.com/ubuntu/pool/$url"; echo "$sum  $f" | sha512sum -c - > /dev/null
+            mkdir "$f.d"; $tar -xf "$f" -C "$f.d"; $tar -xf "$f.d"/data.tar.* -C "$f.d"; cp -r "$f.d/usr/share/fonts" "$to/$(basename "$f" .deb)" ) & all="${all:-} $!"; done < "$GITHUB_WORKSPACE/.github/fonts.sha512"
+          for p in $all; do wait "$p"; done
+          curl -fsSL --retry 5 -o ff.zip https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip
+          echo "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd  ff.zip" | sha256sum -c -; $tar -xf ff.zip; cygpath -w "$PWD/ffmpeg-9.1-essentials_build/bin" >> "$GITHUB_PATH"
+          # What Python writes and reads is UTF-8 everywhere else.
+          echo PYTHONUTF8=1 >> "$GITHUB_ENV"
         else
           sudo apt-get update -q; sudo apt-get install -qy --no-install-recommends clang patchelf libatomic1 libicu74 libglib2.0-0t64 \
             ffmpeg libegl1 libgles2 libgl1-mesa-dri fonts-dejavu-core fonts-dejavu-mono fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji fonts-tlwg-loma-otf fonts-unifont fonts-urw-base35 fonts-wqy-zenhei
@@ -20,10 +30,13 @@ runs:
       shell: bash
       run: |
         v=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood)
-        case "$RUNNER_OS-$RUNNER_ARCH" in Linux-X64) host=linux-x86_64;; Linux-ARM64) host=linux-arm64;; macOS-ARM64) host=macos-arm64;; esac
-        f=blood-$v-$host.tar.gz; home=$RUNNER_TEMP/blood; mkdir -p "$home/toolchains/v$v" "$home/bin"
+        case "$RUNNER_OS-$RUNNER_ARCH" in Linux-X64) host=linux-x86_64;; Linux-ARM64) host=linux-arm64;; macOS-ARM64) host=macos-arm64;; Windows-X64) host=windows-x86_64;; esac
+        f=blood-$v-$host.tar.gz; [ "$RUNNER_OS" != Windows ] || f=blood-$v-$host.zip; home=$RUNNER_TEMP/blood; mkdir -p "$home/toolchains/v$v" "$home/bin"
         curl -fsSL --retry 5 -o "$RUNNER_TEMP/$f" "https://github.com/anomalyco/blood/releases/download/v$v/$f"
-        (cd "$RUNNER_TEMP"; grep " $f\$" "$GITHUB_WORKSPACE/.github/blood.sha256" | shasum -a 256 -c -)
+        (cd "$RUNNER_TEMP"; grep " $f\$" "$GITHUB_WORKSPACE/.github/blood.sha256" | if command -v sha256sum > /dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi)
+        if [ "$RUNNER_OS" = Windows ]; then
+          /c/Windows/System32/tar.exe -xf "$RUNNER_TEMP/$f" -C "$home"; echo "BLOOD_HOME=$home" >> "$GITHUB_ENV"; cygpath -w "$home/bin" >> "$GITHUB_PATH"; "$home/bin/blood" --version; exit
+        fi
         tar -xzf "$RUNNER_TEMP/$f" -C "$home/toolchains/v$v"; rm "$RUNNER_TEMP/$f"
         ln -s "toolchains/v$v" "$home/default"; ln -s ../default/blood "$home/bin/blood"
         echo "BLOOD_HOME=$home" >> "$GITHUB_ENV"; echo "$home/bin" >> "$GITHUB_PATH"; "$home/bin/blood" --version
@@ -33,5 +46,6 @@ runs:
         tools/host
         # Unit tests start without our search path, so the library has to be where the system looks.
         if [ "$RUNNER_OS" = Linux ]; then sudo ln -sf "$PWD/js/vendor/jsc/libjavascriptcoregtk-4.1.so" "/usr/lib/$(uname -m)-linux-gnu/libjavascriptcoregtk-4.1.so.0"; sudo ldconfig
-        else sudo mkdir -p /usr/local/lib; sudo cp js/vendor/lib/libkstack.dylib /usr/local/lib/; fi
+        elif [ "$RUNNER_OS" = macOS ]; then sudo mkdir -p /usr/local/lib; sudo cp js/vendor/lib/libkstack.dylib /usr/local/lib/
+        else cp -n js/vendor/windows/dll/*.dll /c/Windows/System32/; fi
         blood pkg fetch

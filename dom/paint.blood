@@ -141,9 +141,12 @@ pub struct Painter {
     /// Whether the blocks gone through so far hold floats, and outlines.
     priv floating: bool
     priv rimmed: bool
+    /// Note down where every box lies, for `Page.under`.
+    pub feels: bool
+    pub touches: Vec<Touch>
 }
 pub fn Painter.new() -> Painter {
-    Painter { part: 0, floating: false, rimmed: false, zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], fits: Fits.new(), pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    Painter { part: 0, floating: false, rimmed: false, feels: false, touches: [], zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], fits: Fits.new(), pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 }
 
 /// A box to draw later in its stacking context. `flow` is for one that comes before those that are placed.
@@ -248,7 +251,9 @@ pub fn Painter.page(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts) {
     let st = c.pool[if from_body { bs.to_u64() } else { l.boxes[l.root.to_u64()].style.to_u64() }]
     let r = kilat.gfx.RRect { x: 0.0, y: 0.0, w: l.vw, h: l.vh }
     o.backs(c, l, f, st, sp, r, r, r, r, NONE, .None)
+    o.touches.clear()
     o.context(d, c, l, f, l.root, 0.0, 0.0, sp, true)
+    if o.feels { cut_touches(mut o.touches, o.ops) }
     o.layers(l.vw * o.zoom, l.vh * o.zoom)
     o.ops = without_empty(std.mem.replace(mut o.ops, []))
 }
@@ -506,6 +511,8 @@ pub fn Painter.inline_context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: 
 
 /// Paints a collected box inside the clips between it and the context `root`.
 pub fn Painter.later(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, root: u32, q: Later, rx: f32, ry: f32, sp0: Space) {
+    // An element that a canvas can draw is no part of the picture of another one around it.
+    if c.pool[l.boxes[q.box.to_u64()].style.to_u64()].staged % 2 == 1 { return }
     let sp = sp0
     // The perspective of an element is for its children, and whatever stands between takes the depth away.
     if sp.deep && sp.scene == 0 {
@@ -705,6 +712,7 @@ priv fn Painter.part_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
         o.decorate(c, l, f, b, st, flat, x, y + bx.sunk, bx.w, bx.h - bx.sunk, sp, true, true)
     } else if b != l.root { o.decorate(c, l, f, b, st, bx, x, y, bx.w, bx.h, sp, true, true) }
     if part == FRONT { o.picture(d, c, l, f, bx, st, x, y, sp) }
+    if o.feels && part != RIM && bx.node != NONE && !st.inh.deaf { o.touches.push(Touch { node: bx.node, x, y, w: bx.w, h: bx.h, mat: sp.flat(), at: o.ops.len() }) }
     if part != BEHIND { return }
     if !bx.bare || bx.rims.len() == 0 || !in_layer(c, l, b) { for q in bx.rims { o.rimline(q, x, y, sp.flat()) } }
     if st.inner == .Table && st.inh.joined { o.shared_rims(c, l, b, x, y, sp) }

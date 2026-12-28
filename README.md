@@ -7,7 +7,7 @@
 [![CI](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/bikinmotion/bloodmotion?color=e5431f)](https://github.com/bikinmotion/bloodmotion/releases/latest)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
-![Linux, macOS, Windows](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows%20(WSL2)-555)
+![Linux, macOS, Windows](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-555)
 
 [Install](#install) · [First film](#your-first-film) · [AI agents](#make-videos-with-an-ai-agent) · [Speed](#speed) · [Commands](#commands) · [Questions](#questions) · [Watch the launch film](https://bikinmotion.id/motion-engine)
 
@@ -35,17 +35,17 @@ bloodmotion is an open source HTML to video renderer. You write a web page the [
 curl -fsSL https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.sh | sh
 ```
 
-**Windows 10 and 11.** In PowerShell. The program runs in WSL2, and the installer says how to turn that on:
+**Windows 10 and 11.** On x86-64, in PowerShell. WSL2 is not needed:
 
 ```powershell
 irm https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.ps1 | iex
 ```
 
-You also need [ffmpeg](https://ffmpeg.org): `sudo apt install ffmpeg` or `brew install ffmpeg`. On Fedora take the one from [RPM Fusion](https://rpmfusion.org), because Fedora's own cannot write H.264 above draft quality. It reads video files and encodes everything above draft quality. `bloodmotion doctor` says whether anything is missing.
+You also need [ffmpeg](https://ffmpeg.org): `sudo apt install ffmpeg`, `brew install ffmpeg` or `winget install Gyan.FFmpeg`. On Fedora take the one from [RPM Fusion](https://rpmfusion.org), because Fedora's own cannot write H.264 above draft quality. It reads video files and encodes everything above draft quality. `bloodmotion doctor` says whether anything is missing.
 
-The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`. Run it again to update, and delete both to remove it. `BLOODMOTION_VERSION=0.4.1` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
+The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`, on Windows into `%LOCALAPPDATA%\bloodmotion`. Run it again to update, and delete these to remove it. `BLOODMOTION_VERSION=0.5.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
 
-What does not work yet: pages with WebGL on macOS, pages with WebGPU anywhere but on Linux with x86-64, Macs with an Intel processor, and a Windows program without WSL2.
+What does not work yet: pages with WebGL on macOS, pages with WebGPU anywhere but on Linux with x86-64, Macs with an Intel processor, and Windows on arm64.
 
 ## Your first film
 

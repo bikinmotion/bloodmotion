@@ -1,0 +1,19 @@
+<!doctype html><!-- How wide a box is that stands beside a float and gives no width, and where its margins put it in the room that is left. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}#root{position:relative;width:640px;height:400px;font:14px/18px sans-serif;color:#223}
+#root>div{position:absolute;width:190px;background:#e8eef7;padding:4px}
+i{float:left;width:50px;height:80px;background:#17bebb}.r i{float:right}
+b{display:flow-root;font-weight:400;background:#ffc914;margin:0 0 3px}
+table{border-spacing:0;background:#ffc914;margin-bottom:3px}td{padding:0 4px}
+button,input{font:inherit;border:0;padding:1px 6px;margin:0 0 3px;background:#ffc914;color:#223;display:block}
+</style></head><body><div id="root" data-composition-id="main" data-width="640" data-height="400" data-start="0" data-duration="1">
+<div style="left:10px;top:10px"><i></i><b>all of it</b><b style="width:fit-content">as wide as this</b><b style="width:min-content">two words</b><b style="width:max-content">more words than there is room for</b><b>and under it</b></div>
+<div style="left:220px;top:10px"><i></i><table><td>a table</table><table style="margin:0 auto 3px"><td>middle</table><table style="margin-left:auto"><td>end</table><table><td>words that need more than one line</table></div>
+<div style="left:430px;top:10px"><i></i><b style="width:60px;margin:0 auto 3px">middle</b><b style="width:60px;margin-left:auto">end</b><b style="width:60px;margin-left:30px">under it</b><b style="margin:0 20px 3px 70px">by margins</b></div>
+<div style="left:10px;top:150px"><i></i><button>a button</button><button style="margin:0 auto 3px">middle</button><button style="margin-left:auto">end</button><input type="submit" value="an input"></div>
+<div style="left:220px;top:150px"><i></i><b style="height:18px;aspect-ratio:3">ratio</b><b style="display:flex">a row</b><b style="display:grid;max-width:90px">a grid</b><b style="min-width:150px">too wide for it</b></div>
+<div style="left:430px;top:150px"><i></i><b style="width:fit-content;margin:0 auto 3px">middle</b><b style="width:50%">half</b><b style="width:fit-content;clear:both">under it</b><button>a button</button></div>
+<div class="r" dir="rtl" style="left:10px;top:290px"><i></i><b style="width:60px">start</b><b style="width:fit-content">as wide</b><table><td>table</table><button>button</button></div>
+<div class="r" style="left:220px;top:290px"><i></i><b style="width:60px;margin-left:auto">end</b><b style="width:fit-content">as wide</b><table style="margin:0 auto 3px"><td>table</table><button style="margin-left:auto">button</button></div>
+<div style="left:430px;top:290px"><i></i><i style="float:right;height:30px"></i><b style="width:fit-content;margin:0 auto 3px">between</b><button style="margin:0 auto 3px">both</button><button style="margin:0 auto 3px">wider</button></div>
+</div></body></html>

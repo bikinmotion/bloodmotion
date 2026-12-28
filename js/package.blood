@@ -1,11 +1,19 @@
 /// A script engine behind a coroutine: the script runs until it asks the host something, and the host answers and resumes it.
 Package {
     name: "kilat.js"
+    version: "0.5.0"
     ffi: Ffi {
         symbols: ["kjs_*"]
         linux: Link {
             lib_dirs: ["vendor/lib", "vendor/jsc"]
             libs: ["kjs", "javascriptcoregtk-4.1", "dl", "m"]
+        }
+        windows: Link {
+            c_sources: ["jsc.c"]
+            include_dirs: ["vendor/jsc/include"]
+            c_flags: ["-DJS_NO_EXPORT", "-D_CRT_SECURE_NO_WARNINGS"]
+            lib_dirs: ["vendor/windows"]
+            libs: ["JavaScriptCore", "shell32"]
         }
         macos: Link {
             lib_dirs: ["vendor/lib"]

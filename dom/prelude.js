@@ -6,11 +6,11 @@ const G = globalThis, R = G.__host; delete G.__host;
 const SET = G.__kilat_set || {}; delete G.__kilat_set;
 const MAKE=1, TEXT=2, INSERT=3, DETACH=4, ATTR=5, SETATTR=6, DROPATTR=7, KIND=8, LINK=9, GETTEXT=10, SETTEXT=11, HTML=12, SETHTML=13, OUTER=14, SELECT=15, MATCHES=16,
   SETSTYLE=17, GETSTYLE=18, CSSTEXT=19, COMPUTED=20, RECT=21, SIZES=22, CLONE=23, BYID=24, ATTRS=25, BBOX=26, LENGTH=27, POINT=28, CTM=29, CANVAS=30, DRAW=31, MEASURE=32, LOG=33,
-  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, WEBGPU=70, WEBGPU_JS=71, BARE=72, FILE=90;
+  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, WEBGPU=70, WEBGPU_JS=71, BARE=72, PRINTS=73, STAND=74, KEEPSAKE=75, FILE=90;
 // Many scripts ask the same things over and over. An answer holds until a call that may change it: `world` counts all of those, `shape` the ones that move
 // nodes or texts, and `marks` those and changes of attributes that a kept selector names.
-const CALM = new Uint8Array(96); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT, WEBGPU_JS, BARE]) CALM[k] = 1;
-for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, WEBGPU, KEEPBYTES, MOTION, KEYS, SCROLLTO]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
+const CALM = new Uint8Array(96); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT, WEBGPU_JS, BARE, PRINTS, KEEPSAKE]) CALM[k] = 1;
+for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, WEBGPU, KEEPBYTES, MOTION, KEYS, SCROLLTO, STAND]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
 let world = 0, shape = 0, marks = 0; const named = new Set(['id', 'data-start', 'data-duration', 'data-end', 'data-playback-start', 'data-media-start', 'data-playback-rate']), seen = new Map();
 // Time alone changes what is computed (`world`), but neither the tree (`shape`) nor what selectors find (`marks`).
 const anew = () => { world++; shape++; marks++; };
@@ -91,6 +91,7 @@ const settle = until => {
     let best = null;
     for (const t of timers) if (t.at <= until && (!best || t.at < best.at || (t.at === best.at && t.id < best.id))) best = t;
     if (!best) break;
+    if (paintEarly(best.at)) return true;
     clock = Math.max(clock, best.at);
     if (best.every) best.at += best.every; else stopTimer(best.id);
     run(() => typeof best.f === 'function' ? best.f(...best.a) : (0, eval)(String(best.f)));
@@ -271,7 +272,7 @@ class Node extends EventTarget {
   get baseURI() { return document.baseURI; }
   getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
   get textContent() { return R(GETTEXT, this._id); }
-  set textContent(v) { if (minders.size || made.size) { const was = this.childNodes; H(SETTEXT, this._id, v == null ? '' : String(v)); mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); return; } v = v == null ? '' : String(v); const k = this._link(1); if (k && k.nodeType === 3 && !k._link(4)) { world++; R(SETTEXT, this._id, v); } else H(SETTEXT, this._id, v); }
+  set textContent(v) { if (minders.size || made.size) { const was = this.childNodes; H(SETTEXT, this._id, v == null ? '' : String(v)); mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); return; } v = v == null ? '' : String(v); const k = v && this._link(1); if (k && k.nodeType === 3 && !k._link(4)) { world++; R(SETTEXT, this._id, v); } else H(SETTEXT, this._id, v); }
   get nodeValue() { return null; } set nodeValue(v) {}
   contains(o) { return !!o && (o === this || !!R(INSIDE, this._id, o._id)); }
   appendChild(c) { return this.insertBefore(c, null); }
@@ -423,7 +424,7 @@ class Element extends Node {
   closest(s) { let e = this; while (e && e.nodeType === 1) { if (e.matches(s)) return e; e = e.parentElement; } return null; }
   get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; }
   get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; }
-  getBoundingClientRect() { let k = this._rect; if (!k || k.at !== world) k = this._rect = { at: world, r: R(RECT, this._id) }; const r = k.r; return new DOMRect(r[0], r[1], r[2], r[3]); }
+  getBoundingClientRect() { if (stood.size) tellStands(); let k = this._rect; if (!k || k.at !== world) k = this._rect = { at: world, r: R(RECT, this._id) }; const r = k.r; return new DOMRect(r[0], r[1], r[2], r[3]); }
   getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
   _size(i) { since(true); let s = this._sizes; if (!s || s.at !== boxes) s = this._sizes = { at: boxes, v: R(SIZES, this._id) }; return s.v[i]; }
   get clientLeft() { return this._size(8); } get clientTop() { return this._size(9); }
@@ -652,38 +653,58 @@ class HTMLScriptElement extends HTMLElement { get src() { return this.getAttribu
 class HTMLLinkElement extends HTMLElement { get relList() { const l = this.rel.split(/\s+/).filter(Boolean); l.contains = x => l.includes(x); l.supports = x => /^(stylesheet|preload|modulepreload|icon)$/.test(x); return l; } }
 for (const k of ['rel', 'media', 'as', 'type', 'integrity', 'hreflang', 'sizes']) Object.defineProperty(HTMLLinkElement.prototype, k, { get() { return this.getAttribute(k) || ''; }, set(v) { this.setAttribute(k, v); }, enumerable: true, configurable: true });
 Object.defineProperties(HTMLLinkElement.prototype, { href: { get() { const h = this.getAttribute('href'); return h ? new URL(h, document.baseURI).href : ''; }, set(v) { this.setAttribute('href', v); } }, disabled: { get() { return this.hasAttribute('disabled'); }, set(v) { this.toggleAttribute('disabled', !!v); } } });
-class CSSRule { get cssText() { return this._t; } get parentRule() { return this._up || null; } }
-class CSSStyleRule extends CSSRule {
-  get selectorText() { return this._t.slice(0, this._t.indexOf('{')).trim(); } set selectorText(v) { this._put(`${v}${this._t.slice(this._t.indexOf('{'))}`); }
-  get _inside() { return this._t.slice(this._t.indexOf('{') + 1, this._t.lastIndexOf('}')); }
-  get cssRules() { return []; }
+// The rules of a sheet, as Chrome 158 gives them to a script. A rule is its text: a head, and in braces declarations of its own and more rules. Once one of these has come, the declarations after it count as a rule too.
+const cutRules = t => { const out = []; let deep = 0, from = 0, q = ''; t = String(t).replace(/\/\*[\s\S]*?\*\//g, ''); for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; } if (c === '"' || c === "'") q = c; else if (c === '{') deep++; else if ((c === '}' && --deep <= 0) || (c === ';' && !deep)) { const x = t.slice(from, i + 1).trim(); if (x) out.push(x); from = i + 1; deep = 0; } } const x = t.slice(from).trim(); if (x) out.push(x + '}'.repeat(deep)); return out; };
+const isRule = t => t.endsWith('}') || t[0] === '@';
+class CSSRuleList extends Array { static get [Symbol.species]() { return Array; } item(i) { return this[i] ?? null; } }
+const listed = a => Object.setPrototypeOf(a, CSSRuleList.prototype);
+class CSSRule {
+  get cssText() { return this._t; } get parentRule() { return this._up || null; } get _head() { return this._t.split(/[{;]/, 1)[0].trim(); } get _said() { return this._head.replace(/^@[\w-]+/, '').trim(); }
+  get _inside() { return this._in ??= cutRules(this._t.slice(this._t.indexOf('{') + 1, this._t.lastIndexOf('}'))); }
+  // The declarations of its own, and the rules in it.
+  get _parts() { const l = this._inside, i = l.findIndex(isRule); return i < 0 ? [l, []] : [l.slice(0, i), l.slice(i)]; }
+  _holds(l, kind = ruleKind) { return this._kids ??= listed(l.reduce((o, x) => { if (o.length && !isRule(x) && !isRule(o.at(-1))) o[o.length - 1] += ' ' + x; else o.push(x); return o; }, []).map(x => Object.assign(ruleOf(x, this.parentStyleSheet, null, kind(x)), { _up: this }))); }
+  _put(t) { this._t = t; this._in = undefined; this._write?.(t); }
+}
+class StyledRule extends CSSRule {
+  get _own() { return this._parts[0].join(' '); } _say(css) { this._put(`${this._head}{${[css, ...this._parts[1]].join('\n')}}`); }
   get style() {
-    if (this._style) return this._style; const e = document.createElement('i'), t = this._inside; e.setAttribute('style', t.includes('{') ? t.replace(/[^;{}]*\{[^{}]*\}/g, '') : t);
-    const back = () => this._put(`${this.selectorText}{${e.getAttribute('style') || ''}}`);
+    if (this._style) return this._style; const e = document.createElement('i'); e.setAttribute('style', this._own);
+    const back = () => this._say(e.getAttribute('style') || '');
     return this._style = new Proxy(e.style, { get: (o, k) => { const v = o[k]; return typeof v !== 'function' ? v : k === 'setProperty' || k === 'removeProperty' ? (...a) => { const r = v.apply(o, a); back(); return r; } : v.bind(o); }, set: (o, k, v) => { o[k] = v; back(); return true; } });
   }
-  _put(t) { this._t = t; this._write?.(t); }
 }
-class CSSGroupingRule extends CSSRule { get cssRules() { return this._kids ??= new CSSStyleSheet()._read(this._t.slice(this._t.indexOf('{') + 1, this._t.lastIndexOf('}'))).map(t => Object.assign(ruleOf(t, this.parentStyleSheet), { _up: this })); } get conditionText() { return this._t.slice(0, this._t.indexOf('{')).replace(/^@[\w-]+/, '').trim(); } get name() { return this.conditionText; } }
-class CSSMediaRule extends CSSGroupingRule {} class CSSSupportsRule extends CSSGroupingRule {} class CSSLayerBlockRule extends CSSGroupingRule {} class CSSContainerRule extends CSSGroupingRule {}
-class CSSKeyframeRule extends CSSStyleRule { get keyText() { return this.selectorText; } }
-class CSSKeyframesRule extends CSSGroupingRule { get cssRules() { return this._kids ??= super.cssRules.map(r => Object.setPrototypeOf(r, CSSKeyframeRule.prototype)); } }
-class CSSFontFaceRule extends CSSStyleRule {} class CSSPropertyRule extends CSSStyleRule {} class CSSLayerStatementRule extends CSSRule {} class CSSImportRule extends CSSRule {} class CSSNamespaceRule extends CSSRule {} class CSSCharsetRule extends CSSRule {}
-const RULES = { media: [CSSMediaRule, 4], supports: [CSSSupportsRule, 12], layer: [CSSLayerBlockRule, 0], container: [CSSContainerRule, 0], keyframes: [CSSKeyframesRule, 7], '-webkit-keyframes': [CSSKeyframesRule, 7], 'font-face': [CSSFontFaceRule, 5], property: [CSSPropertyRule, 0], import: [CSSImportRule, 3], namespace: [CSSNamespaceRule, 10], charset: [CSSCharsetRule, 2] };
-const ruleOf = (t, sheet, write) => { const at = /^@([\w-]+)/.exec(t), [C, type] = !at ? [CSSStyleRule, 1] : at[1] === 'layer' && !t.includes('{') ? [CSSLayerStatementRule, 0] : RULES[at[1].toLowerCase()] || [CSSRule, 0]; return Object.assign(new C(), { _t: t, _write: write, type, parentStyleSheet: sheet }); };
+class CSSNestedDeclarations extends StyledRule { get _own() { return this._t; } _say(css) { this._put(css); } }
+class CSSStyleRule extends StyledRule { get selectorText() { return this._head; } set selectorText(v) { this._put(`${v}${this._t.slice(this._t.indexOf('{'))}`); } get cssRules() { return this._holds(this._parts[1]); } }
+class CSSGroupingRule extends CSSRule { get cssRules() { return this._holds(this._inside); } }
+class CSSConditionRule extends CSSGroupingRule { get conditionText() { return this._said; } }
+class CSSMediaRule extends CSSConditionRule { get media() { return { mediaText: this._said, toString: () => this._said }; } } class CSSSupportsRule extends CSSConditionRule {} class CSSContainerRule extends CSSConditionRule {}
+class CSSLayerBlockRule extends CSSGroupingRule { get name() { return this._said; } } class CSSScopeRule extends CSSGroupingRule {} class CSSStartingStyleRule extends CSSGroupingRule {}
+class CSSLayerStatementRule extends CSSRule { get nameList() { return this._said.split(/\s*,\s*/); } }
+class CSSKeyframeRule extends StyledRule { get keyText() { return this._head.replace(/\bfrom\b/gi, '0%').replace(/\bto\b/gi, '100%'); } }
+class CSSKeyframesRule extends CSSRule { get name() { return this._said; } get cssRules() { return this._holds(this._inside.filter(isRule), () => [CSSKeyframeRule, 8]); } }
+class CSSFontFaceRule extends StyledRule {} class CSSPageRule extends StyledRule {} class CSSPropertyRule extends CSSRule { get name() { return this._said; } } class CSSNamespaceRule extends CSSRule {}
+class CSSImportRule extends CSSRule {
+  get href() { return /^@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/i.exec(this._t)?.[1] ?? ''; }
+  get styleSheet() { if (this._sheet === undefined) { const t = H(READ, this.href); this._sheet = t === null ? null : new CSSStyleSheet(); if (this._sheet) this._sheet._list = cutRules(t); } return this._sheet; }
+}
+const RULES = { media: [CSSMediaRule, 4], supports: [CSSSupportsRule, 12], layer: [CSSLayerBlockRule, 0], container: [CSSContainerRule, 0], scope: [CSSScopeRule, 0], 'starting-style': [CSSStartingStyleRule, 0], keyframes: [CSSKeyframesRule, 7], '-webkit-keyframes': [CSSKeyframesRule, 7], 'font-face': [CSSFontFaceRule, 5], page: [CSSPageRule, 6], property: [CSSPropertyRule, 0], import: [CSSImportRule, 3], namespace: [CSSNamespaceRule, 10] };
+const ruleKind = t => { const at = /^@([\w-]+)/.exec(t); return !at ? isRule(t) ? [CSSStyleRule, 1] : [CSSNestedDeclarations, 0] : at[1] === 'layer' && !t.includes('{') ? [CSSLayerStatementRule, 0] : RULES[at[1].toLowerCase()] || [CSSRule, 0]; };
+const ruleOf = (t, sheet, write, [C, type] = ruleKind(t)) => Object.assign(new C(), { _t: t, _write: write, type, parentStyleSheet: sheet });
+class StyleSheet { get type() { return 'text/css'; } get href() { return null; } get title() { return null; } get ownerRule() { return null; } }
+class StyleSheetList extends CSSRuleList {}
 // A sheet is its text, cut into rules. A change is written back to the <style> elements and shadow trees that use it.
-class CSSStyleSheet {
-  constructor() { this._list = []; this._turn = 0; this._users_ = new Set(); }
+class CSSStyleSheet extends StyleSheet {
+  constructor() { super(); this._list = []; this._turn = 0; this._users_ = new Set(); }
   get _text() { return this._list.join('\n'); }
-  _read(t) { const out = []; let deep = 0, from = 0, q = ''; t = String(t).replace(/\/\*[\s\S]*?\*\//g, ''); for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; } if (c === '"' || c === "'") q = c; else if (c === '{') deep++; else if ((c === '}' && --deep <= 0) || (c === ';' && !deep)) { const x = t.slice(from, i + 1).trim(); if (x) out.push(x); from = i + 1; deep = 0; } } return out; }
   _tell() { this._turn++; for (const u of this._users_) u._sheetIs(this); }
-  replaceSync(t) { this._list = this._read(t); this._tell(); } replace(t) { this.replaceSync(t); return Promise.resolve(this); }
-  get cssRules() { if (!this._rules || this._rules._from !== this._turn) { const from = this._turn; this._rules = Object.assign(this._list.map((t, i) => ruleOf(t, this, x => { this._list[i] = x; this._tell(); this._rules._from = this._turn; })), { _from: from }); this._rules.item = i => this._rules[i] || null; } return this._rules; } get rules() { return this.cssRules; }
+  replaceSync(t) { this._list = cutRules(t); this._tell(); } replace(t) { this.replaceSync(t); return Promise.resolve(this); }
+  get cssRules() { if (!this._rules || this._rules._from !== this._turn) { const from = this._turn; this._rules = Object.assign(listed(this._list.map((t, i) => ruleOf(t, this, x => { this._list[i] = x; this._tell(); this._rules._from = this._turn; }))), { _from: from }); } return this._rules; } get rules() { return this.cssRules; }
   get disabled() { return !!this._off; } set disabled(v) { v = !!v; if (v === !!this._off) return; this._off = v; if (this.ownerNode) { if (v) this.ownerNode.setAttribute('kilat-off', ''); else this.ownerNode.removeAttribute('kilat-off'); } else this._tell(); }
-  insertRule(t, i = 0) { if (i > this._list.length) throw new DOMException('The index provided is larger than the maximum index.', 'IndexSizeError'); this._list.splice(i, 0, ...this._read(t)); this._tell(); return i; }
+  insertRule(t, i = 0) { if (i > this._list.length) throw new DOMException('The index provided is larger than the maximum index.', 'IndexSizeError'); this._list.splice(i, 0, ...cutRules(t)); this._tell(); return i; }
   deleteRule(i) { if (i >= this._list.length) throw new DOMException('The index provided is larger than the maximum index.', 'IndexSizeError'); this._list.splice(i, 1); this._tell(); } addRule(a, b) { this.insertRule(`${a}{${b}}`, this._list.length); return -1; }
 }
-class HTMLStyleElement extends HTMLElement { get sheet() { if (this._sheet && this._seen === shape) return this._sheet; const t = this.textContent; this._seen = shape; if (this._sheet && this._was === t) return this._sheet; const s = this._sheet = new CSSStyleSheet(); s._list = s._read(t); s.ownerNode = this; s._users_.add(this); this._was = t; return s; } _sheetIs(s) { this.textContent = s._text; this._was = this.textContent; } }
+class HTMLStyleElement extends HTMLElement { get sheet() { if (this._sheet && this._seen === shape) return this._sheet; const t = this.textContent; this._seen = shape; if (this._sheet && this._was === t) return this._sheet; const s = this._sheet = new CSSStyleSheet(); s._list = cutRules(t); s.ownerNode = this; s._users_.add(this); this._was = t; return s; } _sheetIs(s) { this.textContent = s._text; this._was = this.textContent; } }
 class HTMLTemplateElement extends HTMLElement { get content() { if (!this._content) { this._content = document.createDocumentFragment(); for (const c of this.childNodes) this._content.appendChild(c); } return this._content; } }
 // What a script writes into a control goes to an attribute of its own, where the engine finds it.
 const flag = (o, ...names) => { for (const n of names) Object.defineProperty(o.prototype, n, { get() { return this.hasAttribute(n); }, set(v) { this.toggleAttribute(n, !!v); }, configurable: true }); };
@@ -700,7 +721,7 @@ class HTMLAnchorElement extends HTMLElement { get href() { return this.getAttrib
 
 // Canvas: drawing calls are written into one list of numbers and handed over when something needs the pixels.
 const OPS = { save: 1, restore: 2, setTransform: 3, begin: 4, move: 5, line: 6, quad: 7, cubic: 8, arc: 9, ellipse: 10, rect: 11, close: 12, fill: 13, stroke: 14, clip: 15, fillRect: 16, strokeRect: 17, clearRect: 18, fillText: 19, strokeText: 20, image: 21,
-  style: 22, width: 23, cap: 24, join: 25, miter: 26, dash: 27, dashAt: 28, alpha: 29, blend: 30, shadow: 31, font: 32, align: 33, baseline: 34, smooth: 35, filter: 36, path: 37, arcTo: 38, roundRect: 39, spacing: 40, svgPath: 41, addPath: 42, words: 43, kerning: 44, wipeBlack: 46, blackBehind: 47 };
+  style: 22, width: 23, cap: 24, join: 25, miter: 26, dash: 27, dashAt: 28, alpha: 29, blend: 30, shadow: 31, font: 32, align: 33, baseline: 34, smooth: 35, filter: 36, path: 37, arcTo: 38, roundRect: 39, spacing: 40, svgPath: 41, addPath: 42, words: 43, kerning: 44, wipeBlack: 46, blackBehind: 47, print: 48, deep: 49 };
 const BLENDS = 'source-over multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity lighter copy destination-in destination-out destination-over destination-atop source-in source-out source-atop xor'.split(' ');
 class CanvasGradient { constructor(k, a) { this.k = k; this.a = a; this.stops = []; } addColorStop(o, c) { if (!(o >= 0 && o <= 1)) throw new DOMException('The provided value is outside the range (0.0, 1.0).', 'IndexSizeError'); this.stops.push([o, String(c)]); } }
 class CanvasPattern { constructor(i, r) { this.i = i; this.r = r; this.m = [1, 0, 0, 1, 0, 0]; } setTransform(m) { this.m = m ? [m.a, m.b, m.c, m.d, m.e, m.f] : [1, 0, 0, 1, 0, 0]; } }
@@ -725,12 +746,12 @@ class Path2D { constructor(p) { this.n = []; this.s = []; if (typeof p === 'stri
 Object.assign(Path2D.prototype, pathCalls);
 const START = () => ({ m: [1, 0, 0, 1, 0, 0], fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, dash: [], lineDashOffset: 0, globalAlpha: 1, globalCompositeOperation: 'source-over', shadowColor: 'rgba(0, 0, 0, 0)', shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', imageSmoothingEnabled: true, imageSmoothingQuality: 'low', filter: 'none', letterSpacing: '0px', wordSpacing: '0px', direction: 'ltr', fontKerning: 'auto', fontStretch: 'normal', fontVariantCaps: 'normal', textRendering: 'auto' });
 class CanvasRenderingContext2D {
-  constructor(c) { this.canvas = c; this._reset(); }
-  _reset() { this._n = []; this._s = []; this._at = new Map(); this._st = START(); this._stack = []; this._n.push(0); }
+  constructor(c, deep) { this.canvas = c; this._deep = deep; this._reset(); }
+  _reset() { this._n = []; this._s = []; this._at = new Map(); this._st = START(); this._stack = []; this._n.push(0); if (this._deep) this._n.push(OPS.deep); }
   _p() { put(this._n, arguments); }
   // The same word is handed over once.
   _str(s) { s = String(s); let k = this._at.get(s); if (k === undefined) { this._at.set(s, k = this._s.length); this._s.push(s); } return k; }
-  _flush() { if (this._n.length) { this._before(); R(DRAW, this.canvas._id, new Float64Array(this._n), this._s.join('\u0001')); this._n = []; this._s = []; this._at = new Map(); if (this._from) { for (const c of this._from) c._users?.delete(this); this._from = null; } } }
+  _flush() { if (this._n.length) { this._before(); R(DRAW, this.canvas._id, new Float64Array(this._n), this._s.join('\u0001')); this._n = []; this._s = []; this._at = new Map(); this._prints = false; if (this._from) { for (const c of this._from) c._users?.delete(this); this._from = null; } } }
   _before() { const u = this.canvas._users; if (u) { this.canvas._users = null; for (const c of u) if (c !== this) c._flush(); } }
   // Waiting calls that show another canvas must run before that canvas changes.
   _uses(i) { if (i._ctx) { (i._users ||= new Set()).add(this); (this._from ||= new Set()).add(i); } }
@@ -768,7 +789,7 @@ class CanvasRenderingContext2D {
   getImageData(x, y, w, h) { this._flush(); return new ImageData(new Uint8ClampedArray(H(PIXELS, this.canvas._id, x, y, w, h)), w, h); }
   putImageData(d, x, y, dx = 0, dy = 0, dw = d.width, dh = d.height) { if (dw < 0) { dx += dw; dw = -dw; } if (dh < 0) { dy += dh; dh = -dh; } this._before(); this._flush(); H(PUTPIXELS, this.canvas._id, new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength), d.width, d.height, x, y, dx, dy, dw, dh); }
   _hit(a, line) { const p = a[0] instanceof Path2D ? a.shift() : null, x = +a[0], y = +a[1]; if (x - x !== 0 || y - y !== 0) return false; this._flush(); return !!H(HIT, this.canvas._id, new Float64Array(p ? p.n : 0), p ? p.s.join('\u0001') : '', x, y, a[2] === 'evenodd' ? 1 : 0, line); }
-  isPointInPath(...a) { return this._hit(a, 0); } isPointInStroke(...a) { return this._hit(a, 1); } getContextAttributes() { return { alpha: true, colorSpace: 'srgb', desynchronized: false, willReadFrequently: false }; } drawFocusIfNeeded() {} isContextLost() { return false; }
+  isPointInPath(...a) { return this._hit(a, 0); } isPointInStroke(...a) { return this._hit(a, 1); } getContextAttributes() { return { alpha: true, colorSpace: 'srgb', colorType: this._deep ? 'float16' : 'unorm8', desynchronized: false, toneMapping: { mode: 'standard' }, willReadFrequently: false }; } drawFocusIfNeeded() {} isContextLost() { return false; }
 }
 // A canvas without see-through places starts black, is wiped to black, and stays solid under all that is drawn. As a picture for another canvas it is nothing until something was drawn.
 const THINS = new Set(['copy', 'source-in', 'source-out', 'destination-in', 'destination-out', 'destination-atop', 'xor']);
@@ -777,7 +798,7 @@ class SolidContext2D extends CanvasRenderingContext2D {
   clearRect(x, y, w, h) { this._bare = false; this._p(OPS.wipeBlack, x, y, w, h); }
   getContextAttributes() { return { ...super.getContextAttributes(), alpha: false }; } getImageData(x, y, w, h) { return this._bare ? new ImageData(w, h) : super.getImageData(x, y, w, h); }
 }
-for (const k of ['fillRect', 'strokeRect', 'fill', 'stroke', 'fillText', 'strokeText', 'drawImage', 'putImageData']) SolidContext2D.prototype[k] = function (...a) {
+for (const k of ['fillRect', 'strokeRect', 'fill', 'stroke', 'fillText', 'strokeText', 'drawImage', 'drawElementImage', 'putImageData']) SolidContext2D.prototype[k] = function (...a) {
   CanvasRenderingContext2D.prototype[k].apply(this, a); this._bare = false;
   if (k === 'putImageData' || THINS.has(this._st.globalCompositeOperation)) this._n.push(OPS.blackBehind);
 };
@@ -819,7 +840,11 @@ class HTMLCanvasElement extends HTMLElement {
   _resize() { if (this._ctx?._same?.()) return; if (this._users) { const u = this._users; this._users = null; for (const c of u) c._flush(); } H(CANVAS, this._id, this.width, this.height); if (this._ctx) this._ctx._reset?.(); }
   getContext(k, attrs) {
     if (this._ctx) return this._kind === k || (this._kind === 'webgl' && k === 'experimental-webgl') ? this._ctx : null;
-    if (k === '2d') { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = attrs && attrs.alpha !== undefined && !attrs.alpha ? new SolidContext2D(this) : new CanvasRenderingContext2D(this); }
+    if (k === '2d') {
+      const type = attrs?.colorType;
+      if (type !== undefined && type !== 'unorm8' && type !== 'float16') throw new TypeError(`Failed to execute 'getContext' on '${this instanceof OffscreenCanvas ? 'OffscreenCanvas' : 'HTMLCanvasElement'}': Failed to read the 'colorType' property from 'CanvasContextCreationAttributesModule': The provided value '${type}' is not a valid enum value of type CanvasPixelFormat.`);
+      H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = new (attrs && attrs.alpha !== undefined && !attrs.alpha ? SolidContext2D : CanvasRenderingContext2D)(this, type === 'float16');
+    }
     if (/^(webgl2?|experimental-webgl)$/.test(k)) { H(CANVAS, this._id, this.width, this.height); const x = webgl().make(this, k, attrs); if (x) { this._kind = k === 'webgl2' ? k : 'webgl'; canvases.push(this); this._ctx = x; } return x; }
     if (k === 'webgpu' && G.navigator.gpu) { H(CANVAS, this._id, this.width, this.height); this._kind = k; canvases.push(this); return this._ctx = webgpu().make(this); }
     return null;
@@ -829,11 +854,11 @@ class HTMLCanvasElement extends HTMLElement {
 const canvases = [];
 // WebGL is loaded by the first page that names it.
 let gl = null;
-const webgl = () => { if (!gl) { gl = __run(H(WEBGL_JS), 'webgl.js')((id, ...a) => H(WEBGL, id, ...a), bareOf); for (const n in gl.classes) Object.defineProperty(G, n, { value: gl.classes[n], writable: true, configurable: true }); } return gl; };
+const webgl = () => { if (!gl) { gl = __run(H(WEBGL_JS), 'webgl.js')((id, ...a) => H(WEBGL, id, ...a), bareOf, elementForGL); for (const n in gl.classes) Object.defineProperty(G, n, { value: gl.classes[n], writable: true, configurable: true }); } return gl; };
 for (const n of ['WebGLRenderingContext', 'WebGL2RenderingContext']) Object.defineProperty(G, n, { get: () => webgl().classes[n], set(v) { Object.defineProperty(G, n, { value: v, writable: true, configurable: true }); }, configurable: true });
 // So is WebGPU, where this program has it.
 let gpu = null; const GPU_NAMES = ' Adapter AdapterInfo BindGroup BindGroupLayout Buffer BufferUsage CanvasContext ColorWrite CommandBuffer CommandEncoder CompilationInfo CompilationMessage ComputePassEncoder ComputePipeline Device DeviceLostInfo Error ExternalTexture InternalError MapMode OutOfMemoryError PipelineError PipelineLayout QuerySet Queue RenderBundle RenderBundleEncoder RenderPassEncoder RenderPipeline Sampler ShaderModule ShaderStage SupportedFeatures SupportedLimits Texture TextureUsage TextureView UncapturedErrorEvent ValidationError';
-const webgpu = () => gpu ??= __run(H(WEBGPU_JS), 'webgpu.js')((id, ...a) => H(WEBGPU, id, ...a), { EventTarget, Event, DOMException, ImageData, TextEncoder, bareOf, warn: m => G.console.warn(m), must: () => !!document.querySelector('[data-composition-id][data-requires-webgpu], [data-hf-inner-root][data-requires-webgpu]') });
+const webgpu = () => gpu ??= __run(H(WEBGPU_JS), 'webgpu.js')((id, ...a) => H(WEBGPU, id, ...a), { EventTarget, Event, DOMException, ImageData, TextEncoder, bareOf, elementOf: elementForGPU, warn: m => G.console.warn(m), must: () => !!document.querySelector('[data-composition-id][data-requires-webgpu], [data-hf-inner-root][data-requires-webgpu]') });
 const offerWebGPU = () => {
   if (!H(WEBGPU, 0, 0)) return;
   for (const n of [...GPU_NAMES.split(' ').map(n => 'GPU' + n), 'WGSLLanguageFeatures']) Object.defineProperty(G, n, { get: () => webgpu().classes[n], set(v) { Object.defineProperty(G, n, { value: v, writable: true, configurable: true }); }, configurable: true });
@@ -880,6 +905,96 @@ const pngOf = (c, type) => {
   const head = new Uint8Array(13), v = new DataView(head.buffer); v.setUint32(0, w); v.setUint32(4, h); head[8] = 8; head[9] = 6; chunk('IHDR', head); chunk('IDAT', z); chunk('IEND', new Uint8Array(0));
   let n = 0; for (const o of out) n += o.length; const all = new Uint8Array(n); n = 0; for (const o of out) { all.set(o, n); n += o.length; } return all;
 };
+// Elements on a canvas, as Chrome 158 has them: `content="drawable"` on the canvas and `drawable` on the element. What a script draws is the picture that was taken when the page was last painted.
+// So there is none before the first time, and what is drawn while the page moves shows an element as the frame before left it. The `paint` event comes after new pictures were taken.
+const prints = new Map(), stood = new Set(); let asked = false, painted = false;
+const refuse = (how, on, why) => { throw new DOMException(`Failed to execute '${how}' on '${on}': ${why}`, 'InvalidStateError'); };
+const element = (e, how) => { if (e instanceof Element) return e; throw new TypeError(`Failed to execute '${how}' on 'HTMLCanvasElement': parameter 1 is not of type 'Element'.`); };
+const staged = (c, e, how, on = 'HTMLCanvasElement') => {
+  const name = { drawElementImage: 'DrawElementImage', texElementSubImage2D: 'texElementSubImage2D()' }[how] || how;
+  if (c.content !== 'drawable') refuse(how, on, `${name} requires the canvas to have the content=drawable attribute.`);
+  if (!e.hasAttribute('drawable')) refuse(how, on, `Descendants passed to ${name} must have the 'drawable' attribute.`);
+  if (e.parentElement?.closest('canvas') !== c) refuse(how, on, 'The element can only be drawn into its nearest ancestor <canvas>.');
+  return prints.get(e._id);
+};
+// The picture for a call that draws an element or a kept picture of one. The numbers and options of a call are looked at before it, as in a browser.
+const drawable = (c, e, how, on) => {
+  let q; if (e instanceof Element) q = staged(c, e, how, on); else { const k = images.get(e); if (!k?.key) refuse(how, on, 'The ElementImage has been closed.'); if (k.of !== c) refuse(how, on, 'The source was captured from a different canvas.'); q = k.print; }
+  if (!q) refuse(how, on, 'No cached paint record for element.');
+  // The canvas may have other pixels by now than when the page was painted. They still cover the same room.
+  q.kx = q.W ? Math.fround(c.width / q.W) : 1; q.ky = q.H ? Math.fround(c.height / q.H) : 1; return q;
+};
+const wrongCall = (how, on, need, n, e, o, kind) => {
+  const wrong = why => { throw new TypeError(`Failed to execute '${how}' on '${on}': ${why}`); };
+  if (n < need) wrong(`${need} arguments required, but only ${n} present.`); if (!(e instanceof Element) && !(e instanceof ElementImage)) wrong("The provided value is not of type '(Element or ElementImage)'.");
+  if (o !== null && o !== undefined && typeof o !== 'object' && typeof o !== 'function') wrong(`The provided value is not of type '${kind}'.`);
+};
+// Where a script says that an element stands, seen from the corner of its canvas. The engine hears of it when somebody measures.
+const standAt = (e, m) => { e._stand = m && m.map(Math.fround); stood.add(e); };
+const tellStands = () => { for (const e of stood) H(STAND, e._id, ...(e._stand || [])); stood.clear(); };
+const images = new WeakMap(); class ElementImage { close() { const k = images.get(this); if (k?.key) H(KEEPSAKE, k.key, 0); if (k) k.key = 0; } }
+class CanvasPaintEvent extends Event { constructor(t, o = {}) { super(t, o); this.changedElements = [...(o.changedElements ?? [])]; } }
+def(CanvasRenderingContext2D.prototype, {
+  drawElementImage(e, x, y) {
+    // Two, four, six or eight numbers, and behind them there may be options.
+    const how = 'drawElementImage', off = this.canvas instanceof OffscreenCanvas, on = off ? 'OffscreenCanvasRenderingContext2D' : 'CanvasRenderingContext2D', live = e instanceof Element, n = Math.min(arguments.length - 1, 9), o = n % 2 ? arguments[n] : null;
+    wrongCall(how, on, 3, arguments.length, e, o, 'DrawElementImageOptions'); const v = Array.from(arguments).slice(1, n - n % 2 + 1).map(Number);
+    if (live && off) refuse(how, on, 'Elements cannot be drawn into an OffscreenCanvas.'); const q = drawable(this.canvas, e, how, on);
+    const [sx, sy, sw, sh] = v.length > 4 ? v.splice(0, 4) : [0, 0, q.w, q.h], r = [sx, sy, sw, sh, v[0], v[1], v[2] ?? Math.fround(Math.abs(sw) * q.kx), v[3] ?? Math.fround(Math.abs(sh) * q.ky)];
+    if (!this._drawPrint(e, q, r)) return;
+    if (live && !o?.preserveElementGeometry && r[2] && r[3] && r[6] && r[7]) { const m = this._st.m, a = r[6] / r[2], d = r[7] / r[3], p = r[4] - r[0] * a, t = r[5] - r[1] * d; standAt(e, [m[0] * a / q.kx, m[1] * a / q.ky, m[2] * d / q.kx, m[3] * d / q.ky, (m[0] * p + m[2] * t + m[4]) / q.kx, (m[1] * p + m[3] * t + m[5]) / q.ky]); }
+  },
+  // Draws the part `r[0..3]` into `r[4..7]`. Sizes below zero go the other way and turn nothing over.
+  _drawPrint(e, q, r) {
+    if (!r.every(Number.isFinite)) return false; for (const k of [0, 1, 4, 5]) if (r[k + 2] < 0) { r[k] += r[k + 2]; r[k + 2] = -r[k + 2]; }
+    for (const id of q.inner) { const c = wrap(id); sync(c); this._uses(c); }
+    const key = images.get(e)?.key; this._p(OPS.print, key || e._id, ...r); this._prints = true; if (key) this._flush(); return true;
+  },
+});
+// The same for a texture, by way of a canvas that nobody sees. The part of the element that is wanted counts as whole pixels, rounded up, and what lies beside the element there shows too.
+const onStage = (user, e, q, part, size) => {
+  const [x, y, w, h] = part.map(Number), P = Math.ceil(Math.abs(w) * q.kx), Q = Math.ceil(Math.abs(h) * q.ky), [W, H] = size ?? [P, Q]; if (!(W > 0 && H > 0)) return null;
+  const c = user._stage ||= document.createElement('canvas'), g = c.getContext('2d'); c.width = W; c.height = H; return g._drawPrint(e, q, [Math.min(x, x + w), Math.min(y, y + h), P / q.kx, Q / q.ky, 0, 0, W, H]) ? c : null;
+};
+const elementForGL = (gl, a) => {
+  const how = 'texElementSubImage2D', on = gl.constructor.name, e = a[4], o = a[5] ?? {}, none = why => { throw new DOMException(`Failed to execute '${how}' on '${on}': ${why}`, 'OperationError'); }, given = (...k) => k.filter(k => o[k] !== undefined).length;
+  wrongCall(how, on, 5, a.length, e, a[5], 'WebGLCopyElementImageConfig'); if (given('sx', 'sy', 'swidth', 'sheight') % 4) none('Must specify all or none of (sx,sy,swidth,sheight).'); if (given('width', 'height') % 2) none('Must specify neither or both of (width,height).');
+  const q = drawable(gl.canvas, e, how, on); return onStage(gl, e, q, o.sx === undefined ? [0, 0, q.w, q.h] : [o.sx, o.sy, o.swidth, o.sheight], o.width === undefined ? null : [o.width | 0, o.height | 0]);
+};
+const elementForGPU = (queue, a) => {
+  const how = 'drawElementImageToTexture', on = 'GPUQueue', [from, to] = a, e = from?.source, live = e instanceof Element, no = (why, C = TypeError, name) => { throw new C(`Failed to execute '${how}' on '${on}': ${why}`, name); };
+  if (a.length < 2) no(`2 arguments required, but only ${a.length} present.`);
+  if (!live && !(e instanceof ElementImage)) no(`Failed to read the 'source' property from 'GPUDrawElementImageSource': ${e === undefined ? 'Required member is undefined.' : "The provided value is not of type '(Element or ElementImage)'."}`);
+  const part = ['sourceX', 'sourceY', 'sourceWidth', 'sourceHeight'].map(k => from[k]), given = part.filter(v => v !== undefined).length; if (given % 4) no('Must specify all or none of (sourceX, sourceY, sourceWidth, sourceHeight).', DOMException, 'OperationError');
+  const c = live ? e.parentElement?.closest('canvas') : images.get(e).of; if (live && !(c?.content === 'drawable' && e.hasAttribute('drawable'))) no(`Only drawable descendants of the <canvas> element can be passed to ${how}().`);
+  if (!c._ctx) no(`${how}(): containing canvas does not have a rendering context.`);
+  const q = drawable(c, e, how, on), n = to?.size, [w, h = 1] = !n ? [] : n[Symbol.iterator] ? n : [n.width, n.height]; return onStage(queue, e, q, given ? part : [0, 0, q.w, q.h], n && [w | 0, h | 0]);
+};
+def(HTMLCanvasElement.prototype, {
+  requestPaint() { if (this.content === 'drawable') this._asked = asked = true; },
+  captureElementImage(e) { const q = drawable(this, element(e, 'captureElementImage'), 'captureElementImage', 'HTMLCanvasElement'), i = new ElementImage(); images.set(i, { of: this, print: q, key: H(KEEPSAKE, e._id) }); return i; },
+  getElementImageDefaultSize(e) { const q = drawable(this, element(e, 'getElementImageDefaultSize'), 'getElementImageDefaultSize', 'HTMLCanvasElement'); return { height: Math.fround(q.h * q.ky), width: Math.fround(q.w * q.kx) }; },
+  getElementTransform(e) { staged(this, element(e, 'getElementTransform'), 'getElementTransform'); return new DOMMatrix(e._stand || [1, 0, 0, 1, 0, 0]); },
+  updateElementGeometry(e) { staged(this, element(e, 'updateElementGeometry'), 'updateElementGeometry'); const m = arguments[1]?.canvasTransform; if (m) standAt(e, [m.a ?? m.m11 ?? 1, m.b ?? m.m12 ?? 0, m.c ?? m.m21 ?? 0, m.d ?? m.m22 ?? 1, m.e ?? m.m41 ?? 0, m.f ?? m.m42 ?? 0]); },
+  clearElementGeometry(e) { if (element(e, 'clearElementGeometry')._stand) standAt(e, null); },
+});
+for (const k of ['onpaint', 'onelementgeometryupdate']) Object.defineProperty(HTMLCanvasElement.prototype, k, { get() { const f = this['_' + k]; return f === undefined ? written(this, k.slice(2)) : f; }, set(f) { this['_' + k] = typeof f === 'function' ? f : null; }, configurable: true, enumerable: true });
+Object.defineProperty(HTMLCanvasElement.prototype, 'content', { get() { return /^drawable$/i.test(this.getAttribute('content') || '') ? 'drawable' : 'fallback'; }, set(v) { this.setAttribute('content', v); }, configurable: true, enumerable: true });
+// The page is painted: every element has a new picture, and the canvases with one that looks different hear of it, the last canvas of the page first. Tells whether any did.
+const paintPage = () => {
+  asked = false; for (const c of canvases) if (c._ctx._prints) c._ctx._flush();
+  const v = R(PRINTS), told = []; prints.clear();
+  for (let i = 0; i < v.length;) {
+    const c = wrap(v[i]), W = v[i + 1], H = v[i + 2], news = []; let n = v[i + 3]; i += 4;
+    for (; n > 0; n--) { const to = i + 5 + v[i + 4]; if (v[i + 1]) news.push(wrap(v[i])); prints.set(v[i], { w: v[i + 2], h: v[i + 3], W, H, inner: v.slice(i + 5, to) }); i = to; }
+    if (news.length || c._asked) told.push([c, news]); c._asked = false;
+  }
+  for (const [c, news] of told.reverse()) c.dispatchEvent(new CanvasPaintEvent('paint', { changedElements: news }));
+  return told.length > 0;
+};
+// A browser paints a page once a frame while it gets ready. So whoever waits longer than that finds pictures (`at`: when the next timer is due), and a page without a film yet does. One that has its film at once is not painted before the first frame.
+let nextPaint = 16;
+const paintEarly = at => { if (at === undefined ? Object.keys(G.__timelines || {}).length : at < nextPaint) return false; nextPaint = (at ?? clock) + 16; return paintPage(); };
 const classes = { img: HTMLImageElement, video: HTMLVideoElement, audio: HTMLAudioElement, canvas: HTMLCanvasElement, script: HTMLScriptElement, style: HTMLStyleElement, template: HTMLTemplateElement, input: HTMLInputElement, textarea: HTMLTextAreaElement, select: HTMLSelectElement, option: HTMLOptionElement, progress: HTMLProgressElement, meter: HTMLMeterElement, a: HTMLAnchorElement, link: HTMLLinkElement };
 for (const n of ['Div', 'Span', 'Body', 'Head', 'Html', 'Paragraph', 'Button', 'Heading', 'UList', 'LI', 'Meta', 'Unknown']) { const C = class extends HTMLElement {}; def(G, { ['HTML' + n + 'Element']: C }); classes[{ Paragraph: 'p', UList: 'ul', Heading: 'h1' }[n] || n.toLowerCase()] = C; }
 for (const h of ['h2', 'h3', 'h4', 'h5', 'h6']) classes[h] = classes.h1;
@@ -905,7 +1020,7 @@ class Document extends Node {
   importNode(n, deep) { return n.cloneNode(deep); } adoptNode(n) { return n; }
   get adoptedStyleSheets() { return this._sheets || []; } set adoptedStyleSheets(l) { this._sheets = [...l]; for (const s of l) s._users_.add(this); this._own ??= document.head.appendChild(document.createElement('style')); this._sheetIs(); }
   _sheetIs() { this._own.textContent = this._sheets.map(s => s._text).join('\n'); }
-  get styleSheets() { return this.querySelectorAll('style').map(s => s.sheet); }
+  get styleSheets() { return Object.setPrototypeOf(Array.from(this.querySelectorAll('style'), s => s.sheet), StyleSheetList.prototype); }
   get scripts() { return this.querySelectorAll('script'); } get images() { return this.querySelectorAll('img'); }
   getAnimations() { return playing(document, true); } hasFocus() { return true; } elementFromPoint() { return null; } elementsFromPoint() { return []; } execCommand() { return false; } write(s) { this.body.insertAdjacentHTML('beforeend', s); } open() {} close() {}
   get title() { return this.querySelector('title')?.textContent || ''; } set title(v) {}
@@ -914,9 +1029,19 @@ class Document extends Node {
 def(Document.prototype, parents); Object.defineProperties(Document.prototype, kids);
 const document = Object.create(Document.prototype); document._id = 0; seen.set(0, document);
 def(document, { readyState: 'loading', hidden: false, visibilityState: 'visible', currentScript: null, baseURI: 'file:///@page/index.html', URL: 'file:///@page/index.html', cookie: '', compatMode: 'CSS1Compat', characterSet: 'UTF-8', dir: '', activeElement: null, implementation: { createHTMLDocument: () => document, hasFeature: () => true }, timeline: { currentTime: 0 }, referrer: '', contentType: 'text/html' });
-class FontFace { constructor(f, src, d = {}) { this.family = f; this.src = src; this.d = d; this.status = 'unloaded'; } load() { this.status = 'loaded'; return Promise.resolve(this); } get loaded() { return Promise.resolve(this); } }
-const fonts = { ready: null, status: 'loaded', size: 0, load: () => Promise.resolve([]), check: () => true, delete: () => true, clear() {}, forEach() {}, has: () => true, values: () => [][Symbol.iterator](), [Symbol.iterator]: () => [][Symbol.iterator](), addEventListener() {}, removeEventListener() {},
-  add(f) { if (typeof f.src === 'string') { const s = document.createElement('style'); s.textContent = `@font-face{font-family:"${f.family}";src:${f.src};font-weight:${f.d.weight || 'normal'};font-style:${f.d.style || 'normal'}}`; document.head.appendChild(s); } return fonts; } };
+// A font that a script brings is a `@font-face` rule for as long as it stands in `document.fonts`. Its settings: their names in the rule, and what they are when the script says nothing.
+const FACE = { style: ['font-style', 'normal'], weight: ['font-weight', 'normal'], stretch: ['font-stretch', 'normal'], unicodeRange: ['unicode-range', 'U+0-10FFFF'], featureSettings: ['font-feature-settings', 'normal'], ascentOverride: ['ascent-override', 'normal'], descentOverride: ['descent-override', 'normal'], lineGapOverride: ['line-gap-override', 'normal'], sizeAdjust: ['size-adjust', '100%'], display: ['font-display', 'auto'] };
+class FontFace {
+  constructor(f, src, d) { const bytes = typeof src !== 'string'; this.family = String(f); for (const k in FACE) this[k] = String(d?.[k] ?? FACE[k][1]); this.status = bytes ? 'loaded' : 'unloaded';
+    def(this, { _src: bytes ? `url("data:font/woff2;base64,${btoa(latin(ArrayBuffer.isView(src) ? new Uint8Array(src.buffer, src.byteOffset, src.byteLength) : new Uint8Array(src)))}")` : src }); }
+  load() { this.status = 'loaded'; return Promise.resolve(this); } get loaded() { return Promise.resolve(this); }
+}
+const faces = new Map();
+const fonts = { ready: null, status: 'loaded', get size() { return faces.size; }, load: () => Promise.resolve([]), check: () => true, has: f => faces.has(f), delete(f) { faces.get(f)?.remove(); return faces.delete(f); }, clear() { for (const f of [...faces.keys()]) fonts.delete(f); },
+  forEach(g, self) { for (const f of [...faces.keys()]) g.call(self, f, f, fonts); }, keys: () => faces.keys(), values: () => faces.keys(), entries: () => new Set(faces.keys()).entries(), [Symbol.iterator]: () => faces.keys(), addEventListener() {}, removeEventListener() {},
+  add(f) { if (faces.has(f)) return fonts; const s = document.createElement('style');
+    s.textContent = `@font-face{font-family:"${f.family}";src:${f._src};${Object.keys(FACE).filter(k => k === 'weight' || k === 'style' || f[k] !== FACE[k][1]).map(k => `${FACE[k][0]}:${f[k]}`).join(';')}}`;
+    document.head.appendChild(s); faces.set(f, s); return fonts; } };
 fonts.ready = Promise.resolve(fonts); document.fonts = fonts;
 
 // Web animations. The script keeps the time of each one, and the engine mixes the keyframes at the place it is told.
@@ -1500,7 +1625,7 @@ const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 def(G, {
   window: G, self: G, top: G, parent: G, document, Event, CustomEvent, EventTarget, MouseEvent: Event, PointerEvent: Event, KeyboardEvent: Event, UIEvent: Event, InputEvent: Event, WheelEvent: Event, FocusEvent: Event, TouchEvent: Event, AnimationEvent: Event, TransitionEvent: Event, ErrorEvent: Event, PopStateEvent: Event, StorageEvent: Event, MessageEvent, ProgressEvent, Headers, Request, XMLHttpRequest, AbortController, AbortSignal, MessageChannel, MessagePort, Worker, Blob, File, FileReader, TextEncoder, TextDecoder, MediaQueryList, ResizeObserver, IntersectionObserver, MutationObserver, PerformanceObserver: nothing, ImageBitmap, fetch, Node, Element, HTMLElement, SVGElement, SVGGraphicsElement, SVGGeometryElement, SVGPathElement, SVGSVGElement, SVGTextContentElement, Text, Comment, CharacterData, DocumentFragment, Document, HTMLDocument: Document,
   HTMLImageElement, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLCanvasElement, HTMLScriptElement, HTMLStyleElement, HTMLLinkElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLProgressElement, HTMLMeterElement, HTMLAnchorElement, CSSStyleDeclaration: Styles, DOMTokenList: ClassList, NodeList: Array, HTMLCollection: Array,
-  DOMRect, DOMRectReadOnly: DOMRect, DOMPoint, DOMPointReadOnly: DOMPoint, DOMMatrix, DOMMatrixReadOnly: DOMMatrix, WebKitCSSMatrix: DOMMatrix, SVGMatrix: DOMMatrix, DOMException, Path2D, CanvasRenderingContext2D, CanvasGradient, CanvasPattern, ImageData, OffscreenCanvas, SVGAnimationElement, ShadowRoot, HTMLSlotElement, HTMLIFrameElement, CSSStyleSheet, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSSupportsRule, CSSKeyframesRule, CSSKeyframeRule, CSSFontFaceRule, Animation, AnimationEffect, KeyframeEffect, CSSAnimation, CSSTransition, FontFace, URL, URLSearchParams, Response,
+  DOMRect, DOMRectReadOnly: DOMRect, DOMPoint, DOMPointReadOnly: DOMPoint, DOMMatrix, DOMMatrixReadOnly: DOMMatrix, WebKitCSSMatrix: DOMMatrix, SVGMatrix: DOMMatrix, DOMException, Path2D, ElementImage, CanvasPaintEvent, CanvasRenderingContext2D, CanvasGradient, CanvasPattern, ImageData, OffscreenCanvas, SVGAnimationElement, ShadowRoot, HTMLSlotElement, HTMLIFrameElement, StyleSheet, StyleSheetList, CSSStyleSheet, CSSRule, CSSRuleList, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSScopeRule, CSSStartingStyleRule, CSSKeyframesRule, CSSKeyframeRule, CSSFontFaceRule, CSSPageRule, CSSPropertyRule, CSSImportRule, CSSNamespaceRule, Animation, AnimationEffect, KeyframeEffect, CSSAnimation, CSSTransition, FontFace, URL, URLSearchParams, Response,
   Image: class { constructor(w, h) { const i = document.createElement('img'); if (w !== undefined) i.width = w; if (h !== undefined) i.height = h; return i; } }, Audio: class { constructor(s) { const a = document.createElement('audio'); if (s) a.src = s; return a; } },
   getComputedStyle: (el, p) => computed(el, p), matchMedia: q => new MediaQueryList(String(q)),
   NodeFilter: { SHOW_ALL: -1, SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
@@ -1856,11 +1981,21 @@ const tellSeek = t => {
   run(() => G.dispatchEvent(new CustomEvent('hf-seek', { detail: { time: t, waitUntil: p => { if (!open) throw new Error('hf-seek waitUntil() must be called synchronously from the event listener'); hold(p); } } })));
   open = false;
 };
+// The functions HyperFrames seeks with. They are there once the scripts of the page are done. A page may put its own around them, to do something before or after all that moves has moved (`turns`).
+let given = false, turns = null;
+const turn = () => { const f = turns; turns = null; f?.(); };
+const giveSeeks = () => { const h = G.__hf ??= {}, p = G.__player ??= {}; p.renderSeek ??= turn; p.seek ??= () => {}; if (typeof h.seek === 'function') return; h.seek = t => G.__player.renderSeek(t); given = true; };
+// A page that says so puts its picture together by itself after everything has been painted. It gets ready before (1) and does it after that (2).
+let composes = 0;
+const compose = k => { const f = G['__hf_page_composite_' + (k === 1 ? 'prepare' : 'resolve')]; let r; if (typeof f === 'function') run(() => { r = f(); }); return r; };
 // Only a canvas that shows needs its pixels; the others keep their calls until someone looks. This comes in a call of its own, when promises have had their turn, and again while something is waited for.
 // Whoever still waits by then waits for a timer: a page that works through a jump in small steps, with a `setTimeout(f, 0)` after each. HyperFrames never jumps, so there this does not happen. 0: done, 1: still waiting, 2: still waiting, but something went on.
 const present = () => {
   world++;
-  if (waits) return ring(filmNow) ? 2 : 1;
+  if (waits) return asked ? (paintPage(), 2) : ring(filmNow) ? 2 : 1;
+  if (composes === 1) { composes = 2; const r = compose(1); if (r) { hold(r); return 2; } }
+  if (!painted || asked && blurred && __blur.busy()) { painted = true; if (paintPage()) return 2; }
+  if (composes) { composes = 0; compose(2); }
   for (const c of canvases) { const x = c._ctx; if (x._present) { x._present(c.isConnected && !c.closest('[data-kilat-off]')); continue; } if (!x._flush) continue; if (x._n === undefined || x._n.length > 2e6 || (c.isConnected && !c.closest('[data-kilat-off]'))) x._flush(); }
   return 0;
 };
@@ -1898,8 +2033,10 @@ const bind = tl => {
   if (tl === bound) return; bound = tl; if (!tl?.progress || !tl.totalTime) return; tl.timeScale?.(1); const all = +tl.totalDuration?.() > 0;
   run(() => { tl.progress(all ? 1e-4 : 1, true); if (all) tl.totalTime(0, false); else tl.progress(0, false); tl.pause?.(); });
 };
+// The moment of the frame before `t`, where the page is not there yet.
+const before = t => { const fps = main ? FPS : SET.fps || +rootOf()?.getAttribute('data-fps') || 30; if ((!main || Math.abs(t - last - 1 / fps) > .5 / fps) && t > .5 / fps) H(LOG, 'tell', Math.max(0, t - 1 / fps)); };
 const frame = t => {
-  world++;
+  world++; painted = false;
   now = t; const first = !main;
   if (!main) { run(() => G.__hfFlushSync?.()); main = info(); FPS = SET.fps || +main.root.getAttribute('data-fps') || 30; findClips(); } else if (!main.tl) main = info();
   if (first) dress(0);
@@ -1919,17 +2056,23 @@ const frame = t => {
     if (t - last > 1.5 / FPS) for (const k of stops(last, t)) move(k / FPS);
     if (Math.abs(t - last - 1 / FPS) > .5 / FPS && t > .5 / FPS && calls()) move(t - 1 / FPS);
   }
-  move(t);
-  seekOthers(t);
-  if (typeof G.__hf?.seek === 'function') run(() => G.__hf.seek(t));
-  for (const f of [G.__hfOnFrame, G.__onFrame]) if (typeof f === 'function') run(() => f(t));
-  dress(t);
-  if (!graded && gradeAt !== shape && (gradeAt = shape, document.querySelector('[data-color-grading]'))) { graded = true; run(() => { hfRuntime(); G.__looks = true; try { (G.__hf ??= {}).colorGrading ??= quietly(__grading); } finally { delete G.__looks; } }); }
-  if (typeof G.__hf?.colorGrading?.redraw === 'function') run(() => quietly(() => { G.__looks = true; try { G.__hf.colorGrading.refresh(); } finally { delete G.__looks; } G.__hf.colorGrading.redraw(); }));
-  blur(t);
-  filmTo(t * 1000);
-  tellSeek(t);
-  if (waits || canvases.length) H(LOG, 'tell', 1);
+  turns = () => {
+    move(t);
+    seekOthers(t);
+    if (!given && typeof G.__hf?.seek === 'function') run(() => G.__hf.seek(t));
+    for (const f of [G.__hfOnFrame, G.__onFrame]) if (typeof f === 'function') run(() => f(t));
+    dress(t);
+    if (!graded && gradeAt !== shape && (gradeAt = shape, document.querySelector('[data-color-grading]'))) { graded = true; run(() => { hfRuntime(); G.__looks = true; try { (G.__hf ??= {}).colorGrading ??= quietly(__grading); } finally { delete G.__looks; } }); }
+    if (typeof G.__hf?.colorGrading?.redraw === 'function') run(() => quietly(() => { G.__looks = true; try { G.__hf.colorGrading.refresh(); } finally { delete G.__looks; } G.__hf.colorGrading.redraw(); }));
+    blur(t);
+    filmTo(t * 1000);
+    tellSeek(t);
+    if (blurred) run(() => __blur.arm());
+  };
+  if (given) run(() => G.__hf.seek?.(t));
+  turn();
+  composes = G.__hf_page_composite_pending ? 1 : 0;
+  if (waits || canvases.length || composes) H(LOG, 'tell', 1);
 };
 // Fonts, as HyperFrames settles them before it opens a page: a first family that is only a kind of font becomes Inter,
 // and a family the page names without bringing its files gets the faces of the font pack, most of them by an alias.
@@ -2161,7 +2304,7 @@ const settleIn = () => {
   if (getComputedStyle(root).visibility !== 'visible') root.style.visibility = 'visible';
 };
 const boot = () => {
-  G.__HF_RENDER_CAPTURE_MODE = true; run(() => quietly(() => __run(H(GRADING, 1), 'queue.js')));
+  G.__HF_RENDER_CAPTURE_MODE = true; G.__hf ??= {}; run(() => quietly(() => __run(H(GRADING, 1), 'queue.js')));
   const hosts = [...document.querySelectorAll('[data-composition-src]')]; nameHosts(hosts);
   for (const el of hosts) include(el);
   // A host that says how large its composition is, and has no size in its own style, gets that one.
@@ -2180,7 +2323,7 @@ const boot = () => {
   // What these scripts want to do once the page is there, they do right after the last of them.
   run(() => __start.words(document));
   const loaded = G.onload; gate = []; start(true, false); start(true, true); for (const h of held.splice(0)) { nameElements(); moduleRun(h.s.textContent); } const waiting = gate; gate = null;
-  settleIn();
+  settleIn(); giveSeeks();
   run(() => bind(info().tl));
   for (const [at, type, f] of waiting) run(() => typeof f === 'function' ? f.call(at, new Event(type)) : f.handleEvent(new Event(type)));
   if (typeof G.onload === 'function' && G.onload !== loaded) run(() => G.onload(new Event('load')));
@@ -2443,5 +2586,5 @@ const sounds = () => {
   chain('m', root.getAttribute('data-fx-chain'), []);
   return H(LOG, 'sound', out.join('\n'), bad.join(', '));
 };
-def(G, { __kilat: { host: H, set: SET, boot, settle: () => (anew(), 0) || H(LOG, 'tell', settle(3000) ? 1 : 0), frame, present: () => H(LOG, 'tell', present()), info: () => { const i = info(); const w = i.root.getAttribute('data-width'), h = i.root.getAttribute('data-height'); return H(LOG, 'info', +w || 0, +h || 0, i.d, +(i.root.getAttribute('data-fps') || 0)); }, reset: () => { main = null; }, reels: () => H(LOG, 'give', reels().join(' ')), at: () => now, clips: () => clips, timeOf, durationOf, hostStart, sounds, step: 0 } });
+def(G, { __kilat: { host: H, set: SET, boot, settle: () => { anew(); H(LOG, 'tell', settle(3000) || paintEarly() ? 1 : 0); }, before, frame, present: () => H(LOG, 'tell', present()), info: () => { const i = info(); const w = i.root.getAttribute('data-width'), h = i.root.getAttribute('data-height'); return H(LOG, 'info', +w || 0, +h || 0, i.d, +(i.root.getAttribute('data-fps') || 0)); }, reset: () => { main = null; }, reels: () => H(LOG, 'give', reels().join(' ')), at: () => now, clips: () => clips, timeOf, durationOf, hostStart, sounds, step: 0 } });
 })();

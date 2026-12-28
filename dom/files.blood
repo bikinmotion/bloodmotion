@@ -1,9 +1,10 @@
 namespace kilat.dom
 
 /// Where a page's files come from. Long `data:` addresses are taken out of the text when it is read and kept here.
-/// `made` holds what scripts put behind a `blob:` address. `pack` is the folder of the font pack; a page reaches it as `kilat-fonts:`.
+/// `made` holds what scripts put behind a `blob:` address, and files that a program gives itself in place of those on disk. `pack` is the folder of the font pack; a page reaches it as `kilat-fonts:`.
 /// `web` is the folder for files from the web, and `now` when the page was opened, in billionths of a second. Without a folder nothing is fetched.
-pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>>, pub web: str = "", pub now: i64 = 0 }
+/// `inside` is for pages that somebody else wrote: the one folder they may read from, where a link counts as what it leads to. Then they get nothing from the network around this computer either. Without it a page reads whatever its user can.
+pub struct Files { pub base: str, pub blobs: Vec<str>, pub pack: str = "", pub made: Map<str, Vec<u8>>, pub web: str = "", pub now: i64 = 0, pub inside: str = "" }
 
 pub const PACK: str = "kilat-fonts:"
 
@@ -68,12 +69,29 @@ pub fn unescape_url(s: str) -> str {
     std.text.from_utf8(out) ?? s.clone()
 }
 
-/// The path of an address on disk.
+/// The path of an address on disk. For one that the page may not read it is a place where nothing lies.
 pub fn Files.path(f: Files, url: str) -> str needs { std.sys.Fs, kilat.media.Pipe } {
+    let at = f.place(url)
+    if f.allows(at) { at } else { "${f.base}/outside-of-the-film" }
+}
+priv fn Files.allows(f: Files, at: str) -> bool needs { std.sys.Fs } {
+    if f.inside == "" { return true }
+    // A path that begins so leads to another computer on Windows, and looking there already tells that one who asks.
+    if kilat.media.WINDOWS && kilat.media.tidy(at).starts_with("//") { return false }
+    let .Some(real) = (try resolved(at)).ok() else { return true }
+    lies_in(real, f.inside) || lies_in(real, f.pack) || lies_in(real, f.web)
+}
+priv fn resolved(p: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { kilat.media.tidy(std.sys.Fs.resolve(p)?) }
+priv fn lies_in(real: str, folder: str) -> bool needs { std.sys.Fs } {
+    if folder == "" { return false }
+    let .Some(own) = (try resolved(folder)).ok() else { return false }
+    real == own || real.starts_with("$own/")
+}
+priv fn Files.place(f: Files, url: str) -> str needs { std.sys.Fs, kilat.media.Pipe } {
     if url.starts_with(PACK) { return "${f.pack}/${url[PACK.len()..]}" }
     if is_web(url) { return f.fetched(url) ?? "${f.base}/${url[(std.text.find(url, "//") ?? 0) + 2..]}" }
     let u = url.clone()
-    if u.starts_with("file://") { u = u[7..].clone() }
+    if u.starts_with("file://") { u = kilat.media.in_file_address(u) }
     let cut = std.text.find(u, "?") ?? u.len()
     let hash = std.text.find(u, "#") ?? u.len()
     let name = unescape_url(u[0..std.num.min(cut, hash)].clone())
@@ -81,7 +99,7 @@ pub fn Files.path(f: Files, url: str) -> str needs { std.sys.Fs, kilat.media.Pip
     if name.starts_with("/@page/") { return "${f.base}/${name[7..]}" }
     // The page is the top of its site: `../` cannot lead out of it, as on a server.
     while name.starts_with("../") && !((try std.sys.Fs.exists("${f.base}/$name")).ok() ?? false) { name = name[3..].clone() }
-    if name.starts_with("/") { name } else { "${f.base}/$name" }
+    if kilat.media.rooted(name) { name } else { "${f.base}/$name" }
 }
 
 /// The project's own copy of a script from a CDN: `assets/<name>` next to the page or in a folder above it, for a composition opened on its own.
@@ -104,7 +122,8 @@ pub fn Files.read(f: Files, url: str) -> Option<Vec<u8>> needs { std.sys.Fs, kil
         let n = std.text.parse_u64(url[BLOB.len()..]) ?? 0
         return if n < f.blobs.len() { .Some(from_base64(f.blobs[n])) } else { .None }
     }
-    if url.starts_with("blob:") { return f.made.lookup(url) }
+    if f.made.lookup(url) is .Some(b) { return .Some(b) }
+    if url.starts_with("blob:") { return .None }
     if url.starts_with("data:") {
         let comma = std.text.find(url, ",") ?? url.len()
         if comma == url.len() { return .None }

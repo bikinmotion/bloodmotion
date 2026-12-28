@@ -39,6 +39,10 @@ pub struct Doc {
     pub quirks: bool = false
     /// Some element has a shadow tree. It hangs under its host in a <kilat-shadow>, what the host held is moved into its slots, and the rest waits in a <kilat-rest>.
     pub shadowed: bool = false
+    /// Some canvas draws the elements in it, see `prints.blood`.
+    pub easels: bool = false
+    /// The element whose script asks for others. `:scope` stands for it.
+    pub asks: u32 = NONE
 }
 
 pub fn Doc.new() -> Doc {
@@ -163,6 +167,15 @@ pub fn Doc.set_attr(mut d: Doc, n: u32, name: str, value: str) {
     if d.attr_index(n, name) is .Some(i) { d.nodes[n.to_u64()].attrs[i].value = value.clone() }
     else { d.nodes[n.to_u64()].attrs.push(Attr { name: name.clone(), value: value.clone() }) }
     if name == "id" || name == "class" { d.note(n) }
+    if name == "content" && d.nodes[n.to_u64()].tag == "canvas" { d.easels = true }
+}
+/// Does this canvas draw the elements in it? `drawable` is the only word for that, and the older `layoutsubtree` does nothing in Chrome 158.
+pub fn Doc.is_easel(d: Doc, n: u32) -> bool { d.nodes[n.to_u64()].tag == "canvas" && lower(d.attr(n, "content")) == "drawable" }
+/// The nearest canvas around an element when it is one of those, or NONE.
+pub fn Doc.easel_of(d: Doc, n: u32) -> u32 {
+    let at = d.nodes[n.to_u64()].parent
+    while at != NONE { if d.nodes[at.to_u64()].tag == "canvas" { return if d.is_easel(at) { at } else { NONE } }; at = d.nodes[at.to_u64()].parent }
+    NONE
 }
 pub fn Doc.drop_attr(mut d: Doc, n: u32, name: str) {
     if name == "class" { d.nodes[n.to_u64()].classes = [] }

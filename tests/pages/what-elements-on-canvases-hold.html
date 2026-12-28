@@ -1,0 +1,49 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:892px;height:530px;overflow:hidden;background:#fff;font:16px/20px Inter}
+canvas{position:absolute;width:140px;height:100px;background:#eee}.k{width:60px;height:30px;background:#c33;color:#fff}.b{width:40px;height:20px;background:#36c}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="892" data-height="530">
+</div>
+<script>
+const d = (g, e) => g.drawElementImage(e, 10, 10);
+const cases = [
+ ['abs inside', `<div drawable class=k><div style="position:absolute;inset:4px;background:#36c"></div></div>`, d],
+ ['fixed inside', `<div drawable class=k><div style="position:fixed;inset:4px;background:#36c"></div></div>`, d],
+ ['abs in no-drawable', `<div style="width:80px;height:60px"><div drawable class=k><div style="position:absolute;inset:4px;background:#36c"></div></div></div>`, d],
+ ['negative z', `<div drawable class=k><div class=b style="position:relative;z-index:-1;left:10px"></div></div>`, d],
+ ['blend inside', `<div drawable class=k><div class=b style="mix-blend-mode:screen"></div></div>`, d],
+ ['backdrop inside', `<div drawable class=k>Hello<div style="position:absolute;inset:4px 20px;backdrop-filter:invert(1)"></div></div>`, d],
+ ['own backdrop', `<div drawable class=k style="background:#fff4;backdrop-filter:invert(1)">Hi</div>`, (g, e) => { g.fillStyle = '#0c0'; g.fillRect(0, 0, 40, 100); d(g, e); }],
+ ['3d inside', `<div drawable class=k style="perspective:80px"><div class=b style="transform:rotateY(45deg)">3d</div></div>`, d],
+ ['own 3d', `<div drawable class=k style="transform:perspective(80px) rotateY(45deg)">3d</div>`, d],
+ ['preserve inside', `<div drawable class=k style="perspective:80px"><div style="transform-style:preserve-3d;transform:rotateY(30deg)"><div class=b style="transform:rotateY(30deg)">3d</div></div></div>`, d],
+ ['will-change', `<div drawable class=k><div class=b style="will-change:transform;transform:translateX(4.5px)">wc</div></div>`, d],
+ ['img', `<div drawable class=k><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Ccircle cx='15' cy='15' r='12' fill='gold'/%3E%3C/svg%3E"></div>`, d],
+ ['svg', `<div drawable class=k><svg width=30 height=30><circle cx=15 cy=15 r=12 fill=gold /></svg></div>`, d],
+ ['svg own', `<svg drawable width=30 height=30><circle cx=15 cy=15 r=12 fill=gold /></svg>`, d],
+ ['svg part', `<svg width=30 height=30><circle drawable cx=15 cy=15 r=12 fill=gold /></svg>`, d],
+ ['img own', `<img drawable src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Ccircle cx='15' cy='15' r='12' fill='gold'/%3E%3C/svg%3E">`, d],
+ ['nested canvas', `<div drawable class=k><canvas id=n width=30 height=20 style="position:static;width:30px;height:20px;background:none"></canvas></div>`, d],
+ ['iframe', `<div drawable class=k><iframe srcdoc="<body style='margin:0;background:gold'>x" style="width:30px;height:20px;border:0"></iframe></div>`, d],
+ ['scrolled', `<div drawable class=k style="overflow:auto"><div style="height:90px;background:linear-gradient(#36c,#fc0)">a<br>b<br>c</div></div>`, d],
+ ['frac size', `<div drawable style="width:30.5px;height:20.5px;background:#000"></div>`, d],
+ ['frac draw', `<div drawable style="width:30px;height:20px;background:#000"></div>`, (g, e) => g.drawElementImage(e, 10.5, 10.5)],
+ ['frac deep', `<div style="padding:3.4px 5.6px"><div drawable style="width:30px;height:20px;background:#000"></div></div>`, d],
+ ['frac inside', `<div drawable style="width:40px;height:30px;background:#fff"><div style="margin-left:4.5px;width:20.4px;height:10.5px;background:#000"></div></div>`, d],
+ ['inline-block', `<b drawable style="display:inline-block;padding:3px;background:#fc0">b</b>`, d],
+ ['long text', `<div drawable style="background:#fc0">words that go on and on past the edge of it</div>`, d],
+ ['nowrap', `<div drawable style="background:#fc0;white-space:nowrap">words that go on and on past the edge</div>`, d],
+ ['li', `<li drawable style="background:#fc0">one</li>`, d],
+ ['table', `<table drawable style="background:#fc0"><tr><td>a<td>b</table>`, d],
+ ['input', `<input drawable value=text style="width:70px">`, d],
+ ['z twice', `<div drawable class=k style="z-index:-1;opacity:.99">Hi</div>`, d],
+];
+let i = 0; for (const [name, html, draw, a, b] of cases) {
+  const c = document.createElement('canvas'); c.setAttribute('content', 'drawable'); c.title = name; c.innerHTML = html; c.width = a || 140; c.height = b || 100;
+  c.style.left = 5 + i % 6 * 148 + 'px'; c.style.top = 5 + Math.floor(i / 6) * 105 + 'px'; i++; document.getElementById('root').append(c);
+  const g = c.getContext('2d'), e = c.querySelector('[drawable]'); const n = c.querySelector('canvas'); if (n) { const q = n.getContext('2d'); q.fillStyle = 'gold'; q.fillRect(4, 4, 20, 10); }
+  if (name === 'scrolled') c.firstElementChild.scrollTop = 30;
+  c.onpaint = () => { try { g.reset(); draw(g, e); } catch (x) { console.log(name, x.message); } };
+}
+const tl = gsap.timeline({ paused: true }); tl.to({}, { duration: 2 });
+window.__timelines = { main: tl };
+</script></body></html>

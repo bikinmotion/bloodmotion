@@ -407,6 +407,7 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
 
 /// The pixels of `n` from `x` whose texel position `u + du * x` surely lies in [lo, hi).
 fn steps_in(u: f32, du: f32, lo: f32, hi: f32, n: u64) -> (u64, u64) {
+    if lo >= hi { return (0, 0) }
     if du == 0.0 { return if u >= lo && u < hi { (0, n) } else { (0, 0) } }
     let a = (lo - u) / du
     let b = (hi - u) / du
@@ -500,6 +501,23 @@ test "a turned image samples the same with and without the check at its rim" {
             }
         }
     }
+}
+test "a picture of a few texels, much larger" {
+    for w in 1u32..6 { for h in 1u32..4 {
+        let m = test_ramp(w, h)
+        let texels = Texels { w, px: m.px }
+        let (slow, quick): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(100 * 4 + PAD), Vec.zeroed_u8(100 * 4 + PAD))
+        for turn in [0.0f32, 0.002, -0.3] {
+            let inv = kilat.geom.Mat { a: w.to_f32() / 90.0, b: turn / 90.0, c: turn / 50.0, d: h.to_f32() / 50.0, e: 0.0, f: 0.0 }
+            let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Fine, part: Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }, rim_x: .Hold, rim_y: .Hold, alpha: 255, opaque: true, rounding: .New }
+            for y in -5i32..55 {
+                let (q, s) = (quick.view_of_mut(), slow.view_of_mut())
+                t.row(texels, -5, y, 100, mut q)
+                t.points(texels, -5, y, 0, 100, mut s)
+                assert quick == slow
+            }
+        }
+    } }
 }
 test "a widened tile gives the same samples" {
     let small = test_ramp(5, 3)
