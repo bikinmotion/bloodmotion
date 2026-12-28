@@ -61,7 +61,7 @@ enum { LARGEST = 1 << 16 };
 /* For sums of sizes that a page made up. */
 typedef __int128 Wide;
 /* The bytes of a row with what fills it up to a multiple of `align`. Both factors of `n` are small enough for 64 bits, and the runtime of Windows cannot divide more. */
-static Wide row_of(int64_t n, int align) { return (n + align - 1) / align * align; }
+static Wide row_of(int64_t n, int align) { return (Wide)((n + align - 1) / align) * align; }
 
 typedef struct {
     uint32_t id; EGLContext egl;
