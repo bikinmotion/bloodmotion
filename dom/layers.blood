@@ -947,7 +947,7 @@ priv fn Sorter.hold_groups(mut s: Sorter, bits: Vec<Bit>, ops: Vec<kilat.gfx.Op>
         s.nodes[e].held = s.nodes[e].held.join(c.ink.through_map(m))
         for i in c.bits {
             let q = bits[i.to_u64()]
-            let lone = q.to == q.from + 1 && q.node.to_u64() == e && !s.nodes[e].blend && !(ops[q.from] is .Shadow { .. })
+            let lone = q.to == q.from + 1 && q.node.to_u64() == e && !s.nodes[e].blend && !(ops[q.from] is .Shadow { .. } || ops[q.from] is .Text { .. })
             s.nodes[e].parts.push(part_of(q.box.through_map(m), lone))
             for k in q.from..q.to { if ops[k].shaded() { shaded[e] = true } }
         }
@@ -1194,7 +1194,7 @@ priv fn Painter.lay_apart(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<ki
     let id = o.sheet(count, move inner, (w + more).to_u32(), (h + below).to_u32(), kilat.gfx.Grid { w: w.to_u32(), h: h.to_u32() })
     count += 1
     out.push(.Push(kilat.gfx.Layer { opacity: layer.opacity, laid: layer.laid, blend: layer.blend, luma: layer.luma, mat: t }))
-    out.push(.Picture { image: id, sx: 0.0, sy: 0.0, sw: w, sh: h, to: kilat.gfx.RRect { x: f.x0, y: f.y0, w, h }, smooth: true, alpha: 1.0, mat: place, blend: .Over, open: more + below > 0.0 })
+    out.push(.Picture { image: id, sx: 0.0, sy: 0.0, sw: w, sh: h, to: kilat.gfx.RRect { x: f.x0, y: f.y0, w, h }, smooth: true, alpha: 1.0, mat: place, blend: .Over, hard: steps_only(place) && !s.nearer(q.room, base.home), open: more + below > 0.0 })
     out.push(.Pop)
 }
 priv fn Painter.lay_one(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kilat.gfx.Op>, l: Lay, base: Base, frame: Hull, mut count: u64, mut out: Vec<kilat.gfx.Op>) {
@@ -1306,7 +1306,7 @@ priv fn Painter.lay_one(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kila
 /// How many empty pixels follow a surface that is `n` wide or high, as far as they matter. Chrome keeps it in a bitmap of whole 64 pixels (`CalculateTextureSizeForRenderPass`),
 /// and what is left of that mixes into its last pixels when it is laid down askew.
 priv fn spare(n: f32) -> f32 { if n.to_u32() % 64 == 0 { 0.0 } else { 1.0 } }
-/// Does the map of a layer, from its corner, only change the size and move by whole pixels? Then nothing smooths its sides (`DoDrawQuad`).
+/// Does the map of a layer, from its corner, or that of a surface only change the size and move by whole pixels? Then nothing smooths its sides (`DoDrawQuad`).
 priv fn steps_only(m: kilat.geom.Mat) -> bool { kilat.geom.Mat.affine(m) && nigh(m.b, 0.0) && nigh(m.c, 0.0) && whole_px(m.e) && whole_px(m.f) }
 priv fn Hull.even(h: Hull) -> bool { whole_px(h.x0) && whole_px(h.y0) && whole_px(h.x1) && whole_px(h.y1) }
 priv fn whole_px(v: f32) -> bool { std.f32.abs(v - std.f32.floor(v + 0.5)) < 0.000244140625 }
@@ -1524,6 +1524,19 @@ test "how layers are laid down" {
         assert seen[0].0 == 121.0 && seen[0].1 == 72.0 && seen[0].2 && seen[0].3
         assert seen[1].0 == 100.0 && seen[1].1 == 60.0 && !seen[1].2 && seen[1].3
         assert seen[2].0 == 130.0 && seen[2].1 == 78.0 && seen[2].2 && !seen[2].3
+    }
+}
+test "a surface that is only sized has hard sides on whole pixels" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        for (size, sharp) in [(".5", true), (".625", false)] {
+            let p = Page.open(".", "", 640.0, 400.0)
+            let css = "<style>body{margin:0}div{position:absolute;width:400px;height:300px}i{position:absolute;left:13.3px;top:11.6px;width:180px;height:140px;border:2px solid #555;background:#fff;will-change:transform}</style>"
+            p.load("$css<div style=\"transform:scale($size)\"><i></i><i style=\"left:97px;top:71px\"></i></div>")
+            p.record()
+            let seen: Vec<bool> = []
+            for q in p.paint.ops { if q is .Picture { hard, .. } { seen.push(hard) } }
+            assert seen.len() == 1 && seen[0] == sharp
+        }
     }
 }
 test "one layer fades in one go, two on a surface of their own" {

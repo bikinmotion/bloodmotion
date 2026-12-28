@@ -174,3 +174,14 @@ test "what lies under a point, and where its letters stand" {
         assert rows.len() == 3 && rows[2].y > rows[1].y && rows[1].y > rows[0].y
     }
 }
+test "margins join through many empty blocks, and at once" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        let html = "<style>body{margin:0}p{margin:0 0 10px;height:5px}</style><p></p>"
+        for i in 0..64 { html = "$html<div style=\"margin:${i / 2}px 0 ${i % 40}px\">" }
+        for _ in 0..64 { html = "$html</div>" }
+        let p = quiet_page("$html<p id=a></p>")
+        // The largest of all is 39.
+        let a = p.one("#a")
+        assert p.under(5.0, 45.0) == a && p.under(5.0, 48.0) == a && p.under(5.0, 43.0) != a
+    }
+}

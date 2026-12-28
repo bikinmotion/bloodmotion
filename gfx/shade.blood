@@ -2,9 +2,9 @@
 namespace kilat.gfx
 
 /// A kept mask at a pixel position, with `wide` more copies of its column `cut_x` and `tall` more of its row `cut_y`.
-/// `out` covers what the mask does not, over all of `area`.
+/// `out` covers what the mask does not, over all of `area`. `full`: where both are repeated all is covered, whatever the mask says (`draw_nine` in Skia).
 @derive(Copy)
-struct Shade { slot: u32, x: i32, y: i32, cut_x: i32, cut_y: i32, wide: i32, tall: i32, out: bool, area: Area }
+struct Shade { slot: u32, x: i32, y: i32, cut_x: i32, cut_y: i32, wide: i32, tall: i32, out: bool, area: Area, full: bool = false }
 
 /// Largest sigma Skia blurs a mask with.
 priv const SIGMA_MAX: f32 = 128.0
@@ -44,7 +44,7 @@ fn Planner.shade(mut p: Planner, rect: RRect, sigma: f32, out: bool, around: RRe
         return
     }
     // Skia blurs plain rectangles by formula. An inset one is a frame around a hole, not a rectangle.
-    let shade = if !out && rect.square() && upright(mat) && roomy(rect, sigma, mat) { p.veil(rect, sigma, mat, mut s) } else { p.soft_box(rect, sigma, mat, mut s) }
+    let shade = if !out && rect.square() && upright(mat) && roomy(rect, sigma, mat) { p.veil(rect, sigma, mat, mut s) } else { p.soft_box(rect, sigma, !out && !rect.square(), mat, mut s) }
     shade.out = out
     if out { shade.area = p.room() }
     p.plan.shades.push(shade)
@@ -69,22 +69,22 @@ fn Planner.kept_mask(mut p: Planner, key: u64, make: Make, mut s: Store) -> u32 
     slot
 }
 
-/// A box with square corners. Its mask sits on whole pixels.
+/// A box with square corners. Its mask sits on whole pixels, and is worked out for the smallest box with the same edges (`filterRectsToNine`). That one may be too small for the blur to end inside it.
 fn Planner.veil(mut p: Planner, rect: RRect, sigma: f32, mat: kilat.geom.Mat, mut s: Store) -> Shade {
     let .Box { x0, y0, x1, y1, .. } = box_form(rect, mat) else { return Shade { slot: 0, x: 0, y: 0, cut_x: 0, cut_y: 0, wide: 0, tall: 0, out: false, area: NOWHERE } }
-    let size = ceil_px(sigma * 6.0)
-    let pad = (size / 2).to_f32()
+    let pad = (ceil_px(sigma * 6.0) / 2).to_f32()
     let at = Area { x0: floor_px(x0 - pad + 0.5), y0: floor_px(y0 - pad + 0.5), x1: floor_px(x1 + pad + 0.5), y1: floor_px(y1 + pad + 0.5) }
-    let full = size * 2 + 4
-    let wide = std.num.max(at.x1 - at.x0 - full, 0)
-    let tall = std.num.max(at.y1 - at.y0 - full, 0)
-    let w = at.x1 - at.x0 - wide
-    let h = at.y1 - at.y0 - tall
+    // The pixels that the box touches, and how many more the mask has.
+    let (across, down) = (ceil_px(x1) - floor_px(x0), ceil_px(y1) - floor_px(y0))
+    let (more, below) = (at.x1 - at.x0 - across, at.y1 - at.y0 - down)
+    let (wide, tall) = (across - more - 3, down - below - 3)
+    let (w, h) = (at.x1 - at.x0 - wide, at.y1 - at.y0 - tall)
     let slot = p.kept_mask(mixf(mix(mix(23, w.to_u32().to_u64()), h.to_u32().to_u64()), sigma), .Veil { w, h, sigma }, mut s)
-    Shade { slot, x: at.x0, y: at.y0, cut_x: size + 1, cut_y: size + 1, wide, tall, out: false, area: at }
+    Shade { slot, x: at.x0, y: at.y0, cut_x: more + 2, cut_y: below + 2, wide, tall, out: false, area: at, full: true }
 }
 /// Any other box. Only an upright one can be made small.
-fn Planner.soft_box(mut p: Planner, raw: RRect, sigma: f32, mat: kilat.geom.Mat, mut s: Store) -> Shade {
+/// Skia draws a small copy of a `round` box on whole pixels and stretches it over every pixel the box touches, when there is a straight part between its soft corners (`filterRRectToNine`).
+fn Planner.soft_box(mut p: Planner, raw: RRect, sigma: f32, round: bool, mat: kilat.geom.Mat, mut s: Store) -> Shade {
     let b = raw.fit()
     let far = far_of(sigma)
     if !(upright(mat) && mat.a > 0.0 && mat.d > 0.0) {
@@ -107,6 +107,10 @@ fn Planner.soft_box(mut p: Planner, raw: RRect, sigma: f32, mat: kilat.geom.Mat,
         x: left - ix.to_f32(), y: top - iy.to_f32(), w: rough(b.w * mat.a, 1024.0), h: rough(b.h * mat.d, 1024.0)
         tlx: b.tlx * mat.a, tly: b.tly * mat.d, trx: b.trx * mat.a, try_: b.try_ * mat.d, brx: b.brx * mat.a, bry: b.bry * mat.d, blx: b.blx * mat.a, bly: b.bly * mat.d
     }
+    let across = ceil_px(std.f32.max(own.tlx, own.blx)) + ceil_px(std.f32.max(own.trx, own.brx)) + far * 2 + 1
+    let down = ceil_px(std.f32.max(own.tly, own.try_)) + ceil_px(std.f32.max(own.bly, own.bry)) + far * 2 + 1
+    let nine = round && across.to_f32() < own.w && down.to_f32() < own.h
+    if nine { own = RRect { x: 0.0, y: 0.0, w: std.f32.ceil(own.x + own.w), h: std.f32.ceil(own.y + own.h), ..own } }
     let l = ceil_px(own.x + std.f32.max(own.tlx, own.blx)) + far + 1
     let t = ceil_px(own.y + std.f32.max(own.tly, own.try_)) + far + 1
     let r = ceil_px(std.f32.max(own.trx, own.brx)) + far + 2
@@ -118,7 +122,7 @@ fn Planner.soft_box(mut p: Planner, raw: RRect, sigma: f32, mat: kilat.geom.Mat,
     own.h -= tall.to_f32()
     let at = Area { x0: 0, y0: 0, x1: ceil_px(own.x + own.w), y1: ceil_px(own.y + own.h) }
     let slot = p.kept_mask(mixf(mix_box(25, own), sigma), .Shade { box: own, mat: kilat.geom.Mat.id(), sigma, at }, mut s)
-    Shade { slot, x: ix, y: iy, cut_x: l, cut_y: t, wide, tall, out: false, area: whole.grow(far, far) }
+    Shade { slot, x: ix, y: iy, cut_x: l, cut_y: t, wide, tall, out: false, area: whole.grow(far, far), full: nine }
 }
 
 /// The coverage of a shade over `at`.
@@ -141,7 +145,7 @@ fn scan_shade(m: Kept, s: Shade, at: Area, mut c: Cover) {
         if s.out { c.add(at.x0, std.num.min(left, at.x1), 255) }
         c.lay(m.px, line, 0, y, std.num.max(left, at.x0), std.num.min(cut, at.x1))
         if s.wide > 0 {
-            let mid = m.px[line.from + (cut - left).to_u64()].to_u32()
+            let mid = if s.full && v == row && s.tall > 0 { 255 } else { m.px[line.from + (cut - left).to_u64()].to_u32() }
             c.add(std.num.max(cut, at.x0), std.num.min(cut + s.wide, at.x1), if s.out { 255 - mid } else { mid })
         }
         c.lay(m.px, line, s.wide, y, std.num.max(cut + s.wide, at.x0), std.num.min(right, at.x1))
@@ -324,4 +328,27 @@ test "a stretched shade is the shade of the longer box" {
 test "the middle of a wide veil is full and its edge is half" {
     let l = veil_line(80, 4.0)
     assert l[40] == 255 && l[0] < 3 && l[12] > 128 && l[11] < 128 && l[79] == l[0]
+}
+test "the shadow of a round box lies on whole pixels when there is room between its corners" {
+    let s = Store.new()
+    let plan = Planner.new(Area { x0: 0, y0: 0, x1: 400, y1: 300 }, Lens.none(), 0)
+    let id = kilat.geom.Mat.id()
+    let card = RRect { x: 20.4, y: 30.3, w: 120.2, h: 90.0, tlx: 8.0, tly: 8.0, trx: 8.0, try_: 8.0, brx: 8.0, bry: 8.0, blx: 8.0, bly: 8.0 }
+    let whole = RRect { x: 20.0, y: 30.0, w: 121.0, h: 91.0, ..card }
+    let (a, b) = (plan.soft_box(card, 4.0, true, id, mut s), plan.soft_box(whole, 4.0, true, id, mut s))
+    assert a.full && b.full && a.area == b.area && a.wide == b.wide && a.tall == b.tall
+    let (p, q) = (s.keep.slots[a.slot.to_u64()].px.clone(), s.keep.slots[b.slot.to_u64()].px.clone())
+    assert p == q
+    // Turned inside out, or without that room, it keeps its place between the pixels.
+    let small = RRect { w: 30.2, h: 30.0, ..card }
+    assert !plan.soft_box(card, 4.0, false, id, mut s).full && !plan.soft_box(small, 4.0, true, id, mut s).full
+}
+test "the shadow of a plain box is that of the smallest one with its edges" {
+    let s = Store.new()
+    let plan = Planner.new(Area { x0: 0, y0: 0, x1: 900, y1: 900 }, Lens.none(), 0)
+    let id = kilat.geom.Mat.id()
+    let (a, b) = (plan.veil(RRect { x: 20.25, y: 30.0, w: 300.5, h: 200.0 }, 6.0, id, mut s), plan.veil(RRect { x: 20.25, y: 30.0, w: 500.5, h: 400.0 }, 6.0, id, mut s))
+    assert a.full && b.wide == a.wide + 200 && b.tall == a.tall + 200 && a.cut_x == b.cut_x && a.cut_y == b.cut_y
+    let (p, q) = (s.keep.slots[a.slot.to_u64()].px.clone(), s.keep.slots[b.slot.to_u64()].px.clone())
+    assert p == q
 }

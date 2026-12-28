@@ -184,7 +184,7 @@ priv fn Layout.cross(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Vec<
     if to >= items.len() { return y }
     let k = items[to].box
     let n = k.to_u64()
-    let over = gate.held.and(l.top_margin(s, f, k, w))
+    let over = gate.held.and(l.joint(s, f, k, 0, w).side)
     let gap = if gate.top && l.joins_top(s, b) { 0.0 } else { over.gap() }
     y += gap
     l.fx = x1 + left
@@ -210,9 +210,9 @@ priv fn Layout.cross(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Vec<
     let at = l.boxes[i].frags.len().to_u32()
     l.boxes[i].frags.push(Frag { kind: 1, box: k, x: left, y: top + y, w: bw, h: bh, from: 0, to: 0, base: 0.0, extra: 0.0, starts: true, ends: true })
     l.boxes[i].lines.push(Line { y: top + y, h: bh, base: top + y + (if is_open(base) { bh } else { base }), from: at, to: at + 1 })
-    let under = l.bottom_margin(s, f, k, w)
-    if l.is_hollow(s, f, k) { gate = Gate { top: gate.top, held: over.and(under) }; return y - gap }
-    gate = Gate { top: false, held: under }
+    let under = l.joint(s, f, k, 2, w)
+    if under.hollow { gate = Gate { top: gate.top, held: over.and(under.all) }; return y - gap }
+    gate = Gate { top: false, held: under.side }
     y + bh
 }
 /// Lines that share their block with floats. Each one is as wide as the room between them.

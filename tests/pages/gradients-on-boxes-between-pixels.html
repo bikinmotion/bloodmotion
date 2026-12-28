@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:900px;height:620px;overflow:hidden;background:#0a0a0a}i{position:absolute;box-sizing:border-box;height:50px;background:linear-gradient(90deg,#ff6b35,#f15bb5,#9b5de5)}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="620"></div><script>
+// A gradient is as large as the box that is painted, on whole pixels, and is moved by percent of the box as it was laid out. A last one that fills the painted box is one tile, though the box itself is larger.
+const root = document.getElementById('root'), kinds = ['', 'background-size:350% 100%;background-position:60% 0', 'background-size:50% 100%;background-position:100% 0', 'background-size:33% 70%;background-position:20% 80%;background-repeat:no-repeat', 'border-radius:14px', 'border-radius:14px;background-size:200% 100%;background-position:30% 0', 'border:5px solid rgba(255,255,255,.4)', 'background:linear-gradient(90deg,rgba(255,107,53,.5),#9b5de5),linear-gradient(#fff,#36c)'];
+[[20, 140], [20.3, 140.25], [20.6, 140.5], [20.5, 140.75], [20.45, 140.3]].forEach(([x, w], i) => kinds.forEach((css, k) => {
+  const e = document.createElement('i'); e.style.cssText = `left:${x + i * 176}px;top:${12 + k * 75 + i * .23}px;width:${w}px;${css}`; root.append(e);
+}));
+window.__timelines = {};
+</script></body></html>

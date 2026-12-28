@@ -353,6 +353,10 @@ fn Bench.tex_runs(mut b: Bench, s: Store, shape: Cover, t: Tex, how: Blend, part
         }
         return
     }
+    if t.walk == .Fine {
+        b.even_runs(t, m, shape, how, part, mut d, sheet)
+        return
+    }
     let hides = t.opaque
     let upright = t.upright()
     b.widen(part.w())
@@ -386,6 +390,42 @@ fn Bench.tex_runs(mut b: Bench, s: Store, shape: Cover, t: Tex, how: Blend, part
         let row = b.src.view_of_mut()
         if upright { b.taps.mix(t, m, y, mut row) } else { t.row(m, x0, y, (x1 - x0).to_u64(), mut row) }
         source_runs(shape, y, how, t.rounding, hides, b.src, 0, if upright { part.x0 } else { x0 }, mut d, sheet)
+    }
+}
+
+/// A picture that repeats or ends between the pixels. Its samples stay floats until they lie on the frame, as in Skia. Only blend modes take them as bytes.
+fn Bench.even_runs(mut b: Bench, t: Tex, m: Texels, shape: Cover, how: Blend, part: Area, mut d: [u8], sheet: Sheet) {
+    let upright = t.upright()
+    if upright { b.taps.aim(t, part.x0, part.w()) }
+    b.widen(part.w() + 8)
+    let fade = if t.rounding is .Once { fade } { fade } else { t.alpha.to_f32() / 255.0 }
+    for y in part.y0..part.y1 {
+        let (from, to) = shape.reach(y)
+        if from >= to { continue }
+        let left = from - eighth(from - part.x0)
+        let n = (to - left).to_u64()
+        let at = if upright { b.taps.even_row(t, m, y) } else { Between { up: 0, low: 0, share: 0.0 } }
+        let row = b.src.view_of_mut()
+        if how == .Over {
+            std.slice.fill(mut row[0..n + 8], 0)
+            shape.write_row(y, left, mut row, 0)
+        }
+        let next: u64 = 0
+        while next < n {
+            let i = next
+            next += 8
+            let x = left + i.to_i32()
+            let c = if how == .Over { std.bytes.load_u64_le(row, i) } else { 0 }
+            if c == 0 && how == .Over { continue }
+            let p = if upright { b.taps.even(at, (x - part.x0).to_u64()) } else { t.even(m, x, y) }
+            if how != .Over {
+                std.simd.u32x8.store(p.times(f8(fade)).bytes(), mut row, i * 4)
+                continue
+            }
+            if std.simd.boolx8.all(p.a == f8(0.0)) { continue }
+            over8(if fade == 1.0 && c == 0xffffffffffffffff { p } else { p.times(f8(fade) * lane8(wide8(c))) }, std.num.min(n - i, 8), mut d, sheet.byte(x, y))
+        }
+        if how != .Over { source_runs(shape, y, how, .New, false, b.src, 0, left, mut d, sheet) }
     }
 }
 

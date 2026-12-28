@@ -17,6 +17,8 @@
 - **Round borders** have the edges and tones that they have in Chrome, in every width, also `ridge`, `groove`, `inset`, `outset` and `double`, and on cards with a border one can see through.
 - **Letters** have the edges that they have in Chrome: their points stand where its font scaler puts them. Clips inside each other with nothing drawn between them cut once, so an edge that both have is no longer fainter.
 - **Gradients** begin their fine pattern where Chrome begins it, in every layer, group and tile. Hard stops fall on the same pixels.
+- **Grids, dots and other patterns that repeat** have the levels that they have in Chrome. See-through ones were a level off over the whole of their ground. Gradients in percent, in the content of a box and in masks lie on the same pixels as there when their box lies between two.
+- **Shadows** of cards that lie between pixels, or grow, were up to 41 of 255 levels off at their edges.
 - **Text in SVG**: `textPath`, `textLength`, `dy` and `rotate`, baselines, anchors and right to left stand as in Chrome.
 - **Lines on text**, dotted, dashed, wavy or double, make way for letters as in Chrome. A line on a box now shows on the blocks, lists, cells and flex items inside it too. It lies where Chrome puts it and is as thick, also where the text is smaller, raised or lowered, and a wave goes on from one piece of text to the next. `text-underline-position: from-font` is read. Letters with a space between them no longer join.
 - **Text made of several pieces** stands where it stands in Chrome. Pieces after the first were up to a quarter of a pixel off, and text beside something raised could lie on another row.

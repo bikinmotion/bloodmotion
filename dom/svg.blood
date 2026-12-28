@@ -371,7 +371,7 @@ pub fn Painter.svg_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
         let own = st.clone()
         for k in 0..own.mask.origins.len() { own.mask.origins[k] = if own.mask.origins[k] == 4 { 2 } else { 1 } }
         for k in 0..own.mask.clips.len() { own.mask.clips[k] = match own.mask.clips[k] { 0 => 0, 4 => 2, _ => 1 } }
-        o.mask_layers(d, c, l, f, own, m, b.rect(), fill, kilat.gfx.RRect { x: 0.0, y: 0.0, w: v.w, h: v.h }, fill, m, v, true)
+        o.mask_layers(d, c, l, f, own, m, b.rect(), b.rect(), fill, kilat.gfx.RRect { x: 0.0, y: 0.0, w: v.w, h: v.h }, fill, m, v, true)
         if ends { o.pop() }
         o.pop()
     }

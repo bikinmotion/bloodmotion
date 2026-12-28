@@ -187,7 +187,7 @@ fn Planner.make_masks(mut p: Planner, mut s: Store) needs { std.tasks.Tasks } {
 fn Layer.fade(l: Layer) -> u32 { if l.laid { (clamp01(l.opacity) * 255.0).to_u32() } else { byte_of(clamp01(l.opacity)) } }
 /// Can Chrome leave out this group in some tiles?
 fn Layer.splits(l: Layer) -> bool { !l.thin && !l.laid && !l.luma && l.blend == .Over && l.opacity < 1.0 && l.opacity > 0.0 }
-/// Can the opacity of a group go into the paint of this shape?
+/// Can the opacity of a group go into the paint of this shape? Letters may lie over each other, so Chrome always fades them as a group.
 fn Layer.folds(l: Layer, op: Op) -> bool {
     match op {
         .Fill { blend, paint, .. } => blend == .Over && !(l.sheet && uneven(paint))
@@ -195,7 +195,6 @@ fn Layer.folds(l: Layer, op: Op) -> bool {
         .Picture { blend, .. } => blend == .Over
         .Box { paint, .. } => !(l.sheet && uneven(paint))
         .Ring { .. } => true
-        .Text { .. } => true
         _ => false
     }
 }
@@ -620,10 +619,27 @@ fn Planner.narrow(mut p: Planner, form: Form, out: bool, key: u64) {
     let up = p.plan.clips[p.clip]
     let reach = p.reach(form)
     let area = if out { up.area } else { up.area.meet(reach) }
-    let from = if out { up.from } else { [std.num.max(up.from[0], reach.x0), std.num.max(up.from[1], reach.y0)] }
+    let at = if form is .Crisp { from, to } { first_pixel(p.plan.segs[from..to], reach) } else { [reach.x0, reach.y0] }
+    let from = if out { up.from } else { [std.num.max(up.from[0], at[0]), std.num.max(up.from[1], at[1])] }
     let whole = !out && on_grid(form)
     p.plan.clips.push(Clip { up: p.clip, form: if whole { .Whole } else { form }, out, area, hard: up.hard || !whole, key, from })
     p.clip = p.plan.clips.len() - 1
+}
+/// The first column and the first row in which a hard clip keeps a pixel. It keeps those whose middle lies inside.
+fn first_pixel(segs: [Seg], reach: Area) -> [i32; 2] {
+    let first = [reach.x1, reach.y1]
+    for y in reach.y0..reach.y1 {
+        let mid = y.to_f32() + 0.5
+        let (x0, x1) = (1.0e9f32, -1.0e9f32)
+        for s in segs {
+            if (s.y0 <= mid) == (s.y1 <= mid) { continue }
+            let x = s.x0 + (mid - s.y0) * (s.x1 - s.x0) / (s.y1 - s.y0)
+            x0 = std.f32.min(x0, x)
+            x1 = std.f32.max(x1, x)
+        }
+        if floor_px(x0 + 0.5) < floor_px(x1 + 0.5) { first = [std.num.min(first[0], floor_px(x0 + 0.5)), std.num.min(first[1], y)] }
+    }
+    first
 }
 fn on_grid(f: Form) -> bool {
     match f {
@@ -825,7 +841,7 @@ fn Planner.tex(mut p: Planner, id: u32, want: Area, rim_x: Rim, rim_y: Rim, smoo
     let old = flat && inv.b == 0.0 && inv.c == 0.0 && rim_x == rim_y && rim_x != .Empty && blend == .Over && !drawn && !(copied && sees == 255)
     let opaque = sees == 255 && blend == .Over && rim_x != .Empty && rim_y != .Empty && s.pics[at].hides()
     let walk: Walk = if whole_step(inv) { .Exact } else if !smooth { .Nearest } else if old { .Coarse } else if rim_x == .Hold && rim_y == .Hold { .Keen } else { .Fine }
-    let t = Tex { home, inv, walk, part, rim_x, rim_y, alpha: sees, opaque, rounding: if old { .Old } else if copied && sees == 255 { .Copied } else { .New } }
+    let t = Tex { home, inv, walk, part, rim_x, rim_y, alpha: sees, opaque, rounding: if old { .Old } else if copied && sees == 255 { .Copied } else if blend == .Over && (walk == .Fine || rim_x == .Repeat || rim_y == .Repeat) { .Once { fade: clamp01(alpha * p.fade) } } else { .New } }
     // Small tiles on something turned, such as dots on a sheet of paper.
     if t.mixes() && !t.upright() && rim_x == .Repeat && rim_y == .Repeat && slot is .None && std.num.min(mw, mh) < BROAD && std.num.max(mw, mh) <= 1024 {
         let k = s.widened(id, level)
@@ -992,4 +1008,28 @@ test "a picture of its own is as large as the boxes of its shapes" {
     plan.pop()
     // The curves touch a pixel more on both sides. A filter that shifts the picture by half a pixel would show where it ends.
     assert plan.plan.used(0) == Area { x0: 19, y0: 20, x1: 81, y1: 80 } && plan.plan.sheet(0) == Area { x0: 20, y0: 20, x1: 80, y1: 80 }
+}
+test "letters keep a group of their own when it fades" {
+    let l = Layer {}
+    assert !l.folds(.Text { glyphs: [], scale: 1.0, mat: kilat.geom.Mat.id(), paint: .Solid(Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }) })
+    assert l.folds(.Box { rect: RRect { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }, mat: kilat.geom.Mat.id(), paint: .Solid(Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }) })
+}
+test "a hard clip begins at the first pixel whose middle it holds" {
+    let all = Area { x0: 0, y0: 0, x1: 100, y1: 100 }
+    let edges: Vec<Seg> = []
+    let points: [(f32, f32); 4] = [(30.0, 10.0), (50.0, 30.0), (30.0, 50.0), (10.0, 30.0)]
+    for i in 0..4u64 { edges.push(Seg { x0: points[i].0, y0: points[i].1, x1: points[(i + 1) % 4].0, y1: points[(i + 1) % 4].1 }) }
+    // The corners at the top and at the left hold no middle in columns 10 and below.
+    assert first_pixel(edges, all) == [11, 10] && first_pixel(edges, Area { x0: 0, y0: 20, x1: 100, y1: 24 }) == [17, 20]
+}
+test "a picture that repeats goes through floats" {
+    let s = Store.new()
+    s.pics.push(Pic.new(Image.blank(8, 8), 1))
+    let plan = Planner.new(Area { x0: 0, y0: 0, x1: 100, y1: 100 }, Lens.none(), 0)
+    let (id, between) = (kilat.geom.Mat.id(), kilat.geom.Mat.shift(0.5, 0.0))
+    for (again, drawn, mat, walk, how) in [(true, true, id, Walk.Exact, Rounding.Once { fade: 0.5 }), (true, true, between, .Fine, .Once { fade: 0.5 }), (true, false, id, .Exact, .Old), (false, true, between, .Keen, .New)] {
+        assert plan.pattern(0, again, again, true, drawn, 0.5, mat, .Over, mut s) is .Some(_)
+        let t = plan.plan.texs[plan.plan.texs.len() - 1]
+        assert t.walk == walk && t.rounding == how
+    }
 }

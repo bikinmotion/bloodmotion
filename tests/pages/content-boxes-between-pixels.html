@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:750px;height:540px;overflow:hidden;background:#0a0a0a}i{position:absolute;box-sizing:border-box;height:52px;padding:4.4px 6.3px 5.6px 3.7px;border:2px solid rgba(255,255,255,.3)}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="750" data-height="540"></div><script>
+// The content of a box lies as far inside as its border and padding say, for gradients and for masks, and is painted on the whole pixels nearest to that.
+const root = document.getElementById('root'), kinds = ['background:linear-gradient(90deg,#ff6b35,#9b5de5) content-box', 'background:linear-gradient(#ff6b35,#9b5de5) content-box;border-radius:12px', 'background:linear-gradient(90deg,rgba(255,107,53,.5),#9b5de5) padding-box', 'background:linear-gradient(90deg,#ff6b35,#9b5de5) 30% 0/60% 100% content-box', 'background:linear-gradient(90deg,#ff6b35,#9b5de5);background-origin:content-box', 'background:linear-gradient(90deg,#ff6b35,#9b5de5);-webkit-mask:linear-gradient(90deg,#000,transparent)', 'background:#36c;-webkit-mask:linear-gradient(#000,rgba(0,0,0,.2)) content-box', 'background:#36c;-webkit-mask:radial-gradient(circle,#000 30%,transparent 70%)'];
+[[12, 120], [12.3, 120.25], [12.6, 120.5], [12.5, 120.75], [12.45, 120.3]].forEach(([x, w], i) => kinds.forEach((css, k) => {
+  const e = document.createElement('i'); e.style.cssText = `left:${x + i * 146}px;top:${10 + k * 66 + i * .23}px;width:${w}px;${css}`; root.append(e);
+}));
+window.__timelines = {};
+</script></body></html>

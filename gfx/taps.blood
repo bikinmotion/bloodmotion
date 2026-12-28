@@ -13,19 +13,15 @@ enum Reach {
 }
 priv const NONE: u32 = 0xffffffff
 
-/// `left`, `right` and `share` per column, `reach` per eight columns. `lines` holds two sampled rows, `row` says which.
+/// `left`, `right` and `share` per column, `reach` per eight columns. `lines` holds two sampled rows, `row` says which. For `Fine` the shares are floats.
 /// `pick` takes the four texels of columns 0 1 | 4 5, then those of 2 3 | 6 7, out of the four texels from the first of each two on.
 struct Taps { left: Vec<u32>, right: Vec<u32>, share: Vec<u32>, reach: Vec<Reach>, pick: Vec<u8>, lines: Vec<u8>, row: [i32; 2], stride: u64 }
 fn Taps.new() -> Taps { Taps { left: [], right: [], share: [], reach: [], pick: [], lines: [], row: [-2, -2], stride: 0 } }
 
 fn Tex.upright(t: Tex) -> bool { kilat.geom.Mat.affine(t.inv) && t.inv.b == 0.0 && t.inv.c == 0.0 }
 fn Tex.mixes(t: Tex) -> bool { t.walk == .Coarse || t.walk == .Fine || t.walk == .Keen }
-/// The weight of the second of two texels, in both lanes of a pixel, or once with 16 bits.
-@inline fn Tex.share(t: Tex, at: i32) -> u32 {
-    if t.walk == .Keen { return (at & 65535).to_u32() }
-    let w = if t.walk == .Coarse { (at >> 12) & 15 } else { (at >> 8) & 255 }
-    (w | (w << 16)).to_u32()
-}
+/// The weight of the second of two texels: 4 bits in both lanes of a pixel for `Coarse`, or once with 16 bits.
+@inline fn Tex.share(t: Tex, at: i32) -> u32 { if t.walk == .Keen { (at & 65535).to_u32() } else { (((at >> 12) & 15) * 65537).to_u32() } }
 /// Where column `x` falls, in 1/65536 texels. For the coarse walk Skia rounds the place of the first pixel it draws and adds up steps from there. Which one is the
 /// first depends on the tile it is in, so here every column stands where it belongs, and a part of a picture has the same pixels as the whole.
 fn Tex.across_at(t: Tex, x: i32) -> i32 {
@@ -36,6 +32,11 @@ fn Tex.across_at(t: Tex, x: i32) -> i32 {
 fn Tex.down_at(t: Tex, y: i32) -> i32 { if t.walk == .Keen { keen16(std.f32.fma(y.to_f32() + 0.5, t.inv.d, t.inv.f)) } else { fixed16(t.inv.d * (y.to_f32() + 0.5) + t.inv.f) - t.back() } }
 /// `keen8` for one place.
 fn keen16(v: f32) -> i32 { std.f32.floor(clamp_far(v) * 65536.0 + 0.5).to_i32() - 32768 }
+/// `even8` for one place. The share comes as the bits of a float.
+fn even_place(v: f32, k: f32, off: f32) -> (i32, u32) {
+    let w = std.f32.max(-4000000.0, std.f32.min(4000000.0, std.f32.fma(v, k, off))) + 0.5
+    (std.f32.floor(w).to_i32() - 1, std.f32.to_bits(w - std.f32.floor(w)))
+}
 fn column(at: i32) -> u32 { if at < 0 { NONE } else { at.to_u32() } }
 
 /// Aims at the texels of `n` columns from `x`.
@@ -46,13 +47,13 @@ fn Taps.aim(mut a: Taps, t: Tex, x: i32, n: u64) {
     a.share.clear()
     a.reach.clear()
     a.row = [-2, -2]
-    a.stride = all * 8
+    a.stride = if t.walk == .Fine { all * 32 } else { all * 8 }
     if a.lines.len() < a.stride * 2 + PAD { a.lines.resize_u8(a.stride * 2 + PAD, 0) }
     for i in 0..all {
-        let at = t.across_at(x + i.to_i32())
-        a.left.push(column(wrap(at >> 16, t.part.x0, t.part.x1, t.rim_x)))
-        a.right.push(column(wrap((at >> 16) + 1, t.part.x0, t.part.x1, t.rim_x)))
-        a.share.push(t.share(at))
+        let (at, share) = if t.walk == .Fine { even_place((x + i.to_i32()).to_f32() + 0.5, t.inv.a, t.inv.e) } else { let v = t.across_at(x + i.to_i32()); (v >> 16, t.share(v)) }
+        a.left.push(column(wrap(at, t.part.x0, t.part.x1, t.rim_x)))
+        a.right.push(column(wrap(at + 1, t.part.x0, t.part.x1, t.rim_x)))
+        a.share.push(share)
     }
     let mixes = t.mixes()
     if a.pick.len() < all * 8 { a.pick.resize_u8(all * 8, 0) }
@@ -98,24 +99,23 @@ fn Taps.set_pick(mut a: Taps, from: u64) {
     std.simd.u8x32.store(std.simd.u8x32.swizzle(std.simd.u8x32.load(t, 0), std.simd.u8x32.load(pick, at)), mut t, 0)
     std.simd.u32x8.to_array(std.simd.u32x8.load(t, 0))
 }
-@inline(always) fn Taps.pair(a: Taps, px: [u8], base: u64, i: u64) -> (Px, Px) {
+@inline(always) fn Taps.pair(a: Taps, px: [u8], base: u64, i: u64) -> (simd<u32, 8>, simd<u32, 8>) {
     match a.reach[i / 8] {
         .Side => {
             let at = base + a.left[i].to_u64() * 4
-            (px_load(px, at), px_load(px, at + 4))
+            (std.simd.u32x8.load(px, at), std.simd.u32x8.load(px, at + 4))
         }
         .Near => {
             let u = pick2(px, base, a.left[i], a.left[i + 4], a.pick, i * 8)
             let v = pick2(px, base, a.left[i + 2], a.left[i + 6], a.pick, i * 8 + 32)
-            (split(std.simd.u32x8.from_array([u[0], u[1], v[0], v[1], u[4], u[5], v[4], v[5]])), split(std.simd.u32x8.from_array([u[2], u[3], v[2], v[3], u[6], u[7], v[6], v[7]])))
+            (std.simd.u32x8.from_array([u[0], u[1], v[0], v[1], u[4], u[5], v[4], v[5]]), std.simd.u32x8.from_array([u[2], u[3], v[2], v[3], u[6], u[7], v[6], v[7]]))
         }
-        .Loose => (split(pick8(px, base, a.left, i)), split(pick8(px, base, a.right, i)))
+        .Loose => (pick8(px, base, a.left, i), pick8(px, base, a.right, i))
     }
 }
 
-/// Samples row `j` of the texels across into line `slot`, 16 bits per channel. Coarse sums stay unrounded.
+/// Samples row `j` of the texels across into line `slot`, 16 bits per channel. Coarse sums stay unrounded. `Fine` only puts both texels of eight columns there, as floats.
 @overflow(wrap) fn Taps.across(mut a: Taps, m: Texels, j: i32, slot: u64, walk: Walk) {
-    let coarse = walk == .Coarse
     a.row[slot] = j
     let to = slot * a.stride
     if j < 0 {
@@ -124,26 +124,22 @@ fn Taps.set_pick(mut a: Taps, from: u64) {
         return
     }
     let base = j.to_u64() * m.w.to_u64() * 4
-    let one = if coarse { w16(16) } else { w16(256) }
-    let half = if coarse { w16(0) } else { w16(128) }
     let i: u64 = 0
-    while i * 8 < a.stride {
+    while i < a.left.len() {
         let (l, r) = a.pair(m.px, base, i)
-        if walk == .Keen {
-            let f = std.simd.u32x8.load_slice(a.share, i)
+        let f = std.simd.u32x8.load_slice(a.share, i)
+        if walk == .Fine {
             let o = a.lines.view_of_mut()
-            std.simd.u16x16.store(keen_across(l.rb, r.rb, f), mut o, to + i * 8)
-            std.simd.u16x16.store(keen_across(l.ag, r.ag, f), mut o, to + i * 8 + 32)
-            i += 8
-            continue
+            Px8.of(l).lay(mut o, to + i * 32)
+            Px8.of(r).lay(mut o, to + i * 32 + 128)
+        } else {
+            let (p, q) = (split(l), split(r))
+            let (c, e) = (as16(f), w16(16) - as16(f))
+            let (rb, ag) = if walk == .Keen { (keen_across(p.rb, q.rb, f), keen_across(p.ag, q.ag, f)) } else { (p.rb * e + q.rb * c, p.ag * e + q.ag * c) }
+            let o = a.lines.view_of_mut()
+            std.simd.u16x16.store(rb, mut o, to + i * 8)
+            std.simd.u16x16.store(ag, mut o, to + i * 8 + 32)
         }
-        let f = as16(std.simd.u32x8.load_slice(a.share, i))
-        let g = one - f
-        let rb = l.rb * g + r.rb * f + half
-        let ag = l.ag * g + r.ag * f + half
-        let o = a.lines.view_of_mut()
-        std.simd.u16x16.store(if coarse { rb } else { rb >> w16(8) }, mut o, to + i * 8)
-        std.simd.u16x16.store(if coarse { ag } else { ag >> w16(8) }, mut o, to + i * 8 + 32)
         i += 8
     }
 }
@@ -158,39 +154,50 @@ fn Taps.lines_of(mut a: Taps, m: Texels, j: i32, k: i32, walk: Walk) -> (u64, u6
 
 /// The samples of row `y` of the target.
 @overflow(wrap) fn Taps.mix(mut a: Taps, t: Tex, m: Texels, y: i32, mut out: [u8]) {
-    let coarse = t.walk == .Coarse
     let at = t.down_at(y)
     let share = t.share(at)
     let j = wrap(at >> 16, t.part.y0, t.part.y1, t.rim_y)
     let k = if share == 0 { j } else { wrap((at >> 16) + 1, t.part.y0, t.part.y1, t.rim_y) }
     let (s, r) = a.lines_of(m, j, k, t.walk)
-    if t.walk == .Keen {
-        let i: u64 = 0
-        while i < a.stride {
-            let (up, low, f) = (s * a.stride + i, r * a.stride + i, w32(share))
-            let c = Px {
-                rb: keen_down(std.simd.u16x16.load(a.lines, up), std.simd.u16x16.load(a.lines, low), f)
-                ag: keen_down(std.simd.u16x16.load(a.lines, up + 32), std.simd.u16x16.load(a.lines, low + 32), f)
-            }
-            px_store(t.dim(c), mut out, i / 2)
-            i += 64
-        }
-        return
-    }
-    let f = as16(w32(share))
-    let g = if coarse { w16(16) - f } else { w16(256) - f }
-    let half = if coarse { w16(0) } else { w16(128) }
+    let (f, g) = (as16(w32(share)), w16(16) - as16(w32(share)))
     let i: u64 = 0
     while i < a.stride {
-        let up = s * a.stride + i
-        let low = r * a.stride + i
-        let c = Px {
-            rb: (std.simd.u16x16.load(a.lines, up) * g + std.simd.u16x16.load(a.lines, low) * f + half) >> w16(8)
-            ag: (std.simd.u16x16.load(a.lines, up + 32) * g + std.simd.u16x16.load(a.lines, low + 32) * f + half) >> w16(8)
-        }
+        let (up, low) = (s * a.stride + i, r * a.stride + i)
+        let p = Px { rb: std.simd.u16x16.load(a.lines, up), ag: std.simd.u16x16.load(a.lines, up + 32) }
+        let q = Px { rb: std.simd.u16x16.load(a.lines, low), ag: std.simd.u16x16.load(a.lines, low + 32) }
+        let c = if t.walk == .Keen { Px { rb: keen_down(p.rb, q.rb, w32(share)), ag: keen_down(p.ag, q.ag, w32(share)) } } else { Px { rb: (p.rb * g + q.rb * f) >> w16(8), ag: (p.ag * g + q.ag * f) >> w16(8) } }
         px_store(t.dim(c), mut out, i / 2)
         i += 64
     }
+}
+/// The same for `Fine`: gets both lines ready, and `Taps.even` mixes eight columns of them.
+@derive(Copy)
+struct Between { up: u64, low: u64, share: f32 }
+fn Taps.even_row(mut a: Taps, t: Tex, m: Texels, y: i32) -> Between {
+    let (at, share) = even_place(y.to_f32() + 0.5, t.inv.d, t.inv.f)
+    let j = wrap(at, t.part.y0, t.part.y1, t.rim_y)
+    let k = if share == 0 { j } else { wrap(at + 1, t.part.y0, t.part.y1, t.rim_y) }
+    let (s, r) = a.lines_of(m, j, k, .Fine)
+    Between { up: s * a.stride, low: r * a.stride, share: std.f32.from_bits(share) }
+}
+/// Skia adds up all four texels in one go. Half a pixel lies in the middle between two levels, so another order would show.
+@inline(always) fn Taps.even(a: Taps, l: Between, i: u64) -> Px8 {
+    let (fx, fy) = (floats8(std.simd.u32x8.load_slice(a.share, i)), f8(l.share))
+    let (gx, gy, up, low) = (f8(1.0) - fx, f8(1.0) - fy, l.up + i * 32, l.low + i * 32)
+    let p = floats_at(a.lines, up).times(gx * gy).plus(floats_at(a.lines, up + 128), fx * gy)
+    if l.share == 0.0 { p } else { p.plus(floats_at(a.lines, low), gx * fy).plus(floats_at(a.lines, low + 128), fx * fy) }
+}
+@inline(always) fn floats_at(d: [u8], at: u64) -> Px8 { Px8 { r: std.simd.f32x8.load(d, at), g: std.simd.f32x8.load(d, at + 32), b: std.simd.f32x8.load(d, at + 64), a: std.simd.f32x8.load(d, at + 96) } }
+@inline(always) fn Px8.lay(p: Px8, mut d: [u8], at: u64) {
+    std.simd.f32x8.store(p.r, mut d, at)
+    std.simd.f32x8.store(p.g, mut d, at + 32)
+    std.simd.f32x8.store(p.b, mut d, at + 64)
+    std.simd.f32x8.store(p.a, mut d, at + 96)
+}
+@inline(always) fn floats8(v: simd<u32, 8>) -> simd<f32, 8> {
+    let t: [u8; 32] = [0; 32]
+    std.simd.u32x8.store(v, mut t, 0)
+    std.simd.f32x8.load(t, 0)
 }
 
 /// Puts the nearest texels of row `y` in the first line, unless they are there from the row before.
@@ -206,7 +213,7 @@ fn Taps.near(mut a: Taps, t: Tex, m: Texels, y: i32) {
     let base = j.to_u64() * m.w.to_u64() * 4
     for i in 0..a.reach.len() {
         let c = if a.reach[i] == .Side { std.simd.u32x8.load(m.px, base + a.left[i * 8].to_u64() * 4) } else { pick8(m.px, base, a.left, i * 8) }
-        if t.alpha == 255 { std.simd.u32x8.store(c, mut o, i * 32) } else { px_store(t.dim(split(c)), mut o, i * 32) }
+        if t.alpha == 255 || t.rounding is .Once { std.simd.u32x8.store(c, mut o, i * 32) } else { px_store(t.dim(split(c)), mut o, i * 32) }
     }
 }
 
@@ -226,7 +233,7 @@ fn test_keen(up: u32, low: u32, fy: u32) -> u32 {
 fn test_point(t: Tex, m: Texels, ax: i32, ay: i32) -> u32 {
     let x = ax >> 16
     let y = ay >> 16
-    let (one, cut): (u32, u32) = if t.walk == .Coarse { (16, 12) } else if t.walk == .Keen { (65536, 0) } else { (256, 8) }
+    let (one, cut): (u32, u32) = if t.walk == .Coarse { (16, 12) } else { (65536, 0) }
     let fx = (ax & 65535).to_u32() >> cut
     let fy = (ay & 65535).to_u32() >> cut
     let r: u32 = 0
@@ -236,7 +243,7 @@ fn test_point(t: Tex, m: Texels, ax: i32, ay: i32) -> u32 {
         let v = if t.mixes() {
             let up = tl * (one - fx) + ((t.texel(m, x + 1, y) >> k) & 255) * fx
             let low = ((t.texel(m, x, y + 1) >> k) & 255) * (one - fx) + ((t.texel(m, x + 1, y + 1) >> k) & 255) * fx
-            if t.walk == .Coarse { (up * (one - fy) + low * fy) / 256 } else if t.walk == .Keen { test_keen(up, low, fy) } else { ((up + 128) / 256 * (one - fy) + (low + 128) / 256 * fy + 128) / 256 }
+            if t.walk == .Coarse { (up * (one - fy) + low * fy) / 256 } else { test_keen(up, low, fy) }
         } else { tl }
         r |= (if t.alpha == 255 { v } else if t.rounding == .New { (v * t.alpha + 255) / 256 } else { v * (t.alpha + 1) / 256 }) << k
     }
@@ -248,7 +255,7 @@ test "a table of columns samples like single points" {
     let texels = Texels { w: 30, px: m.px }
     let row: Vec<u8> = Vec.zeroed_u8(80 * 4 + PAD)
     let a = Taps.new()
-    for walk in [Walk.Coarse, Walk.Fine, Walk.Keen, Walk.Nearest] {
+    for walk in [Walk.Coarse, Walk.Keen, Walk.Nearest] {
         for rim in [Rim.Hold, Rim.Repeat, Rim.Empty] {
             for k in [0.31f32, 0.5, 1.0, 1.7] {
                 for alpha in [255u32, 140] {

@@ -5,8 +5,9 @@ namespace kilat.gfx
 /// Which rounding a source-over uses: Skia keeps an older one for images and layers. `Pane` is for what lies behind an element with a
 /// `backdrop-filter`, which fades to `fade`, and `Glass` for the mask that cuts it and for what is left then: to Skia the mask is the coverage of a picture.
 /// `Copied` is for a layer that hides what lies beneath. It takes the place of the pixels, and at its edges both are weighed in one go.
+/// `Once` is for a picture that repeats, as faint as `fade`: Skia has no 8 bit steps for those, so everything is reckoned in floats and rounded at the end.
 @derive(Copy, Eq)
-enum Rounding { Old, New, Copied, Pane { fade: f32 }, Glass }
+enum Rounding { Old, New, Copied, Pane { fade: f32 }, Glass, Once { fade: f32 } }
 
 /// How opaque a row of source is on its way to the pixels: `v` over all of it, or a byte per pixel in `mask`.
 struct Fade { v: u32, mask: [u8], at: u64 }
@@ -305,6 +306,28 @@ fn float_row(b: Blend, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade)
     }
 }
 
+/// A picture that repeats. Without anything in the way whole numbers give what the floats give, as no sum lies in the middle between two levels.
+@overflow(wrap) fn once_row(fade: f32, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade) {
+    let whole = fade == 1.0 && f.v == 255
+    let even = f8(if f.v == MASK { fade } else { fade * (f.v.to_f32() * (1.0 / 255.0)) })
+    let i: u64 = 0
+    while i < n {
+        let left = std.num.min(n - i, 8)
+        let v = std.simd.u32x8.load(s, sat + i * 4)
+        if left < 8 { v = v & as32(first(left)) }
+        if whole && left == 8 && settled(mut d, at + i * 4, s, sat + i * 4) {} else if whole {
+            let (p, q) = (split(v), px_load(d, at + i * 4))
+            let k = w16(255) - alphas(p.ag)
+            px_store(Px { rb: lo16(p.rb + near255(q.rb * k), w16(255)), ag: lo16(p.ag + near255(q.ag * k), w16(255)) }, mut d, at + i * 4)
+        } else if std.simd.u32x8.reduce_max(v) != 0 {
+            let k = if f.v == MASK { even * lane8(wide8(std.bytes.load_u64_le(f.mask, f.at + i))) } else { even }
+            let p = Px8.of(v)
+            over8(Px8 { r: p.r * k, g: p.g * k, b: p.b * k, a: p.a * k }, left, mut d, at + i * 4)
+        }
+        i += 8
+    }
+}
+
 /// Puts `n` source pixels down with a blend mode.
 fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade) {
     if how == .Glass && (b == .Over || b == .DstIn) {
@@ -313,6 +336,10 @@ fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n
     }
     if b == .Over && how is .Pane { fade } {
         pane_row(fade, mut d, at, s, sat, n, f)
+        return
+    }
+    if b == .Over && how is .Once { fade } {
+        once_row(fade, mut d, at, s, sat, n, f)
         return
     }
     if b == .Over && how == .Old {
@@ -445,7 +472,7 @@ test "an empty layer leaves the pixel alone" {
 }
 test "opaque and clear pixels come out as if they were mixed" {
     for color in [0xff917305u32, 0, 0x80402010] {
-        for how in [Rounding.Old, Rounding.New] {
+        for how in [Rounding.Old, Rounding.New, Rounding.Once { fade: 1.0 }] {
             // Eight pixels at once may skip the mixing, the ninth never does.
             let sv: Vec<u8> = Vec.filled<u8>(36 + PAD, 0)
             let dv: Vec<u8> = Vec.filled<u8>(36 + PAD, 90)
@@ -458,7 +485,7 @@ test "opaque and clear pixels come out as if they were mixed" {
 }
 test "pixels past the end of a run and pixels without coverage stay as they are" {
     for color in [0xff000000u32, 0xff336699, 0xffffffff, 0x80402010] {
-        for how in [Rounding.Old, Rounding.New] {
+        for how in [Rounding.Old, Rounding.New, Rounding.Once { fade: 1.0 }] {
             let sv: Vec<u8> = Vec.filled<u8>(64 + PAD, 0)
             for i in 0..16 { std.bytes.store_u32_le(mut sv.items, i * 4, color) }
             let holes: Vec<u8> = Vec.filled<u8>(16 + PAD, 0)
@@ -523,4 +550,15 @@ test "a whole row skips clear and opaque stretches without a trace" {
     let to = b.view_of_mut()
     thin_row(mut to, 0, s, 0, n, Fade { v: 255, mask: [], at: 0 })
     assert a == b
+}
+test "a picture that repeats is rounded once" {
+    // The two ways in whole numbers come out a level brighter here.
+    for (how, want) in [(Rounding.Once { fade: 1.0 }, 0xff535353u32), (.Old, 0xff545454), (.New, 0xff545454)] { assert test_round(.Over, how, 0xab000000, 0xfffdfdfd, 255) == want }
+    for a in 0u32..256 { for d in 0u32..256 {
+        let want = 0xff000000 | ((d * (255 - a) * 2 + 255) / 510 * 0x10101)
+        assert test_round(.Over, .Once { fade: 1.0 }, a << 24, 0xff000000 | (d * 0x10101), 255) == want
+    } }
+    // Half the opacity is the same as half the coverage, and nothing is rounded in between.
+    assert test_round(.Over, .Once { fade: 0.4 }, 0xffc86432, 0xff000000, 255) == 0xff502814
+    assert test_round(.Over, .Once { fade: 1.0 }, 0xffc86432, 0xff000000, 102) == 0xff502814
 }

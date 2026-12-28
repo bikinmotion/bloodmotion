@@ -153,6 +153,8 @@ pub struct Painter {
     pub turn: u64
     /// What cuts the content box of the box being drawn round.
     priv core: kilat.gfx.RRect
+    /// How far the content of the box at hand lies inside it, as they were laid out: top, right, bottom, left.
+    priv within: [f32; 4]
     /// The part of a box that is drawn now, 0 for all of it.
     priv part: u8
     /// The box at hand is an `<img>`.
@@ -165,7 +167,7 @@ pub struct Painter {
     pub touches: Vec<Touch>
 }
 pub fn Painter.new() -> Painter {
-    Painter { frame: -1, held: Map.new(), part: 0, photo: false, floating: false, rimmed: false, feels: false, touches: [], zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], fits: Fits.new(), pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    Painter { frame: -1, held: Map.new(), part: 0, photo: false, floating: false, rimmed: false, feels: false, touches: [], zoom: 1.0, ops: [], raster: kilat.gfx.Raster.new(), images: Images.new(), inks: [], fits: Fits.new(), pics: [], depth: 0, chain: "", filter_mat: kilat.geom.Mat {}, ids: Map.new(), runs: Map.new(), rooms: Map.new(), shapes: [], units: [], jobs: Map.new(), drawn: Map.new(), notes: Notes.new(), tell: false, looks: Map.new(), sizes: Map.new(), told: [], easels: [], idle: [], shows: [], hasty: false, ends: (0, 0), turn: 0, stirred: [], lent: .None, tint: .None, ink_boxes: [], core: kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, within: [0.0, 0.0, 0.0, 0.0] }
 }
 
 /// A box to draw later in its stacking context. `flow` is for one that comes before those that are placed.
@@ -789,7 +791,7 @@ priv fn Painter.part_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
     // Nearly every box is noted for clicks, and so counts for the size of its layer. A bare canvas is not (`ReplacedPainter::Paint`).
     if bx.node != NONE && d.nodes[bx.node.to_u64()].tag == "canvas" && decor(st) == 0 { return }
     let (hx, hy, hw, hh) = snap(x, y, bx.w, bx.h)
-    if b != l.root && (hx != x || hy != y || hw != bx.w || hh != bx.h) && is_decorated(st) { o.note(.Hit { rect: kilat.gfx.RRect { x, y, w: bx.w, h: bx.h }, mat: sp.flat(), drawn: true }) }
+    if b != l.root && (hx != x || hy != y || hw != bx.w || hh != bx.h || st.shadows.len() > 0) && is_decorated(st) { o.note(.Hit { rect: with_shadows(st, x, y, bx.w, bx.h), mat: sp.flat(), drawn: true }) }
     o.note(.Hit { rect: kilat.gfx.RRect { x: hx, y: hy, w: hw, h: hh }, mat: sp.flat(), drawn: false })
 }
 
@@ -817,13 +819,22 @@ priv fn Painter.shared_rims(mut o: Painter, c: Cascade, l: Layout, b: u32, x: f3
 /// Chrome counts a box for the size of its layer where it truly lies, and draws it on whole pixels.
 /// Only a color all by itself counts by what is drawn.
 priv fn is_decorated(st: Style) -> bool { decor(st) > 1 }
-/// What a box paints besides its content. A color all by itself counts one, anything else at least two, but for a single shadow.
+/// What a box paints besides its content. A color all by itself counts one, anything else at least two.
 priv fn decor(st: Style) -> u64 {
     if st.line != [0, 0, 0, 0] { return 2 }
     for i in st.backs.images { if i != .None { return 2 } }
     let k = st.backs.clips.len()
     let cut = k > 0 && st.backs.clips[k - 1] != 0
-    st.shadows.len() + (if st.bg.a > 0.0 { if cut { 2u64 } else { 1u64 } } else { 0u64 })
+    st.shadows.len() * 2 + (if st.bg.a > 0.0 { if cut { 2u64 } else { 1u64 } } else { 0u64 })
+}
+/// A box with its shadows, as it was laid out (`ShadowData::RectOutsets`).
+priv fn with_shadows(st: Style, x: f32, y: f32, w: f32, h: f32) -> kilat.gfx.RRect {
+    let a = Hull { x0: x, y0: y, x1: x + w, y1: y + h }
+    for v in st.shadows {
+        let p = std.f32.ceil(v.blur * 1.5) + v.spread
+        if !v.inset { a = a.join(Hull { x0: x + v.x - p, y0: y + v.y - p, x1: x + w + v.x + p, y1: y + h + v.y + p }) }
+    }
+    kilat.gfx.RRect { x: a.x0, y: a.y0, w: a.x1 - a.x0, h: a.y1 - a.y0 }
 }
 /// Paints box decorations on a rectangle: a box, or one line's part of an inline box.
 pub fn Painter.decorate(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32, st: Style, bx: Bx, x: f32, y: f32, w: f32, h: f32, sp: Space, starts: bool, ends: bool) {
@@ -839,13 +850,15 @@ pub fn Painter.decorate(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32,
     let pad = shrink(outer, bx.border[0], br, bx.border[2], bl)
     let inside = shrink(pad, bx.padding[0], if ends { bx.padding[1] } else { 0.0 }, bx.padding[2], if starts { bx.padding[3] } else { 0.0 })
     // The content box finds its pixels on its own, not from those of the border box.
-    let (il, it) = (round(x + bl + (if starts { bx.padding[3] } else { 0.0 })), round(y + bx.border[0] + bx.padding[0]))
-    inside.w = most(0.0, round(x + w - br - (if ends { bx.padding[1] } else { 0.0 })) - il)
-    inside.h = most(0.0, round(y + h - bx.border[2] - bx.padding[2]) - it)
+    let far: [f32; 4] = [bx.border[0] + bx.padding[0], br + (if ends { bx.padding[1] } else { 0.0 }), bx.border[2] + bx.padding[2], bl + (if starts { bx.padding[3] } else { 0.0 })]
+    o.within = far
+    let (il, it) = (round(x + far[3]), round(y + far[0]))
+    inside.w = most(0.0, round(x + w - far[1]) - il)
+    inside.h = most(0.0, round(y + h - far[2]) - it)
     inside.x = il
     inside.y = it
     // What cuts the content box round keeps whole pixels of the borders and paddings only, so it can reach a pixel further than the box itself.
-    let (rt, rr, rb, rl) = (round(bx.border[0] + bx.padding[0]), inset_px(br + (if ends { bx.padding[1] } else { 0.0 })), inset_px(bx.border[2] + bx.padding[2]), round(bl + (if starts { bx.padding[3] } else { 0.0 })))
+    let (rt, rr, rb, rl) = (round(far[0]), inset_px(far[1]), inset_px(far[2]), round(far[3]))
     let (cx, cy, cw, ch) = snap(x + rl, y + rt, w - rl - rr, h - rt - rb)
     o.core = kilat.gfx.RRect { x: cx, y: cy, w: most(0.0, cw), h: most(0.0, ch), ..shrink(outer, rt, rr, rb, rl) }
     if o.part == FRONT { return }
@@ -1335,6 +1348,7 @@ pub fn rrect_path(r: kilat.gfx.RRect) -> kilat.geom.Path {
 
 // Backgrounds
 
+priv fn Painter.inset(o: Painter, k: u8, outer: kilat.gfx.RRect, pad: kilat.gfx.RRect) -> [f32; 4] { if k == 1 { gaps(outer, pad) } else if k == 2 { o.within } else { [0.0, 0.0, 0.0, 0.0] } }
 priv fn pick_box(k: u8, outer: kilat.gfx.RRect, pad: kilat.gfx.RRect, inside: kilat.gfx.RRect) -> kilat.gfx.RRect { if k == 1 { pad } else if k == 2 { inside } else { outer } }
 
 pub fn Painter.backs(mut o: Painter, c: Cascade, l: Layout, f: Fonts, st: Style, sp: Space, raw: kilat.gfx.RRect, outer: kilat.gfx.RRect, pad: kilat.gfx.RRect, inside: kilat.gfx.RRect, b: u32, bleed: Bleed) {
@@ -1377,6 +1391,8 @@ priv fn clip_shape(clip: u8, outer: kilat.gfx.RRect, pad: kilat.gfx.RRect, insid
 /// `background-clip: text` for the pictures `from` to `to`.
 pub fn Painter.backs_in_text(mut o: Painter, c: Cascade, l: Layout, f: Fonts, st: Style, sp: Space, raw: kilat.gfx.RRect, outer: kilat.gfx.RRect, pad: kilat.gfx.RRect, inside: kilat.gfx.RRect, b: u32, from: u64, to: u64) {
     let mat = sp.flat()
+    // The group begins where the whole pixels nearest to the box do.
+    o.ops.push(.Clip { path: rrect_path(square(outer)), even_odd: false, mat, crisp: true })
     o.ops.push(.Push(kilat.gfx.Layer { mat, starts: true, within: square(outer) }))
     if st.bg.a > 0.0 && to == st.backs.images.len() { o.ops.push(.Box { rect: outer, mat, paint: .Solid(st.bg) }) }
     let k = to
@@ -1388,6 +1404,7 @@ pub fn Painter.backs_in_text(mut o: Painter, c: Cascade, l: Layout, f: Fonts, st
         let (hx, hy) = (raw.x - bx.x, raw.y - bx.y)
         o.glyphs_of(c, l, f, hold, b, hx, hy, sp)
     } else { o.glyphs_under(c, l, f, b, raw.x, raw.y, sp) }
+    o.pop()
     o.pop()
     o.pop()
 }
@@ -1425,66 +1442,24 @@ pub fn Painter.back_layer(mut o: Painter, f: Fonts, b: Backs, k: u64, st: Style,
     let size = if b.sizes.len() > 0 { b.sizes[k % b.sizes.len()] } else { Size { fit: 0, w: auto(), h: auto() } }
     let nat = Pic { id: NONE, w: 0.0, h: 0.0 }
     if img is .Url(u) { if o.images.by_url.lookup(u) is .Some(p) { nat = p } }
-    let id = nat.id
     let (nat_w, nat_h, keeps) = o.images.sized(nat, area.w, area.h)
-    if img is .Url(_) && id == NONE { if under is .Some(ink) { o.ops.push(.Box { rect: shape, mat, paint: .Solid(ink) }) }; return }
-    if nat_w > 0.0 && nat_h > 0.0 {
-        let rep = if b.repeats.len() > 0 { b.repeats[k % b.repeats.len()] } else { (0u8, 0u8) }
-        let at = if b.at.len() > 0 { b.at[k % b.at.len()] } else { (Len {}, Len {}) }
-        let g = ground(raw, if clip == 0 && !b.over { hidden_by(st, outer, pad) } else { gaps(outer, pick_box(if clip == 3 { 0 } else { clip }, outer, pad, inside)) }, gaps(outer, area), size, rep, at, nat_w, nat_h, keeps)
-        // The last picture of a rounded box is drawn as a rounded box if a single tile fills it. All others are cut by the box.
-        let fast = is_round(shape) && k + 1 == b.images.len() && clip == 0 && g.lone(shape.x - g.at.x + g.px, shape.y - g.at.y + g.py, shape.w, shape.h) && g.gx == 0.0 && g.gy == 0.0
-        let cut = is_round(shape) && !fast
-        if cut { o.ops.push(.ClipBox { rect: if clip == 2 { o.core } else { shape }, mat }) }
-        if under is .Some(ink) { o.ops.push(.Box { rect: if cut { square(outer) } else { shape }, mat, paint: .Solid(ink) }) }
-        let blend = if b.blends.len() > 0 { b.blends[k % b.blends.len()] } else { kilat.gfx.Blend.Over }
-        if blend != .Over { o.ops.push(.Push(kilat.gfx.Layer { blend, mat })) }
-        o.tiles_of(f, g, id, nat_w, nat_h, mat, st.inh.pixelated, if fast { .Some(shape) } else { .None })
-        if blend != .Over { o.pop() }
-        if cut { o.pop() }
-        return
-    }
-    let (tw, th) = tile_size(size, area.w, area.h, nat_w, nat_h)
-    if tw <= 0.0 || th <= 0.0 { if under is .Some(ink) { o.ops.push(.Box { rect: shape, mat, paint: .Solid(ink) }) }; return }
+    if img is .Url(_) && (nat.id == NONE || nat_w <= 0.0 || nat_h <= 0.0) { if under is .Some(ink) { o.ops.push(.Box { rect: shape, mat, paint: .Solid(ink) }) }; return }
     let rep = if b.repeats.len() > 0 { b.repeats[k % b.repeats.len()] } else { (0u8, 0u8) }
     let at = if b.at.len() > 0 { b.at[k % b.at.len()] } else { (Len {}, Len {}) }
-    if rep.0 == 2 { tw = area.w / most(1.0, round(area.w / tw)) }
-    if rep.1 == 2 { th = area.h / most(1.0, round(area.h / th)) }
-    let x = area.x + at.0.px + at.0.pct * (area.w - tw) / 100.0
-    let y = area.y + at.1.px + at.1.pct * (area.h - th) / 100.0
-    let (gx, gy) = (if rep.0 == 3 && area.w >= tw * 2.0 { (area.w - tw * std.f32.floor(area.w / tw)) / (std.f32.floor(area.w / tw) - 1.0) } else { 0.0 }, if rep.1 == 3 && area.h >= th * 2.0 { (area.h - th * std.f32.floor(area.h / th)) / (std.f32.floor(area.h / th) - 1.0) } else { 0.0 })
-    let blend = if b.blends.len() > 0 { b.blends[k % b.blends.len()] } else { kilat.gfx.Blend.Over }
-    let once_x = rep.0 == 1 || (x <= shape.x + 0.01 && x + tw >= shape.x + shape.w - 0.01)
-    let once_y = rep.1 == 1 || (y <= shape.y + 0.01 && y + th >= shape.y + shape.h - 0.01)
-    let covers = once_x && once_y && x <= shape.x + 0.01 && y <= shape.y + 0.01 && x + tw >= shape.x + shape.w - 0.01 && y + th >= shape.y + shape.h - 0.01
-    // The last picture of a rounded box is drawn as a rounded box if a single tile fills it. All others are cut by the box.
-    let fast = is_round(shape) && k + 1 == b.images.len() && clip == 0 && covers && x + tw >= shape.x + shape.w && y + th >= shape.y + shape.h && gx == 0.0 && gy == 0.0
+    // An opaque border hides what is below it.
+    let g = ground(raw, if clip == 0 && !b.over { hidden_by(st, outer, pad) } else { o.inset(clip, outer, pad) }, o.inset(origin, outer, pad), size, rep, at, nat_w, nat_h, keeps)
+    // The last picture of a rounded box is drawn as a rounded box if a single tile fills it. All others are cut by the box (`CanUseBottomLayerFastPath`).
+    let last = k + 1 == b.images.len() && clip == 0 && !(bleed is .Under { .. })
+    let fast = is_round(shape) && last && g.lone(shape.x - g.at.x + g.px, shape.y - g.at.y + g.py, shape.w, shape.h) && g.gx == 0.0 && g.gy == 0.0
     let cut = is_round(shape) && !fast
-    if cut { o.ops.push(.ClipBox { rect: if clip == 2 { o.core } else { shape }, mat }); shape = square(shape) }
+    if cut { o.ops.push(.ClipBox { rect: if clip == 2 { o.core } else { shape }, mat }) }
     if under is .Some(ink) { o.ops.push(.Box { rect: if cut { square(outer) } else { shape }, mat, paint: .Solid(ink) }) }
+    let blend = if b.blends.len() > 0 { b.blends[k % b.blends.len()] } else { kilat.gfx.Blend.Over }
     if blend != .Over { o.ops.push(.Push(kilat.gfx.Layer { blend, mat })) }
-    match img {
-        .Grad(g) => {
-            // An opaque border hides what is below it, and a tile that fills the rest is not repeated.
-            if !fast && !covers && clip == 0 && !b.over {
-                let e = hidden_by(st, outer, pad)
-                if e[0] + e[1] + e[2] + e[3] > 0.0 { shape = kilat.gfx.RRect { x: outer.x + e[3], y: outer.y + e[0], w: outer.w - e[1] - e[3], h: outer.h - e[0] - e[2] } }
-                if shape.w > 0.0 && shape.h > 0.0 {
-                    covers = x <= shape.x + 0.01 && y <= shape.y + 0.01 && x + tw >= shape.x + shape.w - 0.01 && y + th >= shape.y + shape.h - 0.01
-                    once_x = rep.0 == 1 || (x <= shape.x + 0.01 && x + tw >= shape.x + shape.w - 0.01)
-                    once_y = rep.1 == 1 || (y <= shape.y + 0.01 && y + th >= shape.y + shape.h - 0.01)
-                }
-            }
-            if shape.w <= 0.0 || shape.h <= 0.0 {}
-            else if covers { o.ops.push(.Box { rect: shape, mat, paint: grad_paint(g, x, y, tw, th, st.inh.color) }) }
-            else { o.grad_tiles(g, st, mat, shape, x, y, tw, th, gx, gy, once_x, once_y) }
-        }
-        _ => {
-            let file = o.images.vector_of(id) != NONE
-            if once_x && once_y && nat_w > 0.0 { let _ = o.one_picture(f, id, mat, shape, x, y, tw, th, nat_w, nat_h, covers, st.inh.pixelated) }
-            else { let (id, nat_w, nat_h) = o.sharpen(f, id, mat, tw, th, nat_w, nat_h); o.ops.push(.Box { rect: shape, mat, paint: .Pattern { image: id, repeat_x: rep.0 != 1, repeat_y: rep.1 != 1, smooth: !st.inh.pixelated, alpha: 1.0, drawn: file, mat: kilat.geom.Mat { a: tw / nat_w, d: th / nat_h, e: x, f: y } } }) }
-        }
-    }
+    let fill: Option<kilat.gfx.RRect> = if fast { .Some(shape) } else { .None }
+    // A gradient is as large as the painted box. Where the box was laid out larger, only the last one still counts as a single tile.
+    if last && nat.id == NONE && g.lone(g.px, g.py, g.at.w, g.at.h) { g.rw = g.at.w; g.rh = g.at.h }
+    if img is .Grad(v) { o.grad_tiles(v, g, st.inh.color, mat, fill) } else { o.tiles_of(f, g, nat.id, nat_w, nat_h, mat, st.inh.pixelated, fill) }
     if blend != .Over { o.pop() }
     if cut { o.pop() }
 }
@@ -1521,50 +1496,26 @@ pub fn Painter.one_picture(mut o: Painter, f: Fonts, id0: u32, mat: kilat.geom.M
     true
 }
 
-priv fn tile_size(s: Size, w: f32, h: f32, nw: f32, nh: f32) -> (f32, f32) {
-    if s.fit > 0 {
-        if nw <= 0.0 || nh <= 0.0 { return (w, h) }
-        let k = if s.fit == 1 { most(w / nw, h / nh) } else { least(w / nw, h / nh) }
-        return (nw * k, nh * k)
+/// A gradient over the ground `g`, or over all of `fill`. A lone tile is drawn as it is, others once into a picture that repeats.
+pub fn Painter.grad_tiles(mut o: Painter, v: Grad, g: Ground, now: kilat.gfx.Color, mat: kilat.geom.Mat, fill: Option<kilat.gfx.RRect>) {
+    let a = g.at
+    if g.tw <= 0.0 || g.th <= 0.0 || a.w <= 0.0 || a.h <= 0.0 { return }
+    let (x, y) = (a.x - g.px, a.y - g.py)
+    if fill is .Some(r) { o.ops.push(.Box { rect: r, mat, paint: grad_paint(v, x, y, g.tw, g.th, now) }); return }
+    if g.lone(g.px, g.py, g.rw, g.rh) {
+        // The pixels it may take are whole, and the tile itself may end in between.
+        o.ops.push(.Box { rect: kilat.gfx.RRect { x: a.x, y: a.y, w: least(a.w, g.tw - g.px), h: least(a.h, g.th - g.py) }, mat, paint: grad_paint(v, x, y, g.tw, g.th, now) })
+        return
     }
-    let (aw, ah) = (s.w.is_auto(), s.h.is_auto())
-    if nw <= 0.0 || nh <= 0.0 { return (in_64ths(if aw { w } else { s.w.of(w) }), in_64ths(if ah { h } else { s.h.of(h) })) }
-    if aw && ah { return (nw, nh) }
-    if aw { let v = s.h.of(h); return (v * nw / nh, v) }
-    if ah { let v = s.w.of(w); return (v, v * nh / nw) }
-    (s.w.of(w), s.h.of(h))
-}
-/// Blink keeps the size of a tile in 64ths of a pixel.
-priv fn in_64ths(v: f32) -> f32 { most(0.0, std.f32.trunc(v * 64.0) / 64.0) }
-/// Where a tile that does not repeat shows along one axis: from, to, and the start and size the gradient is laid over.
-priv fn lone_tile(x: f32, w: f32, from: f32, to: f32, alone: bool) -> (f32, f32, f32, f32) {
-    // The pixels it may take are whole, and the tile itself ends in between.
-    if x > from { let a = round(x); return (a, least(to, a + if alone { least(round(w), w) } else { round(w) }), a, w) }
-    let left = x + w - from
-    (from, least(to, from + if alone { least(round(left), left) } else { round(left) }), x, w)
-}
-
-/// Repeats a gradient tile: a lone one is drawn as it is, others once into a picture that repeats.
-pub fn Painter.grad_tiles(mut o: Painter, g: Grad, st: Style, mat: kilat.geom.Mat, shape: kilat.gfx.RRect, x: f32, y: f32, tw: f32, th: f32, gx: f32, gy: f32, once_x: bool, once_y: bool) {
-    let (l, t, r, b) = (shape.x, shape.y, shape.x + shape.w, shape.y + shape.h)
-    let (ax, bx, x0, w): (f32, f32, f32, f32) = if once_x { lone_tile(x, tw, l, r, once_y) } else { (l, r, x, tw) }
-    let (ay, by, y0, h): (f32, f32, f32, f32) = if once_y { lone_tile(y, th, t, b, once_x) } else { (t, b, y, th) }
-    if bx <= ax || by <= ay { return }
-    let show = kilat.gfx.RRect { x: ax, y: ay, w: bx - ax, h: by - ay }
-    let round_ = shape.tlx + shape.trx + shape.brx + shape.blx > 0.0
-    if round_ { o.ops.push(.ClipBox { rect: shape, mat }) }
-    if once_x && once_y { o.ops.push(.Box { rect: show, mat, paint: grad_paint(g, x0, y0, w, h, st.inh.color) }) } else {
-        // A tile that nearly fills its axis is stretched to fill it.
-        let (px0, py0) = (tw + gx, th + gy)
-        let (kx, ky) = (if std.f32.abs(tw - show.w) <= 0.5 { show.w / tw } else { 1.0 }, if std.f32.abs(th - show.h) <= 0.5 { show.h / th } else { 1.0 })
-        let (sx, sy) = tile_scale(o.filled_at(mat))
-        let (iw, ih) = (most(1.0, std.f32.ceil(px0 * kx * sx)), most(1.0, std.f32.ceil(py0 * ky * sy)))
-        let scene = kilat.gfx.Scene.new()
-        scene.ops.push(.Box { rect: kilat.gfx.RRect { x: 0.0, y: 0.0, w: tw, h: th }, mat: kilat.geom.Mat.scale(iw / px0, ih / py0), paint: grad_paint(g, 0.0, 0.0, tw, th, st.inh.color) })
-        let id = o.tile(grad_key(g, tw, th, iw, ih, st.inh.color), move scene, iw.to_u32(), ih.to_u32())
-        o.ops.push(.Box { rect: show, mat, paint: .Pattern { image: id, repeat_x: true, repeat_y: true, smooth: true, alpha: 1.0, mat: kilat.geom.Mat { a: px0 * kx / iw, d: py0 * ky / ih, e: if once_x { x0 } else { x }, f: if once_y { y0 } else { y } }, drawn: true } })
-    }
-    if round_ { o.pop() }
+    // A tile that nearly fills its axis is stretched to fill it.
+    let (px0, py0) = (g.tw + g.gx, g.th + g.gy)
+    let (kx, ky) = (if std.f32.abs(g.tw - a.w) <= 0.5 { a.w / g.tw } else { 1.0 }, if std.f32.abs(g.th - a.h) <= 0.5 { a.h / g.th } else { 1.0 })
+    let (sx, sy) = tile_scale(o.filled_at(mat))
+    let (iw, ih) = (most(1.0, std.f32.ceil(px0 * kx * sx)), most(1.0, std.f32.ceil(py0 * ky * sy)))
+    let scene = kilat.gfx.Scene.new()
+    scene.ops.push(.Box { rect: kilat.gfx.RRect { x: 0.0, y: 0.0, w: g.tw, h: g.th }, mat: kilat.geom.Mat.scale(iw / px0, ih / py0), paint: grad_paint(v, 0.0, 0.0, g.tw, g.th, now) })
+    let id = o.tile(grad_key(v, g.tw, g.th, iw, ih, now), move scene, iw.to_u32(), ih.to_u32())
+    o.ops.push(.Box { rect: a, mat, paint: .Pattern { image: id, repeat_x: true, repeat_y: true, smooth: true, alpha: 1.0, mat: kilat.geom.Mat { a: px0 * kx / iw, d: py0 * ky / ih, e: x, f: y }, drawn: true } })
 }
 /// The map a box under `mat` is filled with. A layer in perspective is filled straight, at a whole scale, and only then laid down.
 pub fn Painter.filled_at(o: Painter, mat: kilat.geom.Mat) -> kilat.geom.Mat {
@@ -1831,7 +1782,8 @@ pub fn Painter.words(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32, fr
     o.deco(c, l, f, b, fr, x, y, off, mat, false)
     if lined && t.stroke_first { o.outline_run(l, f, t, fr, x, y, mat, stroke); o.glows(c, l, f, b, t, fr, x, y, off, mat) }
     let fill = solid(t.fill_c, t.color)
-    if fill.a > 0.0 { o.run(f, l, t, fr, x, y, mat, .Solid(fill)) }
+    // Letters without a color count as well: with them a group is more than a single shape.
+    o.run(f, l, t, fr, x, y, mat, .Solid(fill))
     if lined && !t.stroke_first { o.outline_run(l, f, t, fr, x, y, mat, stroke) }
     if t.sign != "" { o.signs(l, f, t, fr, x, y, mat) }
     o.deco(c, l, f, b, fr, x, y, off, mat, true)
@@ -2336,8 +2288,9 @@ pub fn Painter.paint_mask(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Font
     let pad = shrink(outer, bx.border[0], bx.border[1], bx.border[2], bx.border[3])
     let inside = shrink(pad, bx.padding[0], bx.padding[1], bx.padding[2], bx.padding[3])
     o.core = inside
+    o.within = [bx.border[0] + bx.padding[0], bx.border[1] + bx.padding[1], bx.border[2] + bx.padding[2], bx.border[3] + bx.padding[3]]
     let own = kilat.geom.Mat.mul(mat, kilat.geom.Mat.shift(x, y))
-    o.mask_layers(d, c, l, f, st, mat, outer, pad, inside, kilat.gfx.RRect { x: 0.0, y: 0.0, w: bx.w, h: bx.h }, own, View { w: bx.w, h: bx.h, base: mat }, false)
+    o.mask_layers(d, c, l, f, st, mat, kilat.gfx.RRect { x, y, w: bx.w, h: bx.h }, outer, pad, inside, kilat.gfx.RRect { x: 0.0, y: 0.0, w: bx.w, h: bx.h }, own, View { w: bx.w, h: bx.h, base: mat }, false)
 }
 priv fn names_masks_only(b: Backs) -> bool { !b.images.any({ x => if x is .Url(u) { !u.starts_with("#") } else { x != .None } }) }
 /// Chrome cuts what is masked, and the mask, to the whole pixels around both. On a turned element that takes the coverage of the edges once more. Whether a clip was opened.
@@ -2348,7 +2301,7 @@ pub fn Painter.mask_ends(mut o: Painter, r: kilat.gfx.RRect, mat: kilat.geom.Mat
     true
 }
 /// The layers of a mask, the last one first. A `<mask>` measures by `room` in the space of `own`. Over a shape of a `drawing` the box of a layer cuts with soft edges, and what is drawn in it stands on whole pixels.
-pub fn Painter.mask_layers(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, st: Style, mat: kilat.geom.Mat, outer: kilat.gfx.RRect, pad: kilat.gfx.RRect, inside: kilat.gfx.RRect, room: kilat.gfx.RRect, own: kilat.geom.Mat, v: View, drawing: bool) {
+pub fn Painter.mask_layers(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, st: Style, mat: kilat.geom.Mat, raw: kilat.gfx.RRect, outer: kilat.gfx.RRect, pad: kilat.gfx.RRect, inside: kilat.gfx.RRect, room: kilat.gfx.RRect, own: kilat.geom.Mat, v: View, drawing: bool) {
     let n = st.mask.images.len()
     let k = n
     while k > 0 {
@@ -2362,9 +2315,10 @@ pub fn Painter.mask_layers(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fon
             let clip: u8 = if st.mask.clips.len() > 0 { st.mask.clips[k % st.mask.clips.len()] } else { 0 }
             o.ops.push(.ClipBox { rect: pick_box(clip, outer, pad, inside), mat })
             let all = on_pixels(outer)
+            o.within = gaps(all, on_pixels(inside))
             o.back_layer(f, st.mask, k, st, mat, all, all, on_pixels(pad), on_pixels(inside), .None, .None)
             o.pop()
-        } else { o.back_layer(f, st.mask, k, st, mat, outer, outer, pad, inside, .None, .None) }
+        } else { o.back_layer(f, st.mask, k, st, mat, raw, outer, pad, inside, .None, .None) }
         if join != 0 || luma { o.pop() }
     }
 }
