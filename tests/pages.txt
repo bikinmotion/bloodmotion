@@ -12,7 +12,7 @@
 3d-surface-cut-by-a-plane 0.997867
 3d-tiles 0.998713
 a-fraction-under-one-scaled-axis 0.999972
-a-soft-gradient-alone-in-a-layer 0.999705
+a-soft-gradient-alone-in-a-layer 0.999993
 all-unset-keeps-what-follows 0.992830
 an-animation-may-be-anywhere 0.999739
 anchors 0.999998
@@ -31,12 +31,12 @@ boxes-as-in-films 0.999917
 boxes-asked-after-each-change 0.999995
 broken-image 0.999570
 buttons-as-wide-as-their-words 0.999971
-canvas-blend 0.999874
+canvas-blend 0.999936
 canvas-filters 0.999282
 canvas-lines 0.999987
 canvas-lines-thin 0.999802
 canvas-shapes 0.999670
-canvas-source-beyond 0.996529
+canvas-source-beyond 0.999888
 canvas-text 0.998943
 canvas-video 0.999901
 canvases-before-the-first-drawing 0.999521
@@ -192,7 +192,7 @@ lines-wavy-double-dotted 0.997906
 lists-and-counters 0.999618
 logical-and-zoom 0.999993
 masks-in-a-round-box 0.999733
-masks-over-what-lies-behind 0.998367
+masks-over-what-lies-behind 0.998646
 module-that-waits-in-braces 1.000000
 mono-size 0.999933
 motion-blur 0.999275
@@ -227,6 +227,7 @@ pattern-small 1.000000
 pattern-turned 0.999417
 perspective-of-the-parent-alone 0.998392
 pictures-of-a-few-dots 0.998756
+pictures-on-canvases 0.999885
 pictures-that-a-column-stretches 0.999214
 pictures-that-a-page-puts-together 0.999993
 pictures-that-a-row-stretches 0.999978

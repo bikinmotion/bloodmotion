@@ -185,8 +185,8 @@ fn Sum.op(mut q: Sum, op: Op, s: Store) {
             for g in glyphs { q.word(if g.outline.to_u64() < s.outlines.len() { s.outlines[g.outline.to_u64()].key } else { 0 }); q.num(g.x, q.size); q.num(g.y, q.size) }
             q.paint(paint, pics)
         }
-        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend } => {
-            q.word(6); q.place(mat); q.pic(image, pics); q.box(to); q.flag(smooth); q.num(alpha, HUE); q.word(blend.num())
+        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard } => {
+            q.word(6); q.place(mat); q.pic(image, pics); q.box(to); q.flag(smooth); q.flag(hard); q.num(alpha, HUE); q.word(blend.num())
             for v in [sx, sy, sw, sh] { q.num(v, q.size) }
         }
         .Shadow { rect, hole, sigma, inset, color, mat } => { q.word(7); q.place(mat); q.box(rect); q.box(hole); q.num(sigma, q.size); q.flag(inset); q.color(color) }

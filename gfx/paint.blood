@@ -102,7 +102,7 @@ fn paint_list(plan: Plan, s: Store, list: [u32], from: u64, to: u64, r: Area, mu
     while k < to {
         let c = plan.cmds[list[k].to_u64()]
         let part = r.meet(c.area)
-        if c.form is .Push { opacity, luma, sum, end, inside } {
+        if c.form is .Push { opacity, luma, sum, end, how } {
             let e = k + 1
             while e < to && list[e].to_u64() < end { e += 1 }
             if !part.empty() && !(opacity == 0 && fades(c.blend)) {
@@ -110,7 +110,7 @@ fn paint_list(plan: Plan, s: Store, list: [u32], from: u64, to: u64, r: Area, mu
                 let own = px.view_of_mut()
                 if sum { add_layers(plan, s, list, k + 1, e, part, mut b, mut own, inner) } else { paint_list(plan, s, list, k + 1, e, part, mut b, mut own, inner) }
                 if luma { for y in part.y0..part.y1 { luma_row(mut own, inner.byte(part.x0, y), part.w()) } }
-                land(plan, s, c, own, inner, opacity, if inside { .Old } else { .New }, mut b, mut d, sheet)
+                land(plan, s, c, own, inner, opacity, how, mut b, mut d, sheet)
                 b.layers.push(move px)
             }
             k = e
@@ -259,12 +259,10 @@ fn Bench.ink(mut b: Bench, plan: Plan, s: Store, c: Cmd, part: Area, clipped: bo
     let shape = if clipped { std.mem.replace(mut b.cut, Cover.new()) } else { std.mem.replace(mut b.shape, Cover.new()) }
     match c.ink {
         .Solid { color } => if c.blend == .Over { color_runs(shape, part, color, mut d, sheet) } else {
-            // An opaque color that cuts out leaves nothing behind.
-            let clears = c.blend == .DstOut && color >> 24 == 255
             b.widen(part.w())
             let row = b.src.view_of_mut()
-            flood(mut row, 0, part.w(), if clears { 0 } else { color })
-            for y in part.y0..part.y1 { source_runs(shape, y, if clears { .Copy } else { c.blend }, .New, clears, b.src, 0, part.x0, mut d, sheet) }
+            flood(mut row, 0, part.w(), color)
+            for y in part.y0..part.y1 { source_runs(shape, y, c.blend, .New, false, b.src, 0, part.x0, mut d, sheet) }
         }
         .Grad { i } => {
             b.widen(part.w())

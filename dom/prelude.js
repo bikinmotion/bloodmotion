@@ -745,6 +745,8 @@ const pathCalls = {
 class Path2D { constructor(p) { this.n = []; this.s = []; if (typeof p === 'string') { this.n.push(OPS.svgPath, 0); this.s.push(p); } else if (p) { this.n = p.n.slice(); this.s = p.s.slice(); } } _p() { put(this.n, arguments); } addPath(p, m) { const base = this.s.length; this.n.push(OPS.addPath, m ? m.a : 1, m ? m.b : 0, m ? m.c : 0, m ? m.d : 1, m ? m.e : 0, m ? m.f : 0, p.n.length); let i = 0; for (const v of p.n) this.n.push(v); if (p.s.length) { this.s.push(...p.s); } } }
 Object.assign(Path2D.prototype, pathCalls);
 const START = () => ({ m: [1, 0, 0, 1, 0, 0], fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, dash: [], lineDashOffset: 0, globalAlpha: 1, globalCompositeOperation: 'source-over', shadowColor: 'rgba(0, 0, 0, 0)', shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', imageSmoothingEnabled: true, imageSmoothingQuality: 'low', filter: 'none', letterSpacing: '0px', wordSpacing: '0px', direction: 'ltr', fontKerning: 'auto', fontStretch: 'normal', fontVariantCaps: 'normal', textRendering: 'auto' });
+// Skia turns by a quarter exactly: what is all but nothing in a sine counts as nothing.
+const evened = v => Math.abs(v) <= 1 / 65536 ? 0 : v;
 class CanvasRenderingContext2D {
   constructor(c, deep) { this.canvas = c; this._deep = deep; this._reset(); }
   _reset() { this._n = []; this._s = []; this._at = new Map(); this._st = START(); this._stack = []; this._n.push(0); if (this._deep) this._n.push(OPS.deep); }
@@ -769,7 +771,7 @@ class CanvasRenderingContext2D {
   setTransform(a, b, c, d, e, f) { if (a === undefined) this._m([1, 0, 0, 1, 0, 0]); else if (typeof a === 'object') this._m([a.a, a.b, a.c, a.d, a.e, a.f]); else this._m([a, b, c, d, e, f].map(Number)); }
   resetTransform() { this._m([1, 0, 0, 1, 0, 0]); }
   transform(a, b, c, d, e, f) { const m = this._st.m; this._m([m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]]); }
-  translate(x, y) { this.transform(1, 0, 0, 1, x, y); } scale(x, y) { this.transform(x, 0, 0, y, 0, 0); } rotate(r) { const c = Math.cos(r), s = Math.sin(r); this.transform(c, s, -s, c, 0, 0); }
+  translate(x, y) { this.transform(1, 0, 0, 1, x, y); } scale(x, y) { this.transform(x, 0, 0, y, 0, 0); } rotate(r) { const c = evened(Math.cos(r)), s = evened(Math.sin(r)); this.transform(c, s, -s, c, 0, 0); }
   beginPath() { this._p(4); }
   _with(op, a, b) { let p = a instanceof Path2D ? a : null, rule = p ? b : a; if (p) { const base = this._s.length; this._n.push(37, p.n.length, base); for (const v of p.n) this._n.push(v); this._s.push(...p.s); } this._n.push(op, rule === 'evenodd' ? 1 : 0, p ? 1 : 0); }
   fill(a, b) { this._with(13, a, b); } stroke(p) { this._with(14, p); } clip(a, b) { this._with(15, a, b); }

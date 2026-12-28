@@ -211,7 +211,7 @@ What makes a box hold absolute and fixed ones, or stack by itself, was measured 
 
 A block inside an inline box (`<a><div>`) stands between the lines and is as wide as the block around it. Its margins join with those outside when no line comes between (`Layout.cross` in `dom/lines.blood`).
 
-A mask cuts two things one after the other: first what `backdrop-filter` drew of the ground, then the content. Each is multiplied by the mask and by the opacity (`veil_of` in `gfx/filter.blood`, `masks-over-what-lies-behind`).
+A mask cuts two things one after the other: first what `backdrop-filter` drew of the ground, then the content. Each is multiplied by the mask and by the opacity (`veil_of` in `gfx/filter.blood`, `masks-over-what-lies-behind`). Chrome's compositor does this, not Skia, and rounds in ways of its own: the ground keeps the last level of a product, the content loses it (`Rounding.Under` and `Rounding.Upon` in `gfx/blend.blood`).
 
 ## Rows and columns as wide as what they hold
 
@@ -220,6 +220,12 @@ A mask cuts two things one after the other: first what `backdrop-filter` drew of
 ## Canvases without see-through
 
 `getContext('2d', {alpha: false})` starts black, `clearRect` makes it black again, and no blend leaves it see-through. As a source for `drawImage` it is empty until something was drawn on it. WebGL with `alpha: false` shows black before the first drawing, and Chrome keeps only 16 WebGL contexts at a time. The edges of `clearRect` are never soft (`canvases-before-the-first-drawing`).
+
+## Pictures and faint colors on canvases
+
+- A picture that stands upright on a 2D canvas and is at least one pixel wide and tall has hard edges, wherever it lies: each pixel is in or out. A turned or thinner one has soft edges. Sines below 2^-16 count as zero, so a quarter turn by `rotate()` is upright. An SVG file cuts itself on the whole pixels around it.
+- At the edge of a part of a picture, colors blend with the pixels next to that part.
+- Skia rounds products of two bytes to the nearest in `screen`, `destination-in`, `destination-out`, `source-in` and `source-out`, and roughly, `(v + 255) >> 8`, in all other modes. A plain color is multiplied by its alpha and rounded once, except in `source-over` (`gfx/pixel.blood`, `gfx/blend.blood`). `getImageData` divides in floats and goes to the nearest.
 
 ## Canvases that draw elements
 
@@ -352,6 +358,10 @@ Fonts
 WebGL
 - on a graphics card: colors that lie halfway between two of 256 steps go down where SwiftShader goes up, edges are cut at 1/256 of a pixel and not at 1/16, and pictures are smoothed with other fractions. So grain made from a position on the screen has another pattern and the same look. Of 39 public pages at four moments, 37 stay at SSIM 0.996 or more against the processor. The other two have grain all over (`vfx-liquid-glass` 0.955, `vfx-text-cursor` 0.341 in one frame)
 - WebGPU on macOS and arm64. Canvases in `display-p3` are shown as if they were sRGB
+
+2D canvases
+- `copy` inside a clip with soft edges: Chrome counts the coverage twice there, which makes up to 63 levels. `clearRect` inside one can be a level off
+- the modes that Skia works out in floats (`color-dodge`, `soft-light`, `hue` and so on) take a faint color without rounding it first. After 30 faint draws ours was up to 30 levels off
 
 Canvases that draw elements
 - a canvas with `colorType: 'float16'` has its 16 bits only for pictures that are added up (`lighter`). What else is drawn on it is rounded to 8. Chrome adds up in half floats, which can lose a level that ours keeps

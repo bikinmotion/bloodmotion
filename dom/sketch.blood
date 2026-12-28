@@ -277,7 +277,7 @@ priv fn is_tile(p: kilat.gfx.Paint, id: u32) -> bool { if p is .Pattern { image,
 /// A step with the picture `v` in place of `id`.
 priv fn showing(q: kilat.gfx.Op, id: u32, v: u32) -> kilat.gfx.Op {
     match q {
-        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend } => .Picture { image: v, sx, sy, sw, sh, to, smooth, alpha, mat, blend }
+        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard } => .Picture { image: v, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard }
         .Fill { path, even_odd, mat, paint, blend } => .Fill { path: path.clone(), even_odd, mat, paint: tiled_with(paint, v), blend }
         .Line { path, stroke, mat, paint, blend } => .Line { path: path.clone(), stroke: stroke.clone(), mat, paint: tiled_with(paint, v), blend }
         .Text { glyphs, scale, mat, paint } => .Text { glyphs: glyphs.clone(), scale, mat, paint: tiled_with(paint, v) }

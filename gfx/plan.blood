@@ -20,8 +20,8 @@ enum Form {
     /// `Plan.shades[i]`.
     Shade { i: u64 }
     /// Starts a layer that ends at step `end`. Its clip, blend and area say how it lands.
-    /// `inside` says that no soft clip edge touches it.
-    Push { opacity: u32, luma: bool, sum: bool, end: u64, inside: bool }
+    /// Skia puts it down with its older rounding when no soft clip edge touches it.
+    Push { opacity: u32, luma: bool, sum: bool, end: u64, how: Rounding }
     Pop
 }
 /// A kept coverage mask at a pixel position.
@@ -385,7 +385,7 @@ fn on_grid(f: Form) -> bool {
 fn Planner.push(mut p: Planner, opacity: u32, blend: Blend, luma: bool, sum: bool, key: u64) {
     let area = p.room()
     let at = p.plan.cmds.len()
-    p.add(.Push { opacity, luma, sum, end: 0, inside: true }, area, .Solid { color: 0 }, blend, key)
+    p.add(.Push { opacity, luma, sum, end: 0, how: .Old }, area, .Solid { color: 0 }, blend, key)
     p.open.push(.Layer { cmd: at, back: p.clip })
     p.plan.clips.push(Clip { up: 0, form: .Whole, out: false, area, hard: false, key: 0 })
     p.clip = p.plan.clips.len() - 1
@@ -402,10 +402,14 @@ fn Planner.pop(mut p: Planner) {
             let area = if unbounded(head.blend) { head.area } else { p.plan.used(cmd + 1) }
             let end = p.plan.cmds.len()
             p.plan.cmds[cmd].area = area
-            if head.form is .Push { opacity, luma, sum, .. } { p.plan.cmds[cmd].form = .Push { opacity, luma, sum, end, inside: p.inside(back, area) } }
+            if head.form is .Push { opacity, luma, sum, .. } { p.plan.cmds[cmd].form = .Push { opacity, luma, sum, end, how: if p.inside(back, area) { .Old } else { .New } } }
             p.add(.Pop, area, .Solid { color: 0 }, .Over, head.key)
         }
     }
+}
+/// Says how the group that began at step `at` lands, if there is one.
+fn Planner.lands(mut p: Planner, at: u64, how: Rounding) {
+    if at < p.plan.cmds.len() && p.plan.cmds[at].form is .Push { opacity, luma, sum, end, .. } { p.plan.cmds[at].form = .Push { opacity, luma, sum, end, how } }
 }
 /// Whether an area lies where a clip and all around it leave every pixel whole. Skia puts a layer down in another way otherwise.
 fn Planner.inside(p: Planner, clip: u64, at: Area) -> bool {
@@ -493,7 +497,8 @@ fn Planner.ink(mut p: Planner, paint: Paint, mat: kilat.geom.Mat, blend: Blend, 
     }
 }
 fn Planner.plain(mut p: Planner, color: Color, blend: Blend) -> Option<Ink> {
-    let c = premul(Color { r: color.r, g: color.g, b: color.b, a: color.a * p.fade })
+    let color = Color { a: color.a * p.fade, ..color }
+    let c = if blend == .Over || unbounded(blend) { premul(color) } else { premul_once(color) }
     if c >> 24 == 0 && !unbounded(blend) { .None } else { .Some(.Solid { color: c }) }
 }
 fn Planner.grad(mut p: Planner, move g: Grad, stops: [Stop]) -> Option<Ink> {

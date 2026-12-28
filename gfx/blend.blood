@@ -2,9 +2,9 @@
 /// The integer modes follow Skia's 8 bit pipeline step by step. The rest mix in floats, as Skia does.
 namespace kilat.gfx
 
-/// Which rounding a source-over uses: Skia keeps an older one for images and layers.
+/// Which rounding a blend uses. Skia keeps an older one for images and layers. Chrome's compositor has two of its own for a mask that cuts a filtered backdrop (`Under`) and what lies above that (`Upon`).
 @derive(Copy, Eq)
-enum Rounding { Old, New }
+enum Rounding { Old, New, Under, Upon }
 
 /// How opaque a row of source is on its way to the pixels: `v` over all of it, or a byte per pixel in `mask`.
 struct Fade { v: u32, mask: [u8], at: u64 }
@@ -93,21 +93,22 @@ fn in_floats(b: Blend) -> bool { b == .ColorDodge || b == .ColorBurn || b == .So
 }
 
 /// One channel pair of a blend mode. `sa` and `da` are the alphas, `is` and `id` 255 minus them.
+/// Skia divides to the nearest where nothing but one product is rounded, and roughly in all other modes.
 @inline(always) @overflow(wrap) fn mode16(b: Blend, s: simd<u16, 16>, d: simd<u16, 16>, sa: simd<u16, 16>, da: simd<u16, 16>, is_: simd<u16, 16>, id: simd<u16, 16>) -> simd<u16, 16> {
     match b {
         .Over => lo16(s + div255(d * is_), w16(255))
         .DstOver => d + div255(s * id)
         .Copy => s
-        .SrcIn => div255(s * da)
-        .DstIn => div255(d * sa)
-        .SrcOut => div255(s * id)
-        .DstOut => div255(d * is_)
+        .SrcIn => rounded(s * da)
+        .DstIn => rounded(d * sa)
+        .SrcOut => rounded(s * id)
+        .DstOut => rounded(d * is_)
         .SrcAtop => div255(s * da + d * is_)
         .DstAtop => div255(d * sa + s * id)
         .Xor => div255(s * id + d * is_)
         .Plus => lo16(s + d, w16(255))
         .Multiply => div255(s * id + d * is_ + s * d)
-        .Screen => s + d - div255(s * d)
+        .Screen => s + d - rounded(s * d)
         .Darken => s + d - div255(hi16(s * da, d * sa))
         .Lighten => s + d - div255(lo16(s * da, d * sa))
         .Difference => s + d - w16(2) * div255(lo16(s * da, d * sa))
@@ -254,6 +255,10 @@ fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n
         old_row(mut d, at, s, sat, n, f)
         return
     }
+    if (how == .Under || how == .Upon) && f.v == 255 && (b == .Over || b == .DstIn) {
+        masked_row(b, how, mut d, at, s, sat, n)
+        return
+    }
     if in_floats(b) {
         float_row(b, mut d, at, s, sat, n, f)
         return
@@ -266,6 +271,25 @@ fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n
         .DstIn => mode_row(.DstIn, mut d, at, s, sat, n, f)
         .Plus => mode_row(.Plus, mut d, at, s, sat, n, f)
         _ => mode_row(b, mut d, at, s, sat, n, f)
+    }
+}
+
+/// A mask over a filtered backdrop keeps the last level of a product, and one over the content above loses it. What the first leaves of the ground goes to the nearest.
+@overflow(wrap) fn masked_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64) {
+    let (more, up) = if how == .Under { (w16(0), w16(255)) } else { (w16(1), w16(0)) }
+    let i: u64 = 0
+    while i < n {
+        let (p, q) = (px_load(s, sat + i * 4), px_load(d, at + i * 4))
+        let on = if n - i < 8 { first(n - i) } else { w16(65535) }
+        if b == .Over {
+            p = p.only(on)
+            let k = w16(255) - alphas(p.ag)
+            px_store(Px { rb: p.rb + rounded(q.rb * k), ag: p.ag + rounded(q.ag * k) }, mut d, at + i * 4)
+        } else {
+            let k = std.simd.u16x16.select(on == w16(0), w16(255), alphas(p.ag)) + more
+            px_store(Px { rb: (q.rb * k + up) >> w16(8), ag: (q.ag * k + up) >> w16(8) }, mut d, at + i * 4)
+        }
+        i += 8
     }
 }
 
@@ -287,14 +311,10 @@ fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n
 fn round_row(mut d: [u8], sums: [u8], far: u64, n: u64) {
     let i: u64 = 0
     while i < n {
-        px_store(Px { rb: rounded(std.simd.u16x16.load(sums, i * 4)), ag: rounded(std.simd.u16x16.load(sums, i * 4 + far)) }, mut d, i * 4)
+        let most = w16(65025)
+        px_store(Px { rb: rounded(lo16(std.simd.u16x16.load(sums, i * 4), most)), ag: rounded(lo16(std.simd.u16x16.load(sums, i * 4 + far), most)) }, mut d, i * 4)
         i += 8
     }
-}
-/// A 255th, to the nearest and never more than 255.
-@inline(always) @overflow(wrap) fn rounded(v: simd<u16, 16>) -> simd<u16, 16> {
-    let v = lo16(v, w16(65025)) + w16(128)
-    (v + (v >> w16(8))) >> w16(8)
 }
 
 fn test_blend(b: Blend, s: u32, d: u32, cov: u32) -> u32 {
@@ -331,6 +351,23 @@ test "sums of faint layers are rounded once" {
         for i in 0..44u64 { assert out[i] == all }
         for i in 44..48u64 { assert out[i] == 0 }
     }
+}
+/// Five of eight pixels of a mask over a color, and then of the result over the ground. The other three stay as they are.
+fn test_masked(how: Rounding, color: u32, mask: u32, ground: u32) -> (u32, u32) {
+    let (m, c, g) = (Vec.filled<u8>(32, 0), Vec.filled<u8>(32, 0), Vec.filled<u8>(32, 0))
+    for i in 0..8u64 { std.bytes.store_u32_le(mut m.items, i * 4, mask); std.bytes.store_u32_le(mut c.items, i * 4, color); std.bytes.store_u32_le(mut g.items, i * 4, ground) }
+    let (over, under) = (c.view_of_mut(), g.view_of_mut())
+    blend_row(.DstIn, how, mut over, 0, m, 0, 5, Fade { v: 255, mask: [], at: 0 })
+    blend_row(.Over, if how == .Under { .Under } else { .Old }, mut under, 0, c, 0, 5, Fade { v: 255, mask: [], at: 0 })
+    assert std.bytes.load_u32_le(c, 28) == color && std.bytes.load_u32_le(g, 28) == ground
+    (std.bytes.load_u32_le(c, 16), std.bytes.load_u32_le(g, 16))
+}
+test "a mask over a filtered backdrop has a rounding of its own" {
+    // Chrome turns 17 into 238 and shows that through a mask of 102 and of 200. A mask of 1 changes nothing on a middle grey.
+    assert test_masked(.Under, 0xffeeeeee, 0x66000000, 0xff111111).1 == 0xff696969 && test_masked(.Under, 0xffeeeeee, 0xc8000000, 0xff111111).1 == 0xffbebebe
+    assert test_masked(.Under, 0xff7f7f7f, 0x01000000, 0xff808080).1 == 0xff808080
+    // The content above loses what does not fill a level.
+    assert test_masked(.Upon, 0xff2a2a2a, 0x66000000, 0xff000000).0 == 0x66101010 && test_masked(.Under, 0xff2a2a2a, 0x66000000, 0xff000000).0 == 0x66111111
 }
 test "a faded layer is added up before it is rounded" {
     let sv: Vec<u8> = Vec.filled<u8>(32, 255)
@@ -411,8 +448,10 @@ test "no coverage leaves the pixel alone in every mode" {
         assert test_blend(b, 0x80402010, 0xff917305, 0) == 0xff917305
     }
 }
-test "cutting out an opaque color is the same as copying clear pixels" {
-    for cov in [0u32, 1, 77, 128, 254, 255] { assert test_blend(.DstOut, 0xff336699, 0xc0917305, cov) == test_blend(.Copy, 0, 0xc0917305, cov) }
+test "cutting out goes to the nearest, copying clear pixels goes down" {
+    for cov in [0u32, 255] { assert test_blend(.DstOut, 0xff336699, 0xc0917305, cov) == test_blend(.Copy, 0, 0xc0917305, cov) }
+    // 192 * 204 / 255 is 153.6.
+    assert test_blend(.DstOut, 0xff336699, 0xc0917305, 51) >> 24 == 154 && test_blend(.Copy, 0, 0xc0917305, 51) >> 24 == 153
 }
 
 test "a whole row skips clear and opaque stretches without a trace" {

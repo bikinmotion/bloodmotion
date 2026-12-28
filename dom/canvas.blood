@@ -116,7 +116,8 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                 let from = n[k].to_u32()
                 let to = kilat.gfx.RRect { x: f(n, k + 5), y: f(n, k + 6), w: f(n, k + 7), h: f(n, k + 8) }
                 if from != node && c.pen.clips == 0 && plain(c.pen) && wipes(c.pen.m, to, c.w, c.h) && p.covers(from, f(n, k + 1), f(n, k + 2), f(n, k + 3), f(n, k + 4)) { scene.ops.clear(); fresh = true; filled = true; p.paint.shows.clear(); p.paint.hasty = false }
-                let id = if from == node { p.paint.hasty = true; c.image } else { p.source_of(from) }
+                // What a canvas shows of itself has to be drawn before.
+                let id = if from == node { p.paint.ready(c.image); p.paint.hasty = true; c.image } else { p.source_of(from) }
                 if id != NONE && to.w != 0.0 && to.h != 0.0 && p.paint.images.vector_of(id) != NONE {
                     // An SVG file is drawn as shapes, at the size it is seen.
                     let (sx, sy, sw, sh) = (f(n, k + 1), f(n, k + 2), f(n, k + 3), f(n, k + 4))
@@ -127,7 +128,9 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                     let (ups, blend) = p.canvas_open(mut scene, c.pen)
                     let layer = c.pen.alpha < 1.0 || blend != .Over
                     if layer { scene.ops.push(.Push(kilat.gfx.Layer { opacity: c.pen.alpha, blend })) }
-                    scene.ops.push(.ClipBox { rect: to, mat: c.pen.m })
+                    // The file cuts itself with soft edges. Around that Chrome keeps the whole pixels of the page's own space.
+                    let (x, y) = (std.f32.floor(to.x), std.f32.floor(to.y))
+                    scene.ops.push(hard_clip(kilat.gfx.RRect { x, y, w: std.f32.ceil(to.x + to.w) - x, h: std.f32.ceil(to.y + to.h) - y }, c.pen.m))
                     let hold = std.mem.replace(mut p.paint.ops, [])
                     p.paint.vector(p.fonts, which, p.paint.images.vectors[which].w * kx, p.paint.images.vectors[which].h * ky, kilat.geom.Mat.mul(c.pen.m, kilat.geom.Mat.shift(to.x - sx * kx, to.y - sy * ky)))
                     for q in std.mem.replace(mut p.paint.ops, move hold) { scene.ops.push(q.clone()) }
@@ -143,16 +146,17 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                     let adds = c.deep && ups == 0 && blend == .Plus
                     if adds { sum.open(mut scene, alpha); alpha = 1.0; blend = .Over }
                     let (sx, sy, sw, sh) = (f(n, k + 1), f(n, k + 2), f(n, k + 3), f(n, k + 4))
-                    let (cw, ch) = (0.0f32, 0.0f32)
-                    if from == node { cw = c.w.to_f32(); ch = c.h.to_f32() } else if p.canvases.get_view(from) is .Some(q) { cw = q.w.to_f32(); ch = q.h.to_f32() }
-                    let part = c.pen.smooth && cw > 0.0 && sw > 0.0 && sh > 0.0 && (sw < cw || sh < ch) && (sw != to.w || sh != to.h) && sx >= 0.0 && sy >= 0.0 && sx + sw <= cw && sy + sh <= ch
-                    if part {
-                        // A scaled part of a canvas blends with the pixels next to the part, a part of a picture file does not.
+                    let (cw, ch) = { let (w, h) = p.paint.raster.extent(id); (w.to_f32(), h.to_f32()) }
+                    // Does every pixel come from one pixel of the picture?
+                    let still = sw == to.w && sh == to.h && moves_whole(kilat.geom.Mat.mul(m, kilat.geom.Mat.shift(to.x - sx, to.y - sy)))
+                    let hard = whole_pixels(m, to)
+                    if c.pen.smooth && !still && sw > 0.0 && sh > 0.0 && (sw < cw || sh < ch) && sx >= 0.0 && sy >= 0.0 && sx + sw <= cw && sy + sh <= ch {
+                        // The edge of a part blends with the pixels next to it.
                         let (kx, ky) = (to.w / sw, to.h / sh)
-                        scene.ops.push(.ClipBox { rect: to, mat: m })
+                        scene.ops.push(if hard { hard_clip(to, m) } else { .ClipBox { rect: to, mat: m } })
                         scene.ops.push(.Picture { image: id, sx: 0.0, sy: 0.0, sw: cw, sh: ch, to: kilat.gfx.RRect { x: to.x - sx * kx, y: to.y - sy * ky, w: cw * kx, h: ch * ky }, smooth: true, alpha, mat: m, blend })
                         scene.ops.push(.Pop)
-                    } else { scene.ops.push(.Picture { image: id, sx, sy, sw, sh, to, smooth: c.pen.smooth || (sw == to.w && sh == to.h && moves_whole(kilat.geom.Mat.mul(m, kilat.geom.Mat.shift(to.x - sx, to.y - sy)))), alpha, mat: m, blend }) }
+                    } else { scene.ops.push(.Picture { image: id, sx, sy, sw, sh, to, smooth: c.pen.smooth || still, alpha, mat: m, blend, hard }) }
                     if adds { sum.close(mut scene) }
                     for q in 0..ups { scene.ops.push(.Pop) }
                 }
@@ -240,6 +244,12 @@ priv fn clear_rect(mut scene: kilat.gfx.Scene, m: kilat.geom.Mat, r: kilat.gfx.R
     scene.ops.push(.Fill { path: rrect_path(kilat.gfx.RRect { x: 0.0, y: 0.0, w: w.to_f32(), h: h.to_f32() }), even_odd: false, mat: kilat.geom.Mat {}, paint, blend })
     scene.ops.push(.Pop)
 }
+/// A picture on a canvas has soft edges in Chrome only when it is turned or thinner than a pixel. Else each pixel is in or out.
+priv fn whole_pixels(m: kilat.geom.Mat, to: kilat.gfx.RRect) -> bool {
+    if m.b == 0.0 && m.c == 0.0 { return std.f32.abs(to.w * m.a) >= 1.0 && std.f32.abs(to.h * m.d) >= 1.0 }
+    m.a == 0.0 && m.d == 0.0 && std.f32.abs(to.w * m.b) >= 1.0 && std.f32.abs(to.h * m.c) >= 1.0
+}
+priv fn hard_clip(r: kilat.gfx.RRect, mat: kilat.geom.Mat) -> kilat.gfx.Op { .Clip { path: rrect_path(r), even_odd: false, mat, crisp: true } }
 /// Does a map move everything by whole pixels? Then nothing is mixed, whether the page asks for it or not.
 priv fn moves_whole(m: kilat.geom.Mat) -> bool { m.a == 1.0 && m.d == 1.0 && m.b == 0.0 && m.c == 0.0 && std.f32.round(m.e) == m.e && std.f32.round(m.f) == m.f }
 priv fn wipes(m: kilat.geom.Mat, r: kilat.gfx.RRect, w: u32, h: u32) -> bool {

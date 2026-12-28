@@ -71,14 +71,19 @@ fn Planner.filtered(mut p: Planner, layer: Layer, inside: [Op], key: u64, mut s:
     let fade = byte_of(clamp01(layer.opacity))
     let own = mix(key, p.plan.clips[p.clip].key)
     // Chrome fades the backdrop and the content one after the other, not as one picture.
+    let veil = if layer.backdrop.len() > 0 { veil_of(inside) } else { inside.len() }
     if layer.backdrop.len() > 0 {
-        let veil = veil_of(inside)
         p.backdrop(layer, room, fade, inside[veil..inside.len()], own, mut s)
     }
     let grouped = layer.filter.len() == 0 || layer.luma || unbounded(layer.blend)
     if grouped { p.push(fade, layer.blend, layer.luma, layer.sum, own) }
     let fine = (room.flat || kilat.geom.Mat.affine(room.back)) && (grouped || layer.blend == .Over)
-    if layer.filter.len() == 0 { p.run(inside, mut s) } else if p.content(layer, room, inside, fine, mut s) is .Some(made) {
+    if layer.filter.len() == 0 {
+        p.run(inside[0..veil], mut s)
+        let cut = p.plan.cmds.len()
+        p.run(inside[veil..inside.len()], mut s)
+        p.lands(cut, .Upon)
+    } else if p.content(layer, room, inside, fine, mut s) is .Some(made) {
         let turned = fine && !room.flat
         if grouped { p.put_kept(made, room, turned, 255, .Over, own, s) } else { p.put_kept(made, room, turned, fade, layer.blend, own, s) }
     }
@@ -233,11 +238,15 @@ fn Planner.backdrop(mut p: Planner, layer: Layer, room: Room, fade: u32, veil: [
             s.costs.note(s.costs.name("backdrop", layer.backdrop, room, at), at)
             s.keep.hold(k, move done)
         }
+        let from = p.plan.cmds.len()
         if veil.len() > 0 { p.push(255, .Over, false, false, key) }
         p.put_kept((slot, k), Room.of(kilat.geom.Mat.id(), false) ?? room, false, fade, .Over, key, s)
         if veil.len() > 0 {
+            let cut = p.plan.cmds.len()
             p.run(veil, mut s)
             p.pop()
+            p.lands(cut, .Under)
+            p.lands(from, .Under)
         }
     }
     if sized_box { p.pop() }
