@@ -63,7 +63,9 @@ fn read_page(file: str, web: str, since: i64) -> kilat.dom.Page needs { std.sys.
     kilat.js.Vm.open()
     let html = std.text.from_utf8(raw) ?? ""
     let p = kilat.dom.Page.open(folder_of(file), font_pack(), 1920.0, 1080.0)
-    p.files.web = web.clone()
+    // A program that renders the films of others names the folder that they may read. What other pages have fetched is not for them either.
+    p.files.inside = std.sys.Env.var("BM_INSIDE") ?? ""
+    p.files.web = if p.files.inside == "" { web.clone() } else { "$web-inside" }
     p.files.now = if since > 0 { since } else { std.sys.Clock.wall().ns }
     p.files.gather(html)
     p.load(html)

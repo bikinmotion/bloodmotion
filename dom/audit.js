@@ -132,7 +132,7 @@ let seen = -1, sheets = '';
 const LETTERS = [[/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, 'right-to-left text'], [/[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/, 'letters that trade places (Indic, Khmer, Burmese)']];
 const look = () => {
   const styles = [...document.querySelectorAll('style')].map(s => s.textContent);
-  for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || '', t = h && H(READ, h); if (t) styles.push(t); else if (h && t === null) note('file', WEB.test(h) ? 'not loaded from the net: ' + h.replace(/[?#].*$/, '') : 'not found: ' + h, 'link'); }
+  for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || '', t = h && H(READ, h); if (t) styles.push(t.replace(/url\(\s*(['"]?)(?!data:|#|\/|[a-z][a-z0-9+.-]*:)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${h.replace(/[^\/]*$/, '')}${u}${q})`)); else if (h && t === null) note('file', WEB.test(h) ? 'not loaded from the net: ' + h.replace(/[?#].*$/, '') : 'not found: ' + h, 'link'); }
   const all = styles.join('\n');
   if (all !== sheets) { sheets = all; for (const s of styles) sheet(clean(s)); }
   const every = document.querySelectorAll('*');

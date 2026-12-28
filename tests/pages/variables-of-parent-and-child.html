@@ -1,0 +1,15 @@
+<!doctype html><!-- An element and what is in it get their first own variables in the same moment. They count for these two and not for the rest of the page. -->
+<html><head><meta charset="utf-8"><style>
+:root{--c:#2e8b57;--w:80px}
+body{margin:0;background:#fff}#root{position:relative;width:320px;height:140px}
+#root>div{height:20px;margin:0 0 10px 10px;width:var(--w);background:var(--c)}#root>div:first-child{margin-top:10px}
+b{display:block;width:50%;height:10px;background:var(--c)}
+.on{--c:#2456a8;--w:120px}.on b{--c:#e4572e}.on b i{--c:#ffc914}
+i{display:block;width:10px;height:10px;background:var(--c)}
+</style></head><body><div id="root" data-composition-id="main" data-width="320" data-height="140" data-start="0" data-duration="1">
+<div id="a"><b><i></i></b></div><div id="other"></div><div id="c" style="--w:200px"><b><i></i></b></div><div id="d"><b><i></i></b></div>
+</div><script>
+const $ = id => document.getElementById(id), look = () => getComputedStyle($('other')).backgroundColor;
+look(); $('a').className = 'on'; look(); $('other').style.marginLeft = '30px';
+look(); $('c').className = 'on'; $('d').className = 'on'; look(); $('d').className = ''; look(); $('d').style.setProperty('--w', '40px');
+</script></body></html>

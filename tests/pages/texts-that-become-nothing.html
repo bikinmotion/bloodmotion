@@ -1,0 +1,13 @@
+<!doctype html><!-- An element whose text a script takes away holds nothing at all, not an empty text. Every square has to become green. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}#root{position:relative;width:320px;height:120px}
+p{float:left;margin:10px 0 0 10px;width:40px;height:40px;background:#c0392b;color:#fff;font:14px/40px sans-serif;overflow:hidden}
+p:empty{background:#2e8b57}
+</style></head><body><div id="root" data-composition-id="main" data-width="320" data-height="120" data-start="0" data-duration="1">
+<p id="a">one</p><p id="b">two</p><p id="c">six<b>ten</b></p><p id="d"><b>ten</b></p><p id="e"></p><p id="f">one</p><p id="g">two</p><p id="h">one</p><p id="i"></p><p id="j">two</p>
+</div><script>
+const $ = id => document.getElementById(id);
+for (const p of document.querySelectorAll('p')) getComputedStyle(p).backgroundColor;
+$('a').textContent = ''; $('b').replaceChildren(); $('c').textContent = ''; $('d').innerHTML = ''; $('e').textContent = 'x'; $('e').textContent = '';
+$('f').innerText = ''; $('g').textContent = null; $('h').firstChild.remove(); $('i').append('y'); $('i').firstChild.remove(); $('j').innerHTML = '';
+</script></body></html>

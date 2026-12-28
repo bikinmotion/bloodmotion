@@ -17,7 +17,7 @@ export REF=${REF:-$SUITE/bloodmotion-refs}
 export HF=${HF:-$SUITE/blood-engine/bench/node_modules}
 export CHROME=${CHROME:-/opt/judge/chrome-headless-shell}
 
-# The version of the program, which stands in one place only.
+# The version of the program. The package.blood of each package repeats it, and tools/check says when one does not.
 version() { sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$TOP/app/doctor.blood"; }
 
 # slot <kind> <n> <command...>: runs the command once one of n places for that kind of work is free on this machine.

@@ -41,6 +41,8 @@ pub struct Doc {
     pub shadowed: bool = false
     /// Some canvas draws the elements in it, see `prints.blood`.
     pub easels: bool = false
+    /// The element whose script asks for others. `:scope` stands for it.
+    pub asks: u32 = NONE
 }
 
 pub fn Doc.new() -> Doc {

@@ -261,6 +261,7 @@ pub fn Page.style(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pi
         if p.cascade.moved { p.box_old = true; p.cascade.moved = false }
         return
     }
+    if p.deep.len() > 0 { p.cascade.rematch() }
     p.soft.clear(); p.softened.clear()
     p.deep.clear()
     p.counts[1] += 1
@@ -777,6 +778,80 @@ priv fn Page.has_sheet(p: Page, n: u32) -> bool {
     false
 }
 
+/// For a program that changes the page itself, without scripts: the markup inside `n`, one attribute, one declaration of its own style, its text.
+pub fn Page.write(mut p: Page, n: u32, html: str) {
+    p.placed.clear()
+    let t = if html.len() > 200 { p.files.take_blobs(html) } else { html }
+    if p.has_sheet(n) { p.sheet_old = true }
+    p.doc.clear(n)
+    p.doc.parse(n, t)
+    if p.has_sheet(n) { p.sheet_old = true }
+    p.touch(n)
+}
+pub fn Page.put(mut p: Page, n: u32, name: str, value: str) {
+    if p.doc.has(n, name) && name != "style" { if p.doc.attr(n, name) == value { return } }
+    p.placed.clear()
+    let old = p.doc.attr(n, name)
+    p.doc.set_attr(n, name, value)
+    p.attr_changed(n, name, old)
+}
+/// The picture of this element is another one now, though its address is the same.
+pub fn Page.reload(mut p: Page, n: u32) { p.placed.clear(); p.shifts.push(n); p.pics_old = true }
+pub fn Page.strip(mut p: Page, n: u32, name: str) {
+    if !p.doc.has(n, name) { return }
+    p.placed.clear()
+    let old = p.doc.attr(n, name)
+    p.doc.drop_attr(n, name)
+    p.attr_changed(n, name, old)
+}
+pub fn Page.dress(mut p: Page, n: u32, prop: str, value: str) {
+    p.placed.clear()
+    let list = p.doc.nodes[n.to_u64()].inline.clone()
+    put_decl(mut list, prop, value, false)
+    p.doc.restyle(n, list)
+    p.spread(n, p.asked.lookup("[style") ?? 0)
+}
+pub fn Page.words(mut p: Page, n: u32, t: str) {
+    p.placed.clear()
+    let k = p.doc.nodes[n.to_u64()].first
+    if k != NONE && t != "" { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t.clone(); p.shifts.push(n) }; return } }
+    p.doc.clear(n)
+    if t != "" { let q = p.doc.make_text(t); p.doc.append(n, q) }
+    p.touch(n)
+}
+/// Markup as new children of `up`, before one of them or behind all with NONE. Returns the first.
+pub fn Page.write_in(mut p: Page, up: u32, before: u32, html: str) -> u32 {
+    let room = p.doc.make(.Element, p.doc.nodes[up.to_u64()].tag.clone(), p.doc.nodes[up.to_u64()].svg)
+    p.doc.parse(room, html)
+    let fresh = p.doc.nodes[room.to_u64()].first
+    while p.doc.nodes[room.to_u64()].first != NONE { p.doc.insert(up, p.doc.nodes[room.to_u64()].first, before) }
+    p.placed.clear()
+    p.touch(up)
+    fresh
+}
+/// Moves a node before another one in `up`, or behind all with NONE.
+pub fn Page.move_in(mut p: Page, up: u32, n: u32, before: u32) {
+    p.placed.clear()
+    p.cascade.lose(p.doc, n)
+    p.doc.insert(up, n, before)
+    p.touch(up)
+}
+pub fn Page.remove(mut p: Page, n: u32) {
+    let up = p.doc.nodes[n.to_u64()].parent
+    if up == NONE { return }
+    p.placed.clear()
+    p.doc.detach(n)
+    p.touch(up)
+}
+/// Another text for a text node.
+pub fn Page.retext(mut p: Page, n: u32, t: str) {
+    let up = p.doc.nodes[n.to_u64()].parent
+    if up == NONE || p.doc.nodes[n.to_u64()].text == t { return }
+    p.placed.clear()
+    p.doc.nodes[n.to_u64()].text = t.clone()
+    if p.doc.nodes[up.to_u64()].svg { p.touch(up) } else { p.shifts.push(up) }
+}
+
 priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
     let op = kilat.js.num(0).to_u32()
     let n = id_arg(1)
@@ -825,7 +900,7 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             else {
                 // Counters write the same text most frames.
                 let k = p.doc.nodes[n.to_u64()].first
-                if k != NONE { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t; if !p.doc.nodes[n.to_u64()].svg { p.shifts.push(n) }; if p.doc.nodes[n.to_u64()].tag == "style" { p.sheet_old = true } }; return } }
+                if k != NONE && t != "" { if p.doc.nodes[k.to_u64()].next == NONE && p.doc.nodes[k.to_u64()].kind == .Text { if p.doc.nodes[k.to_u64()].text != t { p.doc.nodes[k.to_u64()].text = t; if !p.doc.nodes[n.to_u64()].svg { p.shifts.push(n) }; if p.doc.nodes[n.to_u64()].tag == "style" { p.sheet_old = true } }; return } }
                 p.doc.clear(n)
                 if t != "" { let q = p.doc.make_text(t); p.doc.append(n, q) }
             }
@@ -834,14 +909,14 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
         12 => kilat.js.Vm.reply_str(p.doc.inner_html(n))
         13 => { let t = kilat.js.text(2); if t.len() > 200 { t = p.files.take_blobs(t) }; if p.has_sheet(n) { p.sheet_old = true }; p.doc.clear(n); p.doc.parse(n, t); if p.has_sheet(n) { p.sheet_old = true }; p.touch(n) }
         14 => kilat.js.Vm.reply_str(p.doc.outer_html(n))
-        15 => { let list = parse_selectors(kilat.js.text(2)); if list.len() == 0 { kilat.js.Vm.reply_null() } else { if p.doc.shadowed {
+        15 => { p.doc.asks = if p.doc.nodes[n.to_u64()].kind == .Element { n } else { NONE }; let list = parse_selectors(kilat.js.text(2)); if list.len() == 0 { kilat.js.Vm.reply_null() } else { if p.doc.shadowed {
                 // A look around stays in its own tree.
                 let scope = if p.doc.nodes[n.to_u64()].tag == "kilat-shadow" { n } else { p.doc.scope(n) }
                 let all: Vec<u32> = []
                 for x in p.doc.select(n, list, false) { if p.doc.scope(x) == scope && !p.doc.nodes[x.to_u64()].tag.starts_with("kilat-") { all.push(x) } }
                 give_ids(all)
-            } else { give_ids(p.doc.select(n, list, kilat.js.num(3) == 1.0)) } } }
-        16 => { let hit = false; for s in parse_selectors(kilat.js.text(2)) { if matches(p.doc, n, s) { hit = true } }; give_bool(hit) }
+            } else { give_ids(p.doc.select(n, list, kilat.js.num(3) == 1.0)) } }; p.doc.asks = NONE }
+        16 => { p.doc.asks = n; let hit = false; for s in parse_selectors(kilat.js.text(2)) { if matches(p.doc, n, s) { hit = true } }; p.doc.asks = NONE; give_bool(hit) }
         17 => {
             let (prop, value) = (kilat.js.text(2), kilat.js.text(3))
             let strong = kilat.js.num(4) == 1.0
