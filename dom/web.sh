@@ -34,7 +34,7 @@ get() {
   u=$1; f=$2; t=$f.$$.$3; h=${1#*://}; h=${h%%[/?]*}; off=${2%/*}/off-$h; n=10; ok=
   h=${h##*@}; case $h in \[*) h=${h#\[}; h=${h%%\]*} ;; *) h=${h%:*} ;; esac
   take "$f"
-  if ! fresh "$f.til" && ! fresh "$f.no"; then
+  if ! { [ -e "$f" ] && fresh "$f.til"; } && ! fresh "$f.no"; then
     set --; if [ -s "$f" ]; then if [ -s "$f.tag" ]; then set -- -H "If-None-Match: $(cat "$f.tag")"; else set -- -z "$f"; fi; fi
     if fresh "$off"; then c=; r=6; elif [ -n "$away" ] && near "$h"; then c=403; r=0; else
       c=$(curl -sLR --compressed --proto =http,https --connect-timeout 5 --speed-limit 1 --speed-time 30 --retry 2 --retry-max-time 4 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36' -D "$t.h" -o "$t" -w '%{http_code} %{remote_ip}' "$@" -- "$u" 2> /dev/null); r=$?

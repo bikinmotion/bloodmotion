@@ -29,6 +29,8 @@ priv fn Files.kept_as(f: Files, u: str) -> str {
     "${f.web}/${mark_of(u)}$tail"
 }
 priv fn Files.fresh(f: Files, mark: str) -> bool needs { std.sys.Fs } { if (try std.sys.Fs.stat(mark)).ok() is .Some(s) { s.modified.ns > f.now } else { false } }
+/// Is a file there, and still as the web has it? When the cache is full its files go before the marks of them do.
+priv fn Files.holds(f: Files, at: str) -> bool needs { std.sys.Fs } { f.fresh("$at.til") && ((try std.sys.Fs.exists(at)).ok() ?? false) }
 
 /// Fetches all of these at the same time.
 priv fn Files.fetch(f: Files, list: Vec<str>) needs { std.sys.Fs, kilat.media.Pipe } {
@@ -49,16 +51,16 @@ fn Files.fetched(f: Files, url: str) -> Option<str> needs { std.sys.Fs, kilat.me
     if f.web == "" { return .None }
     let u = asked_as(url)
     let at = f.kept_as(u)
-    if f.fresh("$at.til") { return .Some(at) }
+    if f.holds(at) { return .Some(at) }
     if !f.fresh("$at.no") { f.fetch([u]) }
-    if f.fresh("$at.til") { .Some(at) } else { .None }
+    if f.holds(at) { .Some(at) } else { .None }
 }
 
 /// Fetches the addresses in a list at once, one in a line, before they are read one after the other.
 fn Files.ahead(f: Files, lines: str) needs { std.sys.Fs, kilat.media.Pipe } {
     if f.web == "" { return }
     let list: Vec<str> = []
-    for l in lines.split("\n") { if is_web(l) { let u = asked_as(l.clone()); let at = f.kept_as(u); if !list.contains(u) && !f.fresh("$at.til") && !f.fresh("$at.no") { list.push(u) } } }
+    for l in lines.split("\n") { if is_web(l) { let u = asked_as(l.clone()); let at = f.kept_as(u); if !list.contains(u) && !f.holds(at) && !f.fresh("$at.no") { list.push(u) } } }
     f.fetch(list)
 }
 
@@ -81,7 +83,7 @@ pub fn Files.gather(f: Files, s: str) needs { std.sys.Fs, kilat.media.Pipe } {
         // Sheets of fonts name a file for every script of the world. The few that a page needs are fetched when it does.
         if u.contains("://fonts.gstatic.com/") || list.contains(u) { continue }
         let at = f.kept_as(u)
-        if !f.fresh("$at.til") && !f.fresh("$at.no") { list.push(u) }
+        if !f.holds(at) && !f.fresh("$at.no") { list.push(u) }
     }
     f.fetch(list)
 }

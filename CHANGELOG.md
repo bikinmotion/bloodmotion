@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- **Files from the web that left a full cache are fetched again.** When the cache was full, or the disk nearly so, fonts, pictures and clips from the web were taken out of it first, because they have the date of their server. The marks that say how long a file is good for stayed, so every later film went without these files, for up to a year. Now such a file is fetched again, and the parts of old films leave the cache first.
+
 ## 0.5.0
 
 - **Windows without WSL2.** `bloodmotion.exe` runs by itself on Windows 10 and 11 on x86-64. The same line in PowerShell installs it, and it takes the place of the command that went through WSL2. It needs ffmpeg for Windows: `winget install Gyan.FFmpeg`. WebGL is drawn there by the same ANGLE and SwiftShader as on Linux. A graphics card is not used yet, and WebGPU is not drawn. Pages find the fonts of Windows, so a page that names Arial or `sans-serif` is drawn with the Arial of Windows, as in Chrome there. Emoji are Google's, as on Linux and macOS. So far it was tried on the Windows machines of GitHub, and not yet on a computer at home.
