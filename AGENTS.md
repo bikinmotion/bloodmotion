@@ -263,6 +263,32 @@ HyperFrames sets `text-rendering: geometricPrecision` on every element of a page
 - An opaque layer starts filled with its own color, one with a gradient or a hole starts empty. That decides what a soft edge mixes with.
 - The size of a layer counts each box with its rect before rounding, except where the only thing a box paints is one background.
 
+## How Skia cuts the edges of boxes, circles and clips
+
+The same upright box gets other soft edges, depending on where it comes from. `round-clips-at-fractions` and `boxes-at-fractions` hold these rules. In the first every pixel is Chrome's, in the second 200 of 338,400 are one level off. The numbers in the unit tests of `gfx/cover.blood` and `gfx/walk.blood` are Chrome's own.
+
+- **A box drawn as a box** (a CSS box, `<rect>`, `fillRect`): its sides go to the nearest 256th of a pixel. A corner gets the product of its two shares, cut down. A box that stays within one row or column loses one part (`Sides` in `gfx/cover.blood`).
+- **The stroke of a box** with sharp corners (a CSS border of one width, `<rect stroke>`, `strokeRect`) is a box with a hole. Its sides are cut down to 256ths. Where both edges of a line thinner than a pixel fall into one pixel, the line moves to the outer side of that pixel (`frame_form` in `gfx/plan.blood`).
+- **A path** goes by quarters of a row. But an upright box, also the outline of a short straight line, gives each pixel its exact share when it fits into a mask (at most 32 pixels wide and 1024 in all) and three columns or more of it show.
+- **A clip** goes by quarters of a row, whatever its shape. An upright box cuts hard on whole pixels when all of its sides lie within an eighth of one and no clip around it is soft.
+- Next to nothing (less than 8 of 255) counts as nothing, and nearly all (more than 247) as all: in the small boxes above, and in rows that are not whole for clips and for paths too large for a mask. A small path that adds up in a mask keeps such values.
+- **Curves.** Where a side turns in the middle of a row, its edge runs on to the end of that row, up to an eighth of a pixel out of the shape's box. Clips and small shapes are held inside the box, large ones are not (`held` in `gfx/walk.blood`). The box is that of the path's own points. The parts an arc is cut into can end a hair outside.
+- **Clips that only this engine makes** are no clips to Skia: the edge of a composited layer or of a wavy line. They have the edges of a box that is drawn (`drawn` of a `ClipBox`). The same goes for a side of a border without a slant, which Blink draws as a box (`boxed`).
+
+What is left comes from Chrome's tiles. It reckons in the coordinates of the tile, which begins at a multiple of 254 pixels, so the last bit of a side or a curve can be another one there. The 200 pixels are such sides. Of a circle two pixels can be 8 levels apart, which was so for 3 of 44.
+
+A side of a `border-image` that repeats is no row of pictures in Blink. It draws one piece with its gap into a tile of whole pixels, cuts that hard, and repeats the tile with smooth sampling (`dom/nine.blood`).
+
+## Where the picture of a filter ends
+
+What goes into a filter is a picture with an end, and a filter that moves it by parts of a pixel shows where that is. `shifts-in-filters` holds these rules. They were read in Skia (`SkImageFilterTypes.cpp`) and Blink (`paint_chunks_to_cc_layer.cc`) and then tried in Chrome.
+
+- The picture has room for whole units around each shape, counted in the space of the shape, and for whole pixels around those. A stroke gets room for the longest miter it could have. Where the result of a `url()` filter goes on, so does the picture (`gfx/size.blood`).
+- `feOffset` moves by the nearest whole pixels. The part of a pixel that is left fades the first row or column, but only on a side where the picture ends with its shapes.
+- A step that looks at single pixels never sees that fading: `feBlend`, `feComposite`, `feGaussianBlur`, `feMorphology`, `feConvolveMatrix`, the lights, and the map of `feDisplacementMap`. `feMerge`, `feTile`, the source of `feDisplacementMap` and the end of the filter draw their input, and that shows it (`take` and `take_drawn` in `gfx/loom.blood`).
+- A step that cuts the moved picture has it drawn first, so there it shows as well: the lower picture of `out`, the upper one of `atop` (`Loom.pair`). The tiles of Chrome cut too, which is not copied.
+- A turned or slanted filter has an empty row all around its source. Without that its edge would be soft twice.
+
 ## How Chrome times animations
 
 `animate` in `dom/style.blood` does this for stylesheets, `_at` in `prelude.js` for `element.animate`. Measured with pages in the browser itself, and with whole films of HyperFrames.
@@ -340,6 +366,7 @@ HTML and CSS
 - `text-wrap: pretty` was measured, not read: 5 of 508 paragraphs break elsewhere (`wrap-pretty`)
 - 3D matrix interpolation in `@keyframes`
 - `none` in a stop of a gradient counts as 0. Chrome takes the channel of the next stop. `getComputedStyle` gives `oklch()`, `color()` and `color-mix()` as `rgba()`
+- `overflow: hidden` inside `overflow: hidden` with nothing drawn between them is one clip in Chrome, and so is an `<svg>` in an `<svg>`. Here each of them cuts, so an edge that both have at a fraction of a pixel is up to 64 levels fainter
 - Chrome 158: the soft edge of a clip to the content box inside round corners is a little smaller than ours, and dashed or double borders with a `corner-shape` are cut elsewhere (`corner-shapes`)
 - `margin-trim` and `text-decoration-inset`, which are new in Chrome 158
 - a padding in percent on a box as wide as what it holds counts for nothing in that width. `getComputedStyle` calls the `display` of a flex item `inline` when it was that before

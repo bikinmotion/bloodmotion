@@ -185,10 +185,18 @@ fn arc_part(a: Dot, b: Dot, c: Dot, w: f32, depth: u32, mut out: Vec<Mono>) {
         return
     }
     let (p, q, half) = cut_conic(a, b, c, w)
-    let m = Dot.mix(p, q, 0.5)
+    let k = 1.0 / (1.0 + w)
+    let m = Dot { x: (a.x + 2.0 * (w * b.x) + c.x) * k * 0.5, y: (a.y + 2.0 * (w * b.y) + c.y) * k * 0.5 }
+    // Where rounding puts a point past an end, the parts would turn. Skia takes the end then.
+    if amid(a.y, b.y, c.y) {
+        if !amid(a.y, m.y, c.y) { m.y = if std.f32.abs(m.y - a.y) < std.f32.abs(m.y - c.y) { a.y } else { c.y } }
+        if !amid(a.y, p.y, m.y) { p.y = a.y }
+        if !amid(m.y, q.y, c.y) { q.y = c.y }
+    }
     arc_part(a, p, m, half, depth - 1, mut out)
     arc_part(m, q, c, half, depth - 1, mut out)
 }
+fn amid(a: f32, b: f32, c: f32) -> bool { (a - b) * (c - b) <= 0.0 }
 
 /// Appends the edges of a rounded box, clockwise in its own space, or the other way round when `back`.
 fn outline_box(raw: RRect, m: kilat.geom.Mat, back: bool, mut out: Vec<Mono>) {
@@ -236,6 +244,16 @@ test "a curve that turns is parted at the turn" {
         sum += s.y1 - s.y0
     }
     assert low == 10.0 && sum == 0.0 && segs.len() >= 4
+}
+test "no part of an arc turns back" {
+    // Rounding puts some handles a hair past the end of their arc. Each quarter has to stay one run down or up.
+    for i in 0..400 {
+        let (x, r) = (i.to_f32() * 1.7, 4.0 + (i % 60).to_f32() * 0.5)
+        let list: Vec<Mono> = []
+        arc(Dot { x, y: x + r }, Dot { x, y: x }, Dot { x: x + r, y: x }, kilat.geom.QUARTER, mut list)
+        assert list.len() == 1 << conic_depth(Dot { x, y: x + r }, Dot { x, y: x }, Dot { x: x + r, y: x }, kilat.geom.QUARTER, 1.0).to_u64()
+        for m in list { assert m.a.y >= m.b.y && m.b.y >= m.c.y }
+    }
 }
 test "the edges of a rounded box close" {
     for back in [false, true] {

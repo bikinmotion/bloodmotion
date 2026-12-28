@@ -40,6 +40,8 @@ pub struct Stroke {
     /// Empty for a solid line. The caller has already doubled an odd list.
     pub dash: Vec<f32> = []
     pub dash_offset: f32 = 0.0
+    /// How far out of its path a browser lets it reach, when that is known.
+    pub room: Option<f32> = .None
 }
 
 /// How a shape or a layer lands on what is below it. `Over` to `Luminosity` are the CSS blend modes. The rest are canvas and mask operators.
@@ -141,8 +143,9 @@ pub struct Glyph { pub outline: u32, pub x: f32, pub y: f32 }
 
 @derive(Eq)
 pub enum Op {
-    Fill { path: kilat.geom.Path, even_odd: bool, mat: kilat.geom.Mat, paint: Paint, blend: Blend }
-    Line { path: kilat.geom.Path, stroke: Stroke, mat: kilat.geom.Mat, paint: Paint, blend: Blend }
+    /// `boxed`: the path is an upright box from the start and no path that turned out to be one. Skia gives those other edges.
+    Fill { path: kilat.geom.Path, even_odd: bool, mat: kilat.geom.Mat, paint: Paint, blend: Blend, boxed: bool = false }
+    Line { path: kilat.geom.Path, stroke: Stroke, mat: kilat.geom.Mat, paint: Paint, blend: Blend, boxed: bool = false }
     Box { rect: RRect, mat: kilat.geom.Mat, paint: Paint }
     /// The ring between two rounded boxes (a CSS border of one color).
     Ring { outer: RRect, inner: RRect, mat: kilat.geom.Mat, paint: Paint }
@@ -155,7 +158,8 @@ pub enum Op {
     Shadow { rect: RRect, hole: RRect, sigma: f32, inset: bool, color: Color, mat: kilat.geom.Mat }
     /// `crisp` keeps or drops whole pixels, by their centers.
     Clip { path: kilat.geom.Path, even_odd: bool, mat: kilat.geom.Mat, crisp: bool = false }
-    ClipBox { rect: RRect, mat: kilat.geom.Mat }
+    /// `drawn`: what is inside ends here by itself, as one drawing or as a layer that the compositor of a browser cuts. Skia has another way with parts of pixels there than at a clip.
+    ClipBox { rect: RRect, mat: kilat.geom.Mat, drawn: bool = false }
     Push { layer: Layer }
     /// Ends the last `Clip`, `ClipBox` or `Push`.
     Pop

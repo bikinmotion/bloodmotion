@@ -182,12 +182,26 @@ fn Loom.pour(mut l: Loom, k: u64, move step: Tone, linear: bool) -> u64 {
     let (at, pad, thin, slow) = (l.strands[r].at, l.strands[r].pad, l.strands[r].thin, l.strands[r].slow)
     l.lay(Strand { yarn: .Same { a: r }, at, pad, linear, thin, slow, tail: move tail })
 }
-/// The strand of an input with all its color steps done.
+/// The strand of an input with all its color steps done, for a step that looks at single pixels. Those do not see the parts of a pixel that a shift left at the edges.
 fn Loom.take(mut l: Loom, i: i32, linear: bool, mut s: Store) -> u64 needs { std.tasks.Tasks } {
     let n = l.nodes.len()
     let place = (if i == SOURCE { n } else if i == SOURCE_ALPHA { n + 1 } else { i.to_u64() }) * 2 + (if linear { 1u64 } else { 0u64 })
     if l.taken[place] != UNLAID { return l.taken[place].to_u64() }
     let k = l.read(i, linear, mut s)
+    if l.parted(k) {
+        let t = l.strands[l.root(k)].clone()
+        match t.yarn {
+            .Held { from, own, .. } => { t.yarn = .Held { from, own, x: STAYS, y: STAYS }; t.at = own }
+            .Film { i, own, .. } => { t.yarn = .Film { i, own, x: STAYS, y: STAYS }; t.at = own }
+            _ => ()
+        }
+        let own = t.at.meet(l.strands[k].inner())
+        t.at = eights(own)
+        t.pad = t.at.x1 - own.x1
+        t.linear = l.strands[k].linear
+        t.tail = l.strands[k].tail.clone()
+        k = l.lay(move t)
+    }
     k = l.settled(k)
     if i >= 0 && l.on_kept(k) {
         // The color steps on a kept picture are kept as well.
@@ -196,6 +210,28 @@ fn Loom.take(mut l: Loom, i: i32, linear: bool, mut s: Store) -> u64 needs { std
     }
     l.taken[place] = k.to_u32()
     k
+}
+/// The same for a step that draws its input as it is.
+fn Loom.take_drawn(mut l: Loom, i: i32, linear: bool, mut s: Store) -> u64 needs { std.tasks.Tasks } {
+    let k = l.read(i, linear, mut s)
+    if l.parted(k) { l.settled(k) } else { l.take(i, linear, mut s) }
+}
+/// The two inputs of a step and the box of its result: nothing shows outside the first input when `first`, or outside the second when `second`.
+/// A shifted picture that this box cuts is drawn before it is looked at, and then its parts of a pixel do show.
+fn Loom.pair(mut l: Loom, n: FilterNode, first: bool, second: bool, mut s: Store) -> (u64, u64, Area) needs { std.tasks.Tasks } {
+    let (a, b) = (l.take(n.a, n.linear, mut s), l.take(n.b, n.linear, mut s))
+    let (p, q) = (l.strands[a].inner(), l.strands[b].inner())
+    let all = if first && second { p.meet(q) } else if first { p } else if second { q } else { p.join(q) }
+    if first != second {
+        let k = l.read(if first { n.b } else { n.a }, n.linear, mut s)
+        let on = match l.strands[l.root(k)].yarn { .Held { own, x, y, .. } => touched(own, x, y), .Film { own, x, y, .. } => touched(own, x, y), _ => all }
+        if l.parted(k) && !on.covers(all) && !all.covers(on) { if first { b = l.settled(k) } else { a = l.settled(k) } }
+    }
+    (a, b, all)
+}
+/// Did a shift leave parts of a pixel at the edges of a strand?
+fn Loom.parted(l: Loom, k: u64) -> bool {
+    match l.strands[l.root(k)].yarn { .Held { x, y, .. } => x != STAYS || y != STAYS, .Film { x, y, .. } => x != STAYS || y != STAYS, _ => false }
 }
 fn Loom.settled(mut l: Loom, k: u64) -> u64 {
     if l.strands[k].tail.len() == 0 { return k }
@@ -226,7 +262,7 @@ fn Loom.node(mut l: Loom, i: u64, mut s: Store) -> u64 needs { std.tasks.Tasks }
     let n = l.nodes[i].clone()
     let all = if l.keys[i] != 0 { l.wide } else { l.far }
     let bound = if n.crop.len() == 4 { all.meet(map_out(n.crop, l.own)) } else { all }
-    let k = l.step(n, i.to_i32(), bound, mut s)
+    let k = l.step(n, bound, mut s)
     let at = l.strands[k].at
     if !bound.covers(at) {
         let part = at.meet(bound)
@@ -236,7 +272,8 @@ fn Loom.node(mut l: Loom, i: u64, mut s: Store) -> u64 needs { std.tasks.Tasks }
         }
     }
     if still { let key = l.keys[i]; k = l.keep(k, key, mut s) }
-    if l.plain && !l.strands[k].at.empty() {
+    // What a shift left at the edges has to wait, since only some steps see it.
+    if l.plain && !l.strands[k].at.empty() && !l.parted(k) {
         let r = l.root(k)
         let own = l.strands[r].inner()
         let want = looks_at(l.strands[k].tail, EVERY)
@@ -269,7 +306,7 @@ fn Loom.kept(mut l: Loom, slot: u64, s: Store) -> u64 {
     l.lay(Strand { yarn: .Held { from: .Kept { slot }, own: Area { x1: at.x1 - m.pad, ..at }, x: STAYS, y: STAYS }, at, pad: m.pad, linear: m.linear, tail: m.tail.clone() })
 }
 
-fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> u64 needs { std.tasks.Tasks } {
+fn Loom.step(mut l: Loom, n: FilterNode, bound: Area, mut s: Store) -> u64 needs { std.tasks.Tasks } {
     let (own, sx, sy) = (l.own, l.sx, l.sy)
     match n.op {
         .Matrix { m } => {
@@ -287,13 +324,7 @@ fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> 
             let (a, slow) = (l.root(a), l.strands[a].slow)
             l.over(.Table { a, lut: lut.clone() }, bound, n.linear, false, slow)
         }
-        .Offset { dx, dy } => {
-            // Seen in Chrome where the shifted picture is combined with another one, as in an edge cut out of a shape.
-            let mixed = false
-            for later in l.nodes { match later.op { .Mix { .. } => { if later.a == at || later.b == at { mixed = true } }, _ => () } }
-            let a = l.read(n.a, n.linear, mut s)
-            if mixed { l.shift(a, short_step(dx * own.a), short_step(dy * own.d), s) } else { l.shift(a, dx * own.a, dy * own.d, s) }
-        }
+        .Offset { dx, dy } => { let a = l.read(n.a, n.linear, mut s); l.shift(a, dx * own.a, dy * own.d, s) }
         .Flood { color } => l.over(.Flood { color: premul(color) }, bound, false, false, false)
         .Turbulence { fx, fy, octaves, seed, fractal, stitch } => {
             // Chrome cuts the size of a tile to whole pixels.
@@ -303,11 +334,8 @@ fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> 
             l.over(.Noise { i }, bound, n.linear, false, true)
         }
         .Mix { blend } => {
-            let a = l.take(n.a, n.linear, mut s)
-            let b = l.take(n.b, n.linear, mut s)
-            let (p, q) = (l.strands[a].at, l.strands[b].at)
             // Of a stencil only what both cover is left, and of a hole only what is above.
-            let all = if blend == .SrcIn { p.meet(q) } else if blend == .SrcOut { p } else { p.join(q) }
+            let (a, b, all) = l.pair(n, blend == .SrcIn || blend == .SrcOut, blend == .SrcIn || blend == .SrcAtop, mut s)
             let floats = blend == .Over || blend == .SrcIn || blend == .SrcOut || blend == .Screen
             let thin = floats && l.strands[a].thin && l.strands[b].thin
             let slow = l.strands[a].slow || l.strands[b].slow
@@ -315,25 +343,25 @@ fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> 
             l.over(if floats { .Mixed { a, b, how: blend } } else { .Put { a, b, how: blend } }, all, n.linear, thin, slow)
         }
         .Arithmetic { k1, k2, k3, k4 } => {
-            let a = l.take(n.a, n.linear, mut s)
-            let b = l.take(n.b, n.linear, mut s)
-            let all = if k4 > 0.0 { bound } else { l.strands[a].at.join(l.strands[b].at) }
+            let (a, b, both) = l.pair(n, k3 == 0.0 && k4 <= 0.0, k2 == 0.0 && k4 <= 0.0, mut s)
+            let all = if k4 > 0.0 { bound } else { both }
             let slow = l.strands[a].slow || l.strands[b].slow
             let (a, b) = (l.root(a), l.root(b))
             l.over(.Sum { a, b, k: [k1, k2, k3, k4] }, all, n.linear, false, slow)
         }
         .Merge { more } => {
-            let parts: Vec<u64> = [l.take(n.a, n.linear, mut s), l.take(n.b, n.linear, mut s)]
-            for i in more { parts.push(l.take(i, n.linear, mut s)) }
+            let parts: Vec<u64> = [l.take_drawn(n.a, n.linear, mut s), l.take_drawn(n.b, n.linear, mut s)]
+            for i in more { parts.push(l.take_drawn(i, n.linear, mut s)) }
             let all = NOWHERE
             for p in parts { all = all.join(l.strands[p].at) }
             l.stack(parts, all, n.linear)
         }
         .DropShadow { dx, dy, sx: a, sy: b, color } => {
-            let k = l.take(n.a, n.linear, mut s)
+            let k = l.take_drawn(n.a, n.linear, mut s)
+            let under = if a == 0.0 && b == 0.0 { k } else { l.take(n.a, n.linear, mut s) }
             let (x, y) = (dx * own.a, dy * own.d)
             let ink = if n.linear { Color { r: to_linear(color.r), g: to_linear(color.g), b: to_linear(color.b), a: color.a } } else { color }
-            let alpha = l.film(k, s)
+            let alpha = l.film(under, s)
             let f = l.films[alpha].blur(a * sx, b * sy, bound.shift(-floor_px(x), -floor_px(y)).grow(1, 1))
             let on = l.strands[k].at
             if f.at.empty() { return l.stack([k], on.meet(bound), n.linear) }
@@ -358,7 +386,7 @@ fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> 
             l.hold(move p)
         }
         .Displace { scale, x, y } => {
-            let a = l.take(n.a, n.linear, mut s)
+            let a = l.take_drawn(n.a, n.linear, mut s)
             let b = l.take(n.b, n.linear, mut s)
             let part = l.strands[a].at.grow(ceil_px(std.f32.abs(scale) * sx * 0.5), ceil_px(std.f32.abs(scale) * sy * 0.5)).meet(bound)
             if part.empty() { return l.void(n.linear) }
@@ -382,7 +410,7 @@ fn Loom.step(mut l: Loom, n: FilterNode, at: i32, bound: Area, mut s: Store) -> 
             l.hold(move p)
         }
         .Tile { x, y, w, h } => {
-            let a = l.take(n.a, n.linear, mut s)
+            let a = l.take_drawn(n.a, n.linear, mut s)
             let i = l.whole(a, s)
             let p = l.held[i].tiled(map_out([x, y, w, h], own), bound)
             l.hold(move p)

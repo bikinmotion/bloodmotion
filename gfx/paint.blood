@@ -230,9 +230,10 @@ fn scan_form(plan: Plan, s: Store, f: Form, at: Area, mut a: Accum, mut c: Cover
         .Walk { i } => scan_walk(plan.walks[i], plan.rungs, at, mut a.walk, mut c)
         .Crisp { from, to } => scan_crisp(plan.segs[from..to], at, mut c)
         .Hair { from, to, share } => scan_hair(plan.segs[from..to], share, at, mut c)
-        .Box { x0, y0, x1, y1 } => scan_box(x0, y0, x1, y1, at, mut c)
+        .Box { x0, y0, x1, y1, edge } => scan_box(x0, y0, x1, y1, edge, at, mut c)
+        .Frame { all, hole } => scan_frame(all, hole, at, mut c)
         .Shade { i } => scan_shade(s.keep.slots[plan.shades[i].slot.to_u64()], plan.shades[i], at, mut c)
-        _ => scan_box(at.x0.to_f32(), at.y0.to_f32(), at.x1.to_f32(), at.y1.to_f32(), at, mut c)
+        _ => scan_box(at.x0.to_f32(), at.y0.to_f32(), at.x1.to_f32(), at.y1.to_f32(), .Path, at, mut c)
     }
 }
 

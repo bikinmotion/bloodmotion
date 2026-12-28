@@ -14,7 +14,9 @@ enum Form {
     Crisp { from: u64, to: u64 }
     /// Hairlines along `Plan.segs[from..to]`.
     Hair { from: u64, to: u64, share: f32 }
-    Box { x0: f32, y0: f32, x1: f32, y1: f32 }
+    Box { x0: f32, y0: f32, x1: f32, y1: f32, edge: Edge = .Path }
+    /// The stroke of an upright box: all of it but the hole.
+    Frame { all: Sides, hole: Sides }
     /// `Plan.stamps[from..to]`, one after the other.
     Stamps { from: u64, to: u64 }
     /// `Plan.shades[i]`.
@@ -43,6 +45,8 @@ struct Cmd {
     /// Where the step hides everything below it.
     solid: Area
     depth: u32
+    /// The room it has in a picture of its own, clipped or not.
+    sheet: Area
 }
 
 /// One clip inside another (`up`). `hard` when some clip on the way up is more than an area. `out` keeps the outside.
@@ -65,12 +69,12 @@ const SPARE: u64 = 64000000
 @derive(Copy)
 enum Open { Clip { back: u64 }, Layer { cmd: u64, back: u64 } }
 
-/// `fade` is an opacity that goes straight into the next ink. `ground` is what lies below the first step.
-struct Planner { plan: Plan, open: Vec<Open>, clip: u64, depth: u32, jobs: Vec<Job>, fade: f32, lens: Lens, ground: u32 }
+/// `fade` is an opacity that goes straight into the next ink. `ground` is what lies below the first step. `sheet` is the room for the next one, when it goes by more than its form.
+struct Planner { plan: Plan, open: Vec<Open>, clip: u64, depth: u32, jobs: Vec<Job>, fade: f32, lens: Lens, ground: u32, sheet: Option<Area> }
 
 fn Planner.new(view: Area, lens: Lens, ground: u32) -> Planner {
     let root = Clip { up: 0, form: .Whole, out: false, area: view, hard: false, key: 0 }
-    Planner { plan: Plan { cmds: [], clips: [root], segs: [], rungs: [], walks: [], stamps: [], shades: [], grads: [], texs: [] }, open: [], clip: 0, depth: 0, jobs: [], fade: 1.0, lens, ground }
+    Planner { plan: Plan { cmds: [], clips: [root], segs: [], rungs: [], walks: [], stamps: [], shades: [], grads: [], texs: [] }, open: [], clip: 0, depth: 0, jobs: [], fade: 1.0, lens, ground, sheet: .None }
 }
 fn Planner.room(p: Planner) -> Area { p.plan.clips[p.clip].area }
 
@@ -161,33 +165,46 @@ fn Planner.op(mut p: Planner, op: Op, mut s: Store) {
     match op {
         .Clip { path, even_odd, mat, crisp } => {
             let mat = p.lens.of(mat)
-            let form = if crisp { p.crisp(path, mat) } else { p.trace(path, mat, even_odd) }
+            let form = if crisp { p.crisp(path, mat) } else { p.soft_clip(path, mat, even_odd) }
             p.clip_to(form, false, key)
         }
-        .ClipBox { rect, mat } => {
+        .ClipBox { rect, mat, drawn } => {
             let mat = p.lens.of(mat)
-            let form = p.boxed(rect, mat)
+            let form = if drawn { p.boxed(rect, mat) } else if rect.square() && upright(mat) {
+                let path = kilat.geom.Path.new()
+                trace_box(rect, false, mut path)
+                p.soft_clip(path, mat, false)
+            } else { let round = p.boxed(rect, mat); p.in_runs(round) }
             p.clip_to(form, false, key)
         }
         .Push { layer } => p.push(byte_of(clamp01(layer.opacity)), layer.blend, layer.luma, layer.sum, key)
-        _ => if !room.empty() { p.shape(op, key, mut s) }
+        _ => if !room.empty() {
+            if p.depth > 0 || !p.lens.same { p.sheet = sheet_of(op, p.lens) }
+            p.shape(op, key, mut s)
+            p.sheet = .None
+        }
     }
 }
 fn Planner.shape(mut p: Planner, op: Op, key: u64, mut s: Store) {
     match op {
-        .Fill { path, even_odd, mat, paint, blend } => {
+        .Fill { path, even_odd, mat, paint, blend, boxed } => {
             let mat = p.lens.of(mat)
             if p.ink(paint, mat, blend, mut s) is .Some(ink) {
-                let form = p.trace(path, mat, even_odd)
-                // Skia finds the paths that are plain rects, and gives their edges the exact share of a pixel.
-                if upright(mat) { if as_rect(path) is .Some(r) { form = box_form(r, mat) } }
+                let form = p.filled_path(path, mat, even_odd, boxed)
                 p.draw(form, ink, blend, key)
                 if form is .Box { x0, y0, x1, y1 } { p.hide_inside(RRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, kilat.geom.Mat.id()) }
             }
         }
-        .Line { path, stroke, mat, paint, blend } => {
+        .Line { path, stroke, mat, paint, blend, boxed } => {
             let mat = p.lens.of(mat)
             if stroke.width <= 0.0 { return }
+            // Skia strokes a box with sharp corners in one go, however thin.
+            if boxed && upright(mat) && stroke.join == .Miter && stroke.miter >= 1.4142135 && stroke.dash.len() == 0 {
+                if as_rect(path) is .Some(r) {
+                    if p.ink(paint, mat, blend, mut s) is .Some(ink) { p.draw(frame_form(r, stroke.width, mat), ink, blend, key) }
+                    return
+                }
+            }
             if thin(stroke.width, mat) is .Some(share) {
                 let from = p.plan.segs.len()
                 hair_path(path, stroke, mat, mut p.plan.segs)
@@ -195,7 +212,7 @@ fn Planner.shape(mut p: Planner, op: Op, key: u64, mut s: Store) {
                 return
             }
             if p.ink(paint, mat, blend, mut s) is .Some(ink) {
-                let form = p.trace(stroke_path(path, stroke, std.f32.max(hypot(mat.a, mat.b), hypot(mat.c, mat.d))), mat, false)
+                let form = p.filled_path(stroke_path(path, stroke, std.f32.max(hypot(mat.a, mat.b), hypot(mat.c, mat.d))), mat, false, false)
                 p.draw(form, ink, blend, key)
             }
         }
@@ -208,12 +225,10 @@ fn Planner.shape(mut p: Planner, op: Op, key: u64, mut s: Store) {
                 return
             }
             if p.ink(paint, mat, .Over, mut s) is .Some(ink) {
-                if outer.square() && inner.square() && upright(mat) && even_ring(outer, inner) {
-                    // The same width all around makes it the stroke of a box, and that is exact where a path goes by quarters of a pixel.
-                    p.clip_to(box_form(inner, mat), true, key)
-                    p.draw(box_form(outer, mat), ink, .Over, key)
-                    p.pop()
-                } else { p.draw(p.frame(outer, inner, mat), ink, .Over, key) }
+                // The same width all around makes it the stroke of a box.
+                let width = inner.x - outer.x
+                let form = if outer.square() && inner.square() && upright(mat) && even_ring(outer, inner) { frame_form(outer.inset(width * 0.5), width, mat) } else { p.frame(outer, inner, mat) }
+                p.draw(form, ink, .Over, key)
             }
         }
         .Box { rect, mat, paint } => {
@@ -272,23 +287,30 @@ fn Planner.crisp(mut p: Planner, path: kilat.geom.Path, mat: kilat.geom.Mat) -> 
 fn Planner.trace(mut p: Planner, path: kilat.geom.Path, mat: kilat.geom.Mat, even_odd: bool) -> Form {
     let list: Vec<Mono> = []
     flatten(path, mat, mut list)
-    p.filled(list, even_odd, kilat.geom.Mat.affine(mat) && convex(path, mat), path.pts.len() / 2)
+    p.filled(list, path_area(path, mat, list), even_odd, kilat.geom.Mat.affine(mat) && convex(path, mat), path.pts.len() / 2)
 }
-/// The form of a shape with these edges and that many points.
-fn Planner.filled(mut p: Planner, list: [Mono], even_odd: bool, convex: bool, points: u64) -> Form {
+/// The form of a shape with these edges and that many points, all of them in `box`.
+fn Planner.filled(mut p: Planner, list: [Mono], box: Area, even_odd: bool, convex: bool, points: u64) -> Form {
     let segs: Vec<Seg> = []
     if list.len() <= 8 {
         cut_lines(list, mut segs)
-        if upright_box(segs) is .Some(form) { return form }
+        if upright_box(segs) is .Some(form) { return if in_mask(p.reach(form)) { form } else { p.in_runs(form) } }
         segs.clear()
     }
-    if walk_of(list, even_odd, convex, points, mut p.plan.rungs) is .Some(w) {
+    if walk_of(list, box, even_odd, convex, points, mut p.plan.rungs) is .Some(w) {
         p.plan.walks.push(w)
         return .Walk { i: p.plan.walks.len() - 1 }
     }
     let from = p.plan.segs.len()
     cut_lines(list, mut p.plan.segs)
     .Path { from, to: p.plan.segs.len(), even_odd }
+}
+/// Whether Skia adds a path of this size up in a mask: 32 pixels wide and 1024 in all, in rows of whole fours.
+fn in_mask(a: Area) -> bool { a.w() <= 32 && (a.w() + 3) / 4 * 4 * a.h() <= 1024 }
+/// The form as it adds up in runs. Every clip does, however small it is.
+fn Planner.in_runs(mut p: Planner, form: Form) -> Form {
+    if form is .Walk { i } { p.plan.walks[i].small = false; p.plan.walks[i].held = true }
+    if form is .Box { x0, y0, x1, y1, .. } { .Box { x0, y0, x1, y1, edge: .Large } } else { form }
 }
 /// The box two edges enclose when they are upright and face each other.
 fn upright_box(segs: [Seg]) -> Option<Form> {
@@ -310,41 +332,103 @@ fn Planner.boxed(mut p: Planner, rect: RRect, mat: kilat.geom.Mat) -> Form {
         trace_box(rect, false, mut path)
         kilat.geom.Mat.affine(mat) && convex(path, mat)
     }
-    p.filled(list, false, round, 13)
+    p.filled(list, box_area(rect, mat, list), false, round, 13)
 }
 /// What lies between two boxes.
 fn Planner.frame(mut p: Planner, outer: RRect, inner: RRect, mat: kilat.geom.Mat) -> Form {
     let list: Vec<Mono> = []
     outline_box(outer, mat, false, mut list)
     outline_box(inner, mat, true, mut list)
-    p.filled(list, false, false, 26)
+    p.filled(list, box_area(outer, mat, list), false, false, 26)
 }
 
-/// The rect a path draws when it is one closed run around four corners, each exactly in line with the next.
-fn as_rect(path: kilat.geom.Path) -> Option<RRect> {
-    let n = path.pts.len()
-    if n != 8 && n != 10 { return .None }
-    for i in 0..path.verbs.len() {
-        let k = path.verbs[i]
-        let fits = if i == 0 { k == kilat.geom.MOVE } else { k == kilat.geom.LINE || (k == kilat.geom.CLOSE && i + 1 == path.verbs.len()) }
-        if !fits { return .None }
+/// The form of a filled path. Skia finds plain boxes among those it would add up in a mask, and gives their sides the exact share of each pixel
+/// when three pixels show side by side. Larger and thinner ones go by quarters of a row, as any path.
+fn Planner.filled_path(mut p: Planner, path: kilat.geom.Path, mat: kilat.geom.Mat, even_odd: bool, boxed: bool) -> Form {
+    if upright(mat) {
+        if as_rect(path) is .Some(r) {
+            let f = box_form(r, mat)
+            if boxed { return f }
+            let all = p.reach(f)
+            if in_mask(all) && all.meet(p.room()).w() >= 3 && f is .Box { x0, y0, x1, y1 } { return .Box { x0, y0, x1, y1, edge: .Small } }
+        }
     }
-    let q = path.pts
-    if n == 10 && (q[8] != q[0] || q[9] != q[1]) { return .None }
-    let flat = q[1] == q[3] && q[2] == q[4] && q[5] == q[7] && q[6] == q[0]
-    let tall = q[0] == q[2] && q[3] == q[5] && q[4] == q[6] && q[7] == q[1]
-    if !flat && !tall { return .None }
-    let (x, y) = (std.f32.min(q[0], q[4]), std.f32.min(q[1], q[5]))
-    let (w, h) = (std.f32.max(q[0], q[4]) - x, std.f32.max(q[1], q[5]) - y)
-    if w <= 0.0 || h <= 0.0 { return .None }
-    .Some(RRect { x, y, w, h })
+    p.trace(path, mat, even_odd)
 }
+/// The form of a clip. Skia takes a box for whole pixels when each of its sides lies within an eighth of one, unless something around it has a soft edge already.
+fn Planner.soft_clip(mut p: Planner, path: kilat.geom.Path, mat: kilat.geom.Mat, even_odd: bool) -> Form {
+    if upright(mat) && !p.softened() {
+        if as_rect(path) is .Some(r) {
+            if box_form(r, mat) is .Box { x0, y0, x1, y1 } && near_whole(x0) && near_whole(y0) && near_whole(x1) && near_whole(y1) {
+                return .Box { x0: std.f32.floor(x0 + 0.5), y0: std.f32.floor(y0 + 0.5), x1: std.f32.floor(x1 + 0.5), y1: std.f32.floor(y1 + 0.5) }
+            }
+        }
+    }
+    let form = p.trace(path, mat, even_odd)
+    p.in_runs(form)
+}
+fn near_whole(v: f32) -> bool { let w = v + 0.125; w - std.f32.floor(w) < 0.25 }
+fn Planner.softened(p: Planner) -> bool {
+    let k = p.clip
+    while k != 0 {
+        let c = p.plan.clips[k]
+        // The edge of a drawing comes after everything in it.
+        let drawn = c.form is .Box { edge, .. } && edge == .Box
+        if !drawn && !(c.form is .Crisp { .. }) && !on_grid(c.form) { return true }
+        k = c.up
+    }
+    false
+}
+
+/// The rect a path draws when it is one run along four upright sides. As in Skia, it may begin in the middle of a side and stop on the way, and points it only moves to do not count.
+fn as_rect(path: kilat.geom.Path) -> Option<RRect> {
+    let q = path.pts
+    let ways: Vec<u32> = []
+    // The first point of the run, the last one, and the one after the current step.
+    let (first, last, k, over) = (0u64, 0u64, 0u64, false)
+    for v in path.verbs {
+        if v == kilat.geom.CLOSE { over = over || ways.len() > 0; continue }
+        k += 2
+        if v == kilat.geom.MOVE { if ways.len() == 0 { first = k - 2; last = first } else { over = true }; continue }
+        if v != kilat.geom.LINE || over || !step_on(q, last, k - 2, mut ways) || ways.len() > 4 { return .None }
+        last = k - 2
+    }
+    if ways.len() < 3 || !step_on(q, last, first, mut ways) { return .None }
+    let n = ways.len()
+    if n > 5 || n < 4 || (n == 5 && ways[4] != ways[0]) || ways[0] ^ ways[2] != 2 || ways[1] ^ ways[3] != 2 { return .None }
+    let (x0, y0, x1, y1) = (q[first], q[first + 1], q[first], q[first + 1])
+    let i = first
+    while i <= last { x0 = std.f32.min(x0, q[i]); y0 = std.f32.min(y0, q[i + 1]); x1 = std.f32.max(x1, q[i]); y1 = std.f32.max(y1, q[i + 1]); i += 2 }
+    .Some(RRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+}
+/// Notes which way a line goes when it turns. False for a slant.
+priv fn step_on(q: Vec<f32>, a: u64, b: u64, mut ways: Vec<u32>) -> bool {
+    let (x, y) = (q[b] - q[a], q[b + 1] - q[a + 1])
+    if x != 0.0 && y != 0.0 { return false }
+    if x == 0.0 && y == 0.0 { return true }
+    let way: u32 = if x > 0.0 { 1 } else if x < 0.0 { 3 } else if y > 0.0 { 0 } else { 2 }
+    if ways.len() == 0 || ways[ways.len() - 1] != way { ways.push(way) }
+    true
+}
+/// The stroke of an upright box. Where both edges of one that is thinner than a pixel fall into the same pixel, it moves to the outer side of that.
+fn frame_form(b: RRect, width: f32, m: kilat.geom.Mat) -> Form {
+    let .Box { x0, y0, x1, y1, .. } = box_form(b, m) else { return .Whole }
+    let (w, h) = (std.f32.abs(width * m.a + width * m.c), std.f32.abs(width * m.b + width * m.d))
+    let (rx, ry) = (w * 0.5, h * 0.5)
+    let all = Sides { l: down8(x0 - rx), t: down8(y0 - ry), r: down8(x1 + rx), b: down8(y1 + ry) }
+    let hole = Sides { l: down8(x0 + (w - rx)), t: down8(y0 + (h - ry)), r: down8(x1 - (w - rx)), b: down8(y1 - (h - ry)) }
+    if w >= 1.0 && h >= 1.0 { return .Frame { all, hole } }
+    let ((al, hl), (at, ht), (hr, ar), (hb, ab)) = (within(all.l, hole.l), within(all.t, hole.t), within(hole.r, all.r), within(hole.b, all.b))
+    .Frame { all: Sides { l: al, t: at, r: ar, b: ab }, hole: Sides { l: hl, t: ht, r: hr, b: hb } }
+}
+fn within(a: i32, b: i32) -> (i32, i32) { if a >> 8 == b >> 8 { (a - (a & 255), b - (a & 255)) } else { (a, b) } }
+fn down8(v: f32) -> i32 { dot8(std.f32.max(-FAR, std.f32.min(FAR, v))) }
 fn box_form(b: RRect, m: kilat.geom.Mat) -> Form {
     let xa = kilat.geom.Mat.x(m, b.x, b.y)
     let ya = kilat.geom.Mat.y(m, b.x, b.y)
     let xb = kilat.geom.Mat.x(m, b.x + b.w, b.y + b.h)
     let yb = kilat.geom.Mat.y(m, b.x + b.w, b.y + b.h)
-    .Box { x0: std.f32.min(xa, xb), y0: std.f32.min(ya, yb), x1: std.f32.max(xa, xb), y1: std.f32.max(ya, yb) }
+    .Box { x0: std.f32.min(xa, xb), y0: std.f32.min(ya, yb), x1: std.f32.max(xa, xb), y1: std.f32.max(ya, yb), edge: .Box }
 }
 
 fn Planner.reach(p: Planner, form: Form) -> Area { p.plan.reach(form, p.room()) }
@@ -352,10 +436,11 @@ fn Planner.reach(p: Planner, form: Form) -> Area { p.plan.reach(form, p.room()) 
 fn Plan.reach(p: Plan, form: Form, other: Area) -> Area {
     match form {
         .Path { from, to, .. } => seg_area(p.segs[from..to])
-        .Walk { i } => p.walks[i].box
+        .Walk { i } => p.walks[i].reach()
         .Crisp { from, to } => seg_area(p.segs[from..to])
         .Hair { from, to, share: _ } => seg_area(p.segs[from..to]).grow(1, 1)
         .Box { x0, y0, x1, y1 } => Area { x0: floor_px(x0), y0: floor_px(y0), x1: ceil_px(x1), y1: ceil_px(y1) }
+        .Frame { all, .. } => Area { x0: all.l >> 8, y0: all.t >> 8, x1: (all.r + 255) >> 8, y1: (all.b + 255) >> 8 }
         .Shade { i } => p.shades[i].area
         _ => other
     }
@@ -402,7 +487,8 @@ fn Planner.pop(mut p: Planner) {
             let area = if unbounded(head.blend) { head.area } else { p.plan.used(cmd + 1) }
             let end = p.plan.cmds.len()
             p.plan.cmds[cmd].area = area
-            if head.form is .Push { opacity, luma, sum, .. } { p.plan.cmds[cmd].form = .Push { opacity, luma, sum, end, how: if p.inside(back, area) { .Old } else { .New } } }
+            let sheet = if unbounded(head.blend) { head.area } else { p.plan.sheet(cmd + 1).meet(head.area) }
+            if head.form is .Push { opacity, luma, sum, .. } { p.plan.cmds[cmd].form = .Push { opacity, luma, sum, end, how: if p.inside(back, sheet) { .Old } else { .New } } }
             p.add(.Pop, area, .Solid { color: 0 }, .Over, head.key)
         }
     }
@@ -441,10 +527,18 @@ fn Plan.used(p: Plan, from: u64) -> Area {
     for i in from..p.cmds.len() { a = a.join(p.cmds[i].area) }
     a
 }
+/// The room for all of them in a picture of its own. It has none for what a curve drifts out of its box.
+fn Plan.sheet(p: Plan, from: u64) -> Area {
+    let a = NOWHERE
+    // The steps of a group count by themselves. Some blends touch all the room around them.
+    for i in from..p.cmds.len() { let c = p.cmds[i]; if c.form is .Push { .. } { if unbounded(c.blend) { a = a.join(c.area) } } else if !(c.form is .Pop) { a = a.join(c.sheet) } }
+    a
+}
 
 fn Planner.add(mut p: Planner, form: Form, area: Area, ink: Ink, blend: Blend, key: u64) {
     let clip = if p.plan.clips[p.clip].hard { p.clip } else { 0 }
-    p.plan.cmds.push(Cmd { form, area, clip, ink, blend, key, solid: NOWHERE, depth: p.depth })
+    let sheet = p.sheet ?? if form is .Walk { i } { p.plan.walks[i].box } else { p.plan.reach(form, area) }
+    p.plan.cmds.push(Cmd { form, area, clip, ink, blend, key, solid: NOWHERE, depth: p.depth, sheet })
 }
 fn Planner.draw(mut p: Planner, form: Form, ink: Ink, blend: Blend, key: u64) {
     let area = p.room().meet(p.reach(form))
@@ -614,4 +708,77 @@ test "a path that is an upright box is drawn as one" {
     assert plan.trace(p, kilat.geom.Mat.scale(2.0, 1.0), false) == Form.Box { x0: 4.0, y0: 3.0, x1: 24.0, y1: 8.0 }
     p.line_to(5.0, 5.0)
     assert plan.trace(p, kilat.geom.Mat.id(), false) is .Walk { .. }
+}
+test "a small path that is a box gets the exact share of each pixel" {
+    let plan = Planner.new(Area { x0: 0, y0: 0, x1: 100, y1: 100 }, Lens.none(), 0)
+    let at = kilat.geom.Mat.id()
+    // It begins in the middle of a side, stops on the way, and moves without a line before and after.
+    let p = kilat.geom.Path.new()
+    p.move_to(70.0, 70.0)
+    p.move_to(5.0, 3.25)
+    p.line_to(12.5, 3.25)
+    p.line_to(12.5, 8.0)
+    p.line_to(12.5, 9.5)
+    p.line_to(2.5, 9.5)
+    p.line_to(2.5, 3.25)
+    p.close()
+    p.move_to(1.0, 1.0)
+    let small = Form.Box { x0: 2.5, y0: 3.25, x1: 12.5, y1: 9.5, edge: .Small }
+    assert plan.filled_path(p, at, false, false) == small && plan.filled_path(p, at, true, false) == small
+    // The same as a box of the page.
+    assert plan.filled_path(p, at, false, true) == Form.Box { x0: 2.5, y0: 3.25, x1: 12.5, y1: 9.5, edge: .Box }
+    // Four times as wide it no longer fits in a mask, and one of two columns stays there.
+    let q = kilat.geom.Path.new()
+    trace_box(RRect { x: 2.5, y: 3.25, w: 10.0, h: 6.25 }, false, mut q)
+    assert plan.filled_path(q, kilat.geom.Mat.scale(4.0, 1.0), false, false) == Form.Box { x0: 10.0, y0: 3.25, x1: 50.0, y1: 9.5, edge: .Large }
+    assert plan.filled_path(q, kilat.geom.Mat.scale(0.125, 1.0), false, false) == Form.Box { x0: 0.3125, y0: 3.25, x1: 1.5625, y1: 9.5 }
+}
+fn test_turns(list: [(f32, f32)]) -> bool {
+    let p = kilat.geom.Path.new()
+    p.move_to(list[0].0, list[0].1)
+    for i in 1..list.len() { p.line_to(list[i].0, list[i].1) }
+    as_rect(p) is .Some(_)
+}
+test "only one run around four sides is a box" {
+    assert test_turns([(0.0, 0.0), (9.0, 0.0), (9.0, 5.0), (0.0, 5.0)]) && test_turns([(0.0, 0.0), (0.0, 5.0), (9.0, 5.0), (9.0, 0.0), (0.0, 0.0)])
+    assert !test_turns([(0.0, 0.0), (9.0, 0.0), (9.0, 5.0)]) && !test_turns([(0.0, 0.0), (9.0, 0.0), (8.0, 5.0), (0.0, 5.0)])
+    // Back over the first side, and a step in one side.
+    assert !test_turns([(0.0, 0.0), (9.0, 0.0), (9.0, 5.0), (0.0, 5.0), (0.0, 0.0), (9.0, 0.0), (9.0, 5.0)])
+    assert !test_turns([(0.0, 0.0), (9.0, 0.0), (9.0, 5.0), (4.0, 5.0), (4.0, 7.0), (0.0, 7.0)])
+}
+fn test_clip(x: f32) -> kilat.geom.Path {
+    let p = kilat.geom.Path.new()
+    trace_box(RRect { x, y: 10.0, w: 20.0, h: 20.0 }, false, mut p)
+    p
+}
+test "a clip close to whole pixels cuts hard" {
+    let plan = Planner.new(Area { x0: 0, y0: 0, x1: 100, y1: 100 }, Lens.none(), 0)
+    let at = kilat.geom.Mat.id()
+    assert plan.soft_clip(test_clip(10.12), at, false) == Form.Box { x0: 10.0, y0: 10.0, x1: 30.0, y1: 30.0 }
+    assert plan.soft_clip(test_clip(9.88), at, false) == Form.Box { x0: 10.0, y0: 10.0, x1: 30.0, y1: 30.0 }
+    let soft = Form.Box { x0: 10.25, y0: 10.0, x1: 30.25, y1: 30.0, edge: .Large }
+    assert plan.soft_clip(test_clip(10.25), at, false) == soft
+    // Inside a clip with a soft edge it is soft too.
+    plan.clip_to(soft, false, 0)
+    assert plan.soft_clip(test_clip(10.0625), at, false) == Form.Box { x0: 10.0625, y0: 10.0, x1: 30.0625, y1: 30.0, edge: .Large }
+    // The edge of a layer comes after all that, and changes nothing inside.
+    plan.pop()
+    plan.clip_to(.Box { x0: 10.25, y0: 10.0, x1: 30.25, y1: 30.0, edge: .Box }, false, 0)
+    assert !plan.softened()
+}
+test "clips never add up in a mask" {
+    let plan = Planner.new(Area { x0: 0, y0: 0, x1: 100, y1: 100 }, Lens.none(), 0)
+    let round = plan.boxed(RRect { x: 10.0, y: 10.0, w: 20.0, h: 20.0, tlx: 9.0, tly: 9.0, trx: 9.0, try_: 9.0, brx: 9.0, bry: 9.0, blx: 9.0, bly: 9.0 }, kilat.geom.Mat.id())
+    let .Walk { i } = round else { assert false; return }
+    assert plan.plan.walks[i].small
+    assert plan.in_runs(round) == round && !plan.plan.walks[i].small && plan.plan.walks[i].held
+}
+test "a picture of its own is as large as the boxes of its shapes" {
+    let plan = Planner.new(Area { x0: 0, y0: 0, x1: 100, y1: 100 }, Lens.none(), 0)
+    let round = plan.boxed(RRect { x: 20.0, y: 20.0, w: 60.0, h: 60.0, tlx: 30.0, tly: 30.0, trx: 30.0, try_: 30.0, brx: 30.0, bry: 30.0, blx: 30.0, bly: 30.0 }, kilat.geom.Mat.id())
+    plan.push(255, .Over, false, false, 1)
+    plan.draw(round, .Solid { color: 0xff000000 }, .Over, 2)
+    plan.pop()
+    // The curves touch a pixel more on both sides. A filter that shifts the picture by half a pixel would show where it ends.
+    assert plan.plan.used(0) == Area { x0: 19, y0: 20, x1: 81, y1: 80 } && plan.plan.sheet(0) == Area { x0: 20, y0: 20, x1: 80, y1: 80 }
 }

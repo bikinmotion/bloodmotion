@@ -666,15 +666,15 @@ priv fn speck(v: f32) -> f32 { if std.f32.abs(v) < 0.000000000001 { v } else { 0
 /// Moves a step of a room to another grid.
 priv fn Sorter.moved(s: Sorter, q: kilat.gfx.Op, base: Base, room: u32, bend: (f32, f32)) -> kilat.gfx.Op {
     match q {
-        .Fill { path, even_odd, mat, paint, blend } => .Fill { path: path.clone(), even_odd, mat: s.onto(base, room, mat, bend), paint: paint.clone(), blend }
-        .Line { path, stroke, mat, paint, blend } => .Line { path: path.clone(), stroke: stroke.clone(), mat: s.onto(base, room, mat, bend), paint: paint.clone(), blend }
+        .Fill { path, even_odd, mat, paint, blend, boxed } => .Fill { path: path.clone(), even_odd, mat: s.onto(base, room, mat, bend), paint: paint.clone(), blend, boxed }
+        .Line { path, stroke, mat, paint, blend, boxed } => .Line { path: path.clone(), stroke: stroke.clone(), mat: s.onto(base, room, mat, bend), paint: paint.clone(), blend, boxed }
         .Box { rect, mat, paint } => .Box { rect, mat: s.onto(base, room, mat, bend), paint: paint.clone() }
         .Ring { outer, inner, mat, paint } => .Ring { outer, inner, mat: s.onto(base, room, mat, bend), paint: paint.clone() }
         .Text { glyphs, scale, mat, paint } => .Text { glyphs: glyphs.clone(), scale, mat: s.onto(base, room, mat, bend), paint: paint.clone() }
         .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard } => .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat: s.onto(base, room, mat, bend), blend, hard }
         .Shadow { rect, hole, sigma, inset, color, mat } => .Shadow { rect, hole, sigma, inset, color, mat: s.onto(base, room, mat, bend) }
         .Clip { path, even_odd, mat, crisp } => .Clip { path: path.clone(), even_odd, mat: s.onto(base, room, mat, bend), crisp }
-        .ClipBox { rect, mat } => .ClipBox { rect, mat: s.onto(base, room, mat, bend) }
+        .ClipBox { rect, mat, drawn } => .ClipBox { rect, mat: s.onto(base, room, mat, bend), drawn }
         .Push { layer } => {
             .Push(kilat.gfx.Layer { mat: s.onto(base, room, layer.mat, bend), turn: if layer.filter.len() > 0 { s.turn_of(base, room, layer.mat) } else { layer.turn }, ..layer.clone() })
         }
@@ -928,7 +928,7 @@ priv fn Painter.lay_one(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kila
         // Chrome fills a layer on its own and rounds it to 8 bits before it goes on top.
         let alone = !l.own && !l.flat && out.len() > 0
         let rim: Option<Brink> = if l.text && l.mass > 0 && !l.own && !l.flat { rim_of(l, t, kx, ky, frame, top, s.torn(l, kx, ky)) } else { .None }
-        if rim is .Some(r) { out.push(.ClipBox { rect: r.cut, mat: kilat.geom.Mat {} }); if r.fill is .Some(_) { alone = true } }
+        if rim is .Some(r) { out.push(.ClipBox { rect: r.cut, mat: kilat.geom.Mat {}, drawn: true }); if r.fill is .Some(_) { alone = true } }
         if alone { out.push(.Push(kilat.gfx.Layer { mat: t, sheet: true })) }
         let from = out.len()
         if rim is .Some(r) { if r.fill is .Some(rect) { out.push(.Box { rect, mat: kilat.geom.Mat {}, paint: .Solid(l.hue.ink) }) } }

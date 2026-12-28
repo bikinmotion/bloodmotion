@@ -101,14 +101,16 @@ fn Planner.content(mut p: Planner, layer: Layer, room: Room, inside: [Op], fine:
     let (rx, ry) = reach_of(nodes, room.sx, room.sy)
     let seen = room.seen(p.room())
     let tiles = p.lens.tiles.within(room, nodes, p.room())
-    let plan = plan_ops(inside, seen.grow(rx, ry), Lens { mat: kilat.geom.Mat.mul(room.into, p.lens.mat), same: false, way: p.lens.way.into(layer), tiles }, 0, mut s)
-    let used = plan.used(0)
+    let plan = plan_ops(inside, seen.grow(rx, ry), Lens { mat: kilat.geom.Mat.mul(room.into, p.lens.mat), same: false, whole: room.flat && (p.lens.same || p.lens.whole), way: p.lens.way.into(layer), tiles }, 0, mut s)
+    let all = plan.sheet(0)
+    let used = spared(plan.used(0).meet(all), all, nodes, room)
+    for i in 0..plan.cmds.len() { plan.cmds[i].area = plan.cmds[i].area.meet(used) }
     let edges = plan.begin(tiles, used)
     let want = if fills(nodes) { seen } else { used.grow(rx, ry).meet(seen) }
     if want.empty() { return .None }
     let turned = fine && !room.flat
     // The same thing may stand upright elsewhere, and that one is kept in 16 bits.
-    let key = mix_area(mix_mat(mix_nodes(mix(plan.key(), if turned { 3 } else if fine { 1 } else { 0 }), nodes, s.pics), room.own), want)
+    let key = mix_area(mix_area(mix_mat(mix_nodes(mix(plan.key(), if turned { 3 } else if fine { 1 } else { 0 }), nodes, s.pics), room.own), want), used)
     if edges { key = mix(mix(key, tiles.dx.to_u32().to_u64()), tiles.dy.to_u32().to_u64()) }
     // A turn that stays as it is.
     let flat = if turned { mix_area(mix_mat(mix(key, 2), room.back), p.room()) } else { 0 }
@@ -172,8 +174,7 @@ priv fn Tiles.within(t: Tiles, room: Room, nodes: [FilterNode], clip: Area) -> T
 /// Tells the gradients of a plan where its content begins, clipped or not. True when a tile ends within `used`, so that the place on the page matters.
 priv fn Plan.begin(mut p: Plan, tiles: Tiles, used: Area) -> bool {
     if !tiles.inner || p.grads.len() == 0 || used.empty() { return false }
-    let whole = NOWHERE
-    for c in p.cmds { whole = whole.join(p.reach(c.form, c.area)) }
+    let whole = p.sheet(0)
     for i in 0..p.grads.len() { if p.grads[i].tiles.inner { p.grads[i].tiles.left = whole.x0; p.grads[i].tiles.top = whole.y0 } }
     let (x, y) = (used.x0 + tiles.dx, used.y0 + tiles.dy)
     tile_of(x, tiles.x) != tile_of(used.x1 - 1 + tiles.dx, tiles.x) || tile_of(y, tiles.y) != tile_of(used.y1 - 1 + tiles.dy, tiles.y)

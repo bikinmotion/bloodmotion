@@ -152,7 +152,7 @@ fn letter_mask(path: kilat.geom.Path, mat: kilat.geom.Mat, tone: [u8], grid: boo
     flatten(own, rest, mut list)
     let rungs: Vec<Rung> = []
     if is_bar(list) { return glyph_mask(path, mat, tone) }
-    let .Some(w) = walk_of(list, false, convex(own, rest), own.pts.len() / 2, mut rungs) else { return glyph_mask(path, mat, tone) }
+    let .Some(w) = walk_of(list, mono_area(list), false, convex(own, rest), own.pts.len() / 2, mut rungs) else { return glyph_mask(path, mat, tone) }
     let c = Cover.new()
     let a = Accum.new()
     scan_walk(w, rungs, w.box, mut a.walk, mut c)

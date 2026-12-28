@@ -170,11 +170,11 @@ fn Sum.nodes(mut q: Sum, nodes: [FilterNode], pics: [Pic]) {
 fn Sum.op(mut q: Sum, op: Op, s: Store) {
     let pics = s.pics
     match op {
-        .Fill { path, even_odd, mat, paint, blend } => { q.word(1); q.place(mat); q.path(path); q.flag(even_odd); q.paint(paint, pics); q.word(blend.num()) }
-        .Line { path, stroke, mat, paint, blend } => {
-            q.word(2); q.place(mat); q.path(path)
+        .Fill { path, even_odd, mat, paint, blend, boxed } => { q.word(1); q.place(mat); q.path(path); q.flag(even_odd); q.flag(boxed); q.paint(paint, pics); q.word(blend.num()) }
+        .Line { path, stroke, mat, paint, blend, boxed } => {
+            q.word(2); q.place(mat); q.path(path); q.flag(boxed)
             q.word(join_num(stroke.join) * 4 + cap_num(stroke.cap))
-            q.num(stroke.width, q.size); q.num(stroke.miter, 16.0); q.num(stroke.dash_offset, q.size); q.word(stroke.dash.len())
+            q.num(stroke.width, q.size); q.num(stroke.miter, 16.0); q.num(stroke.dash_offset, q.size); q.num(stroke.room ?? -1.0, q.size); q.word(stroke.dash.len())
             for v in stroke.dash { q.num(v, q.size) }
             q.paint(paint, pics); q.word(blend.num())
         }
@@ -191,7 +191,7 @@ fn Sum.op(mut q: Sum, op: Op, s: Store) {
         }
         .Shadow { rect, hole, sigma, inset, color, mat } => { q.word(7); q.place(mat); q.box(rect); q.box(hole); q.num(sigma, q.size); q.flag(inset); q.color(color) }
         .Clip { path, even_odd, mat, crisp } => { q.word(8); q.place(mat); q.path(path); q.flag(even_odd); q.flag(crisp) }
-        .ClipBox { rect, mat } => { q.word(9); q.place(mat); q.box(rect) }
+        .ClipBox { rect, mat, drawn } => { q.word(9); q.place(mat); q.box(rect); q.flag(drawn) }
         .Push { layer } => {
             q.word(10); q.place(layer.mat); q.num(layer.opacity, HUE); q.word(layer.blend.num()); q.flag(layer.luma); q.flag(layer.sum)
             q.nodes(layer.filter, pics); q.nodes(layer.backdrop, pics); q.box(layer.within)

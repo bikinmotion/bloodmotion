@@ -1,0 +1,110 @@
+/// How large a picture of its own is that a browser makes for a group or a filter. A filter that moves it by parts of a pixel shows where it ends.
+namespace kilat.gfx
+
+/// The box a browser sets aside for a drawing: whole units of its own space, and then whole pixels around those. None where only the drawing itself tells, as for letters.
+fn sheet_of(op: Op, lens: Lens) -> Option<Area> {
+    let (b, more, mat): ([f32; 4], f32, kilat.geom.Mat) = match op {
+        .Fill { path, mat, .. } => (path.bounds(), 0.0, mat)
+        .Line { path, stroke, mat, .. } => (path.bounds(), stroke.room?, mat)
+        .Box { rect, mat, .. } => (rect.ends(), 0.0, mat)
+        .Ring { outer, mat, .. } => (outer.ends(), 0.0, mat)
+        .Picture { to, mat, .. } => (to.ends(), 0.0, mat)
+        _ => return .None
+    }
+    let m = lens.of(mat)
+    if b[0] > b[2] || b[1] > b[3] || !kilat.geom.Mat.affine(m) { return .None }
+    let (x, y, w, h) = (b[0] - more, b[1] - more, b[2] - b[0] + more * 2.0, b[3] - b[1] + more * 2.0)
+    .Some(around([std.f32.floor(x), std.f32.floor(y), std.f32.ceil(x + w), std.f32.ceil(y + h)], m))
+}
+fn RRect.ends(r: RRect) -> [f32; 4] { [r.x, r.y, r.x + r.w, r.y + r.h] }
+/// The whole pixels around a box after an affine map. What is less than a thousandth of a pixel does not count, as in Skia.
+priv fn around(b: [f32; 4], m: kilat.geom.Mat) -> Area {
+    let e: f32 = 0.001
+    let xa = std.f32.min(m.a * b[0], m.a * b[2]) + std.f32.min(m.c * b[1], m.c * b[3]) + m.e
+    let xb = std.f32.max(m.a * b[0], m.a * b[2]) + std.f32.max(m.c * b[1], m.c * b[3]) + m.e
+    let ya = std.f32.min(m.b * b[0], m.b * b[2]) + std.f32.min(m.d * b[1], m.d * b[3]) + m.f
+    let yb = std.f32.max(m.b * b[0], m.b * b[2]) + std.f32.max(m.d * b[1], m.d * b[3]) + m.f
+    Area { x0: floor_px(xa + e), y0: floor_px(ya + e), x1: ceil_px(xb - e), y1: ceil_px(yb - e) }
+}
+
+/// The box the result of a filter lies in, for a source that lies in `h`: left, top, right, bottom. A box with nothing in it ends before it begins. `k` takes the filter's lengths to the space of `h`.
+pub fn result_box(steps: [FilterNode], h: [f32; 4], k: f32) -> [f32; 4] {
+    let all: [f32; 4] = [-100000.0, -100000.0, 100000.0, 100000.0]
+    let out: Vec<[f32; 4]> = []
+    for n in steps {
+        let a = if n.a < 0 { h } else { out[n.a.to_u64()] }
+        let b = if n.b < 0 { h } else { out[n.b.to_u64()] }
+        let o = match n.op {
+            .Blur { sx, sy } => swell(a, sx * 3.0 * k, sy * 3.0 * k)
+            .Offset { dx, dy } => slide(a, dx * k, dy * k)
+            .DropShadow { dx, dy, sx, sy, color: _ } => merged(a, swell(slide(a, dx * k, dy * k), sx * 3.0 * k, sy * 3.0 * k))
+            .Morph { rx, ry, dilate } => if dilate { swell(a, rx * k, ry * k) } else { swell(a, -rx * k, -ry * k) }
+            .Displace { scale, .. } => { let v = std.f32.abs(scale) / 2.0 * k; swell(a, v, v) }
+            .Mix { blend } => match blend { .SrcIn => shared(a, b), .DstIn => shared(a, b), .SrcOut => a, .SrcAtop => b, .DstOut => b, .DstAtop => a, _ => merged(a, b) }
+            .Arithmetic { .. } => merged(a, b)
+            .Merge { more } => { let q = merged(a, b); for m in more { q = merged(q, if m < 0 { h } else { out[m.to_u64()] }) }; q }
+            .Flood { .. } => all
+            .Turbulence { .. } => all
+            .Light { .. } => all
+            .Image { image: _, x, y, w, h: t } => if k == 1.0 { [x, y, x + w, y + t] } else { all }
+            .Tile { .. } => all
+            _ => a
+        }
+        if n.crop.len() == 4 && k == 1.0 { o = shared(o, [n.crop[0], n.crop[1], n.crop[0] + n.crop[2], n.crop[1] + n.crop[3]]) }
+        out.push(o)
+    }
+    if out.len() == 0 { h } else { out[out.len() - 1] }
+}
+priv const NO_BOX: [f32; 4] = [1000000000.0, 1000000000.0, -1000000000.0, -1000000000.0]
+priv fn bare(b: [f32; 4]) -> bool { b[2] < b[0] || b[3] < b[1] }
+priv fn swell(b: [f32; 4], x: f32, y: f32) -> [f32; 4] {
+    if bare(b) { return b }
+    let o: [f32; 4] = [b[0] - x, b[1] - y, b[2] + x, b[3] + y]
+    if bare(o) { NO_BOX } else { o }
+}
+priv fn slide(b: [f32; 4], x: f32, y: f32) -> [f32; 4] { if bare(b) { b } else { [b[0] + x, b[1] + y, b[2] + x, b[3] + y] } }
+priv fn merged(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    if bare(a) { return b }
+    if bare(b) { return a }
+    [std.f32.min(a[0], b[0]), std.f32.min(a[1], b[1]), std.f32.max(a[2], b[2]), std.f32.max(a[3], b[3])]
+}
+priv fn shared(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let o: [f32; 4] = [std.f32.max(a[0], b[0]), std.f32.max(a[1], b[1]), std.f32.min(a[2], b[2]), std.f32.min(a[3], b[3])]
+    if o[2] <= o[0] || o[3] <= o[1] { NO_BOX } else { o }
+}
+
+/// The part `used` of a filter's source with one more row on each side where the picture of a browser goes on. That has room for `all` its drawings, clipped or not, and for the result of the filter.
+/// Skia lays a turned one down with an empty row all around, or its edges would be soft twice.
+fn spared(used: Area, all: Area, nodes: [FilterNode], room: Room) -> Area {
+    let own = room.own
+    if used.empty() || own.b != 0.0 || own.c != 0.0 || own.a == 0.0 || own.d == 0.0 { return used }
+    if !room.flat { return used.grow(1, 1) }
+    let (xa, xb) = ((all.x0.to_f32() - own.e) / own.a, (all.x1.to_f32() - own.e) / own.a)
+    let (ya, yb) = ((all.y0.to_f32() - own.f) / own.d, (all.y1.to_f32() - own.f) / own.d)
+    let r = result_box(nodes, [std.f32.min(xa, xb), std.f32.min(ya, yb), std.f32.max(xa, xb), std.f32.max(ya, yb)], 1.0)
+    used.grow(1, 1).meet(if bare(r) { all } else { all.join(around(r, own)) })
+}
+
+fn test_sheet(mat: kilat.geom.Mat, room: Option<f32>) -> Option<Area> {
+    let path = kilat.geom.Path.new()
+    trace_box(RRect { x: 10.0, y: 10.7, w: 30.0, h: 29.3 }, false, mut path)
+    sheet_of(.Line { path, stroke: Stroke { width: 0.0, room }, mat, paint: .Solid { color: Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } }, blend: .Over }, Lens.none())
+}
+test "a shape has whole units around it before its pixels are counted" {
+    // 10.7 begins at unit 10, which a map takes to pixel 10.4 or to pixel 20.
+    assert test_sheet(kilat.geom.Mat.shift(0.0, 0.4), .Some(0.0)) == Option<Area>.Some(Area { x0: 10, y0: 10, x1: 40, y1: 41 })
+    assert test_sheet(kilat.geom.Mat.scale(2.0, 2.0), .Some(0.0)) == Option<Area>.Some(Area { x0: 20, y0: 20, x1: 80, y1: 80 })
+    // A stroke reaches out as far as it is said to. Of others nobody knows.
+    assert test_sheet(kilat.geom.Mat.id(), .Some(4.0)) == Option<Area>.Some(Area { x0: 6, y0: 6, x1: 44, y1: 44 }) && test_sheet(kilat.geom.Mat.id(), .None) is .None
+}
+test "a filter's source ends with its drawings unless the result goes on" {
+    let used = Area { x0: 10, y0: 10, x1: 40, y1: 40 }
+    let (.Some(room), .Some(turned)) = (Room.of(kilat.geom.Mat.id(), false), Room.of(kilat.geom.Mat.id(), true)) else { assert false; return }
+    let down: Vec<FilterNode> = [FilterNode { op: .Offset { dx: 0.0, dy: 2.5 } }]
+    assert spared(used, used, down, room) == Area { x0: 10, y0: 10, x1: 40, y1: 41 } && spared(used, used, down, turned) == used.grow(1, 1)
+    // A blur after it goes on everywhere, and so does what a clip took away.
+    down.push(FilterNode { op: .Blur { sx: 2.0, sy: 2.0 }, a: 0 })
+    assert spared(used, used, down, room) == used.grow(1, 1)
+    let color: Vec<FilterNode> = [FilterNode { op: .Blur { sx: 0.0, sy: 0.0 } }]
+    assert spared(used, used, color, room) == used && spared(used, Area { x0: 0, ..used }, color, room) == Area { x0: 9, ..used }
+}

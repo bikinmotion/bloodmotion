@@ -440,7 +440,7 @@ pub fn Painter.shape(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, n:
     if clear && o.notes.quiet == 0 { let h = path_area(p); o.note(.Hit { rect: kilat.gfx.RRect { x: h.l, y: h.t, w: h.w(), h: h.h() }, mat: m }) }
     let b = if t.fill is .Url(_, _) || t.stroke is .Url(_, _) { path_area(p) } else { Area {} }
     if t.stroke_first { o.shape_line(d, c, l, f, n, st, p, m, v, fade, b) }
-    if o.ink(d, c, l, f, t.fill, t.color, t.fill_opacity * fade, b, m, v) is .Some(paint) { o.ops.push(.Fill { path: p.clone(), even_odd: t.fill_odd, mat: m, paint, blend: .Over }) }
+    if o.ink(d, c, l, f, t.fill, t.color, t.fill_opacity * fade, b, m, v) is .Some(paint) { o.ops.push(.Fill { path: p.clone(), even_odd: t.fill_odd, mat: m, paint, blend: .Over, boxed: d.nodes[n.to_u64()].tag == "rect" }) }
     if !t.stroke_first { o.shape_line(d, c, l, f, n, st, p, m, v, fade, b) }
 }
 priv fn Painter.shape_line(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, n: u32, st: Style, p: kilat.geom.Path, m: kilat.geom.Mat, v: View, fade: f32, b: Area) {
@@ -461,6 +461,7 @@ priv fn Painter.shape_line(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fon
     if told == "" { told = d.attr(n, "pathlength") }
     if told != "" && t.dash.len() > 0 { let want = number(told); if want > 0.0 { k = measure(p).total() / want } }
     let line = pen(t, width, diag, k)
+    line.room = .Some(far)
     if !st.fixed_stroke { o.note(.Reach { pad: far }) }
     if st.fixed_stroke {
         if v.base.invert() is .Some(back) {
@@ -469,7 +470,7 @@ priv fn Painter.shape_line(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fon
             return
         }
     }
-    o.ops.push(.Line { path: p.clone(), stroke: line, mat: m, paint, blend: .Over })
+    o.ops.push(.Line { path: p.clone(), stroke: line, mat: m, paint, blend: .Over, boxed: tag == "rect" })
 }
 fn pen(t: Inh, width: f32, diag: f32, k: f32) -> kilat.gfx.Stroke {
     let dash: Vec<f32> = []

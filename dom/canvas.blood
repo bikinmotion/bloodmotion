@@ -101,7 +101,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                 one = .None
                 k += 2
                 if op == 15 { c.clips.push(Cut { path: path.clone(), odd }); c.pen.clips += 1; scene.ops.push(.Clip { path, even_odd: odd, mat: kilat.geom.Mat {} }) }
-                else { p.canvas_shape(mut scene, c.pen, move path, odd, op == 14) }
+                else { p.canvas_shape(mut scene, c.pen, move path, odd, op == 14, false) }
             }
             16 | 17 | 18 | 46 => {
                 let r = kilat.gfx.RRect { x: f(n, k), y: f(n, k + 1), w: f(n, k + 2), h: f(n, k + 3) }
@@ -109,7 +109,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                 // Whatever lies under a full wipe is never seen.
                 if c.pen.clips == 0 && wipes(c.pen.m, r, c.w, c.h) && (op == 18 || op == 46 || (op == 16 && hides(c.pen))) { scene.ops.clear(); fresh = true; filled = op != 18; p.paint.shows.clear(); p.paint.hasty = false }
                 if op == 18 || op == 46 { clear_rect(mut scene, c.pen.m, r, if op == 18 { .DstOut } else { .Over }, c.w, c.h); continue }
-                p.canvas_shape(mut scene, c.pen, map_path(rrect_path(r), c.pen.m), false, op == 17)
+                p.canvas_shape(mut scene, c.pen, if op == 17 { rrect_path(r) } else { map_path(rrect_path(r), c.pen.m) }, false, op == 17, true)
             }
             19 | 20 => { let s = words[n[k].to_u64()].clone(); p.canvas_text(mut scene, c.pen, s, f(n, k + 1), f(n, k + 2), f(n, k + 3), op == 20); k += 4 }
             21 => {
@@ -153,7 +153,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                     if c.pen.smooth && !still && sw > 0.0 && sh > 0.0 && (sw < cw || sh < ch) && sx >= 0.0 && sy >= 0.0 && sx + sw <= cw && sy + sh <= ch {
                         // The edge of a part blends with the pixels next to it.
                         let (kx, ky) = (to.w / sw, to.h / sh)
-                        scene.ops.push(if hard { hard_clip(to, m) } else { .ClipBox { rect: to, mat: m } })
+                        scene.ops.push(if hard { hard_clip(to, m) } else { .ClipBox { rect: to, mat: m, drawn: true } })
                         scene.ops.push(.Picture { image: id, sx: 0.0, sy: 0.0, sw: cw, sh: ch, to: kilat.gfx.RRect { x: to.x - sx * kx, y: to.y - sy * ky, w: cw * kx, h: ch * ky }, smooth: true, alpha, mat: m, blend })
                         scene.ops.push(.Pop)
                     } else { scene.ops.push(.Picture { image: id, sx, sy, sw, sh, to, smooth: c.pen.smooth || still, alpha, mat: m, blend, hard }) }
@@ -394,13 +394,13 @@ priv fn is_point(p: kilat.geom.Path) -> bool {
     for i in 2..p.pts.len() { if p.pts[i] != p.pts[i % 2] { return false } }
     true
 }
-/// `path` is already in canvas pixels.
-priv fn Page.canvas_shape(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, move path: kilat.geom.Path, odd: bool, line: bool) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+/// Fills or strokes a path that is already in canvas pixels. Only the box of `strokeRect` has not gone through the map yet.
+priv fn Page.canvas_shape(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, move path: kilat.geom.Path, odd: bool, line: bool, boxed: bool) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     if line && is_point(path) { return }
     let .Some(paint) = p.tint(if line { pen.line.clone() } else { pen.fill.clone() }, pen) else { return }
     let (ups, blend) = p.canvas_open(mut s, pen)
-    if !line { s.ops.push(.Fill { path: move path, even_odd: odd, mat: kilat.geom.Mat {}, paint: move_paint(paint, pen.m), blend }) }
-    else if pen.m.invert() is .Some(back) { s.ops.push(.Line { path: map_path(path, back), stroke: pen.stroke.clone(), mat: pen.m, paint, blend }) }
+    if !line { s.ops.push(.Fill { path: move path, even_odd: odd, mat: kilat.geom.Mat {}, paint: move_paint(paint, pen.m), blend, boxed }) }
+    else if pen.m.invert() is .Some(back) { s.ops.push(.Line { path: if boxed { path.clone() } else { map_path(path, back) }, stroke: pen.stroke.clone(), mat: pen.m, paint, blend, boxed }) }
     for q in 0..ups { s.ops.push(.Pop) }
 }
 priv fn Page.canvas_text(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, text: str, x0: f32, y0: f32, limit: f32, line: bool) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {

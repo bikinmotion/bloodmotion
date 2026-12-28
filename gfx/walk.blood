@@ -3,39 +3,65 @@
 namespace kilat.gfx
 
 /// A shape as `Plan.rungs[from..to]`, sorted from the top. `box` holds its control points.
-/// `small` shapes add up in a mask of their own, and `many` points spare the search for crossings.
+/// `small` shapes add up in a mask of their own, `held` ones cannot drift out of `box`, and `many` points spare the search for crossings.
 @derive(Copy)
-struct Walked { from: u64, to: u64, even_odd: bool, convex: bool, small: bool, many: bool, box: Area }
+struct Walked { from: u64, to: u64, even_odd: bool, convex: bool, small: bool, held: bool, many: bool, box: Area }
 
 /// How far from the origin the fixed point numbers reach.
 priv const REACH: i32 = 8000
 
-/// Readies the edges of a shape. None when they lie too far out.
-fn walk_of(list: [Mono], even_odd: bool, convex: bool, points: u64, mut out: Vec<Rung>) -> Option<Walked> {
-    let box = mono_area(list)
+/// Readies the edges of a shape whose points lie in `box`. None when they lie too far out.
+fn walk_of(list: [Mono], box: Area, even_odd: bool, convex: bool, points: u64, mut out: Vec<Rung>) -> Option<Walked> {
     if box.x0 < -REACH || box.y0 < -REACH || box.x1 > REACH || box.y1 > REACH { return .None }
     let from = out.len()
     let own: Vec<Rung> = []
     for m in list { add_rung(m, convex, mut own) }
     own.sort_by(|a: Rung, b: Rung| -> std.Ordering { a.uy.cmp(b.uy).then(a.x.cmp(b.x)).then(a.dx.cmp(b.dx)) })
     for r in own { out.push(r) }
-    let small = box.w() <= 32 && (box.w() + 3) / 4 * 4 * box.h() <= 1024
-    .Some(Walked { from, to: out.len(), even_odd, convex: convex && own.len() > 1, small, many: points > box.h() * 2, box })
+    let small = in_mask(box)
+    .Some(Walked { from, to: out.len(), even_odd, convex: convex && own.len() > 1, small, held: small, many: points > box.h() * 2, box })
 }
+/// The pixels a shape can touch. Where a curve turns in the middle of a row, its edge drifts up to an eighth of a pixel out of the box, unless it is held.
+fn Walked.reach(w: Walked) -> Area { if w.held { w.box } else { w.box.grow(1, 0) } }
+
+/// The bounds of points.
+struct Around { x0: f32, y0: f32, x1: f32, y1: f32 }
+fn Around.new() -> Around { Around { x0: std.f32.INFINITY, y0: std.f32.INFINITY, x1: -std.f32.INFINITY, y1: -std.f32.INFINITY } }
+fn Around.take(mut r: Around, p: Dot) {
+    r.x0 = std.f32.min(r.x0, p.x)
+    r.x1 = std.f32.max(r.x1, p.x)
+    r.y0 = std.f32.min(r.y0, p.y)
+    r.y1 = std.f32.max(r.y1, p.y)
+}
+fn Around.area(r: Around) -> Area { if r.x0 > r.x1 { NOWHERE } else { Area { x0: floor_px(r.x0), y0: floor_px(r.y0), x1: ceil_px(r.x1), y1: ceil_px(r.y1) } } }
 /// The pixels around the control points.
 fn mono_area(list: [Mono]) -> Area {
-    if list.len() == 0 { return NOWHERE }
-    let x0 = list[0].a.x
-    let y0 = list[0].a.y
-    let x1 = x0
-    let y1 = y0
-    for m in list { for p in [m.a, m.b, m.c, m.d] {
-        x0 = std.f32.min(x0, p.x)
-        x1 = std.f32.max(x1, p.x)
-        y0 = std.f32.min(y0, p.y)
-        y1 = std.f32.max(y1, p.y)
-    } }
-    Area { x0: floor_px(x0), y0: floor_px(y0), x1: ceil_px(x1), y1: ceil_px(y1) }
+    let r = Around.new()
+    for m in list { for p in [m.a, m.b, m.c, m.d] { r.take(p) } }
+    r.area()
+}
+/// The pixels around the points of a path, which Skia goes by. The parts `list` that its curves are cut into can end a hair outside.
+fn path_area(path: kilat.geom.Path, m: kilat.geom.Mat, list: [Mono]) -> Area {
+    if !kilat.geom.Mat.affine(m) { return mono_area(list) }
+    let r = Around.new()
+    let k: u64 = 0
+    for i in 0..path.verbs.len() {
+        let v = path.verbs[i]
+        // A point that nothing starts from does not count.
+        let lone = v == kilat.geom.MOVE && (i + 1 == path.verbs.len() || path.verbs[i + 1] == kilat.geom.MOVE)
+        let n: u64 = if v == kilat.geom.CLOSE { 0 } else if v == kilat.geom.CUBIC { 3 } else if v == kilat.geom.QUAD || v == kilat.geom.CONIC { 2 } else { 1 }
+        if !lone { for j in k..k + n { r.take(dot_at(path, m, j)) } }
+        k += n
+    }
+    r.area()
+}
+/// The same for a box with round corners.
+fn box_area(raw: RRect, m: kilat.geom.Mat, list: [Mono]) -> Area {
+    if !kilat.geom.Mat.affine(m) { return mono_area(list) }
+    let b = raw.fit()
+    let r = Around.new()
+    for p in [Dot.of(m, b.x, b.y), Dot.of(m, b.x + b.w, b.y), Dot.of(m, b.x + b.w, b.y + b.h), Dot.of(m, b.x, b.y + b.h)] { r.take(p) }
+    r.area()
 }
 
 test "the area of a shape does not reach back to the origin" {
@@ -415,7 +441,7 @@ fn scan_walk(s: Walked, rungs: [Rung], at: Area, mut w: Rower, mut c: Cover) {
     w.row = at.y0
     w.small = s.small
     w.wake()
-    if s.to > s.from && !s.box.meet(at).empty() {
+    if s.to > s.from && !s.reach().meet(at).empty() {
         w.e.clear()
         for i in s.from..s.to { w.e.push(rungs[i]) }
         w.link()
@@ -461,7 +487,7 @@ fn Rower.link(mut w: Rower) {
     let r: u64 = 1
     let k: u64 = 2
     let stop = s.box.y1
-    let bound = if s.small { s.box } else { Area { x0: -REACH, y0: 0, x1: REACH, y1: 0 } }
+    let bound = if s.held { s.box } else { Area { x0: -REACH, y0: 0, x1: REACH, y1: 0 } }
     let low = bound.x0 << 16
     let high = bound.x1 << 16
     let y = std.num.max(w.e[l].uy, w.e[r].uy)
@@ -646,7 +672,7 @@ fn Rower.near(w: Rower, p: u64, n: u64, low: i32) -> bool {
 /// Walks any shape by its winding, with a stop wherever edges start, end or cross.
 @overflow(wrap) fn Rower.any(mut w: Rower, s: Walked, mut c: Cover) {
     let head = w.e.len() - 1
-    let bound = if s.small { s.box } else { Area { x0: -REACH, y0: 0, x1: REACH, y1: 0 } }
+    let bound = if s.held { s.box } else { Area { x0: -REACH, y0: 0, x1: REACH, y1: 0 } }
     let low = bound.x0 << 16
     let high = bound.x1 << 16
     w.e[head].x = low
@@ -732,7 +758,7 @@ fn test_walk(p: kilat.geom.Path, even_odd: bool, at: Area) -> Cover {
     flatten(p, kilat.geom.Mat.id(), mut list)
     let rungs: Vec<Rung> = []
     let c = Cover.new()
-    let .Some(s) = walk_of(list, even_odd, convex(p, kilat.geom.Mat.id()), p.pts.len() / 2, mut rungs) else { return c }
+    let .Some(s) = walk_of(list, path_area(p, kilat.geom.Mat.id(), list), even_odd, convex(p, kilat.geom.Mat.id()), p.pts.len() / 2, mut rungs) else { return c }
     let w = Rower.new()
     scan_walk(s, rungs, at, mut w, mut c)
     c
@@ -770,6 +796,33 @@ test "a walk sees the same rows in any region" {
     let part = test_walk(p, false, Area { x0: 24, y0: 18, x1: 56, y1: 64 })
     for y in 18i32..64 { for x in 24i32..56 { assert test_at(part, x, y) == test_at(whole, x, y) } }
 }
+test "a large circle drifts out of its box and a clip does not" {
+    let p = kilat.geom.Path.new()
+    trace_box(RRect { x: 6.0, y: 6.0, w: 33.0, h: 33.0, tlx: 16.5, tly: 16.5, trx: 16.5, try_: 16.5, brx: 16.5, bry: 16.5, blx: 16.5, bly: 16.5 }, false, mut p)
+    let list: Vec<Mono> = []
+    flatten(p, kilat.geom.Mat.id(), mut list)
+    let rungs: Vec<Rung> = []
+    let .Some(s) = walk_of(list, path_area(p, kilat.geom.Mat.id(), list), false, true, p.pts.len() / 2, mut rungs) else { assert false; return }
+    let (w, c) = (Rower.new(), Cover.new())
+    // The middle row in Chrome, first of a circle of 33 pixels and then of a clip like it.
+    assert !s.small && s.box == Area { x0: 6, y0: 6, x1: 39, y1: 39 } && s.reach() == Area { x0: 5, y0: 6, x1: 40, y1: 39 }
+    scan_walk(s, rungs, s.reach(), mut w, mut c)
+    assert test_at(c, 5, 22) == 4 && test_at(c, 6, 22) == 251 && test_at(c, 20, 22) == 255 && test_at(c, 38, 22) == 251 && test_at(c, 39, 22) == 4
+    s.held = true
+    scan_walk(s, rungs, s.reach(), mut w, mut c)
+    assert s.reach() == s.box && test_at(c, 6, 22) == 248 && test_at(c, 20, 22) == 255 && test_at(c, 38, 22) == 248
+}
+test "points that nothing starts from do not count for the bounds" {
+    let p = kilat.geom.Path.new()
+    p.move_to(500.0, 500.0)
+    p.move_to(3.5, 4.0)
+    p.cubic_to(3.5, 20.0, 12.25, 1.0, 9.0, 8.0)
+    p.close()
+    p.move_to(-90.0, 0.0)
+    let list: Vec<Mono> = []
+    flatten(p, kilat.geom.Mat.id(), mut list)
+    assert path_area(p, kilat.geom.Mat.id(), list) == Area { x0: 3, y0: 1, x1: 13, y1: 20 }
+}
 test "a turned card sees the same rows in any region" {
     let box = kilat.geom.Path.new()
     trace_box(RRect { x: 20.3, y: 14.2, w: 300.4, h: 160.9, tlx: 40.0, tly: 40.0, brx: 40.0, bry: 40.0 }, false, mut box)
@@ -779,7 +832,7 @@ test "a turned card sees the same rows in any region" {
         let list: Vec<Mono> = []
         flatten(box, kilat.geom.Mat { a: c, b: s, c: -s, d: c, e: 100.0, f: 60.0 }, mut list)
         let rungs: Vec<Rung> = []
-        let .Some(q) = walk_of(list, false, true, box.pts.len() / 2, mut rungs) else { assert false; return }
+        let .Some(q) = walk_of(list, mono_area(list), false, true, box.pts.len() / 2, mut rungs) else { assert false; return }
         let (w, whole, part) = (Rower.new(), Cover.new(), Cover.new())
         scan_walk(q, rungs, Area { x0: 0, y0: 0, x1: 480, y1: 480 }, mut w, mut whole)
         for at in [Area { x0: 128, y0: 128, x1: 256, y1: 192 }, Area { x0: 0, y0: 131, x1: 480, y1: 133 }, Area { x0: 256, y0: 320, x1: 384, y1: 384 }] {
@@ -799,7 +852,7 @@ test "a region that ends left of its start has no coverage" {
         scan_hair(segs, 1.0, at, mut h)
         assert h.runs.len() == 0
         let b = Cover.new()
-        scan_box(-30.0, 3.0, 50.0, 8.0, at, mut b)
+        scan_box(-30.0, 3.0, 50.0, 8.0, .Path, at, mut b)
         scan_crisp(segs, at, mut b)
         let a = Accum.new()
         scan(segs, false, at, mut a, mut b)

@@ -999,7 +999,8 @@ priv fn Painter.rim_side(mut o: Painter, r: Rim, k: u64, alpha: f32, done: [bool
             2 => [x, y, l, y, l + f, y - w, x - e, y - w]
             _ => [l, y, l, t, l + w, t + f, l + w, y - e]
         }
-        if line == 1 || line >= 7 { o.ops.push(.Fill { path: corners_path(v), even_odd: false, mat, paint: .Solid(lit(color, k, line)), blend: .Over }) }
+        // A side without a slant is a box to Blink, any other a path.
+        if line == 1 || line >= 7 { o.ops.push(.Fill { path: corners_path(v), even_odd: false, mat, paint: .Solid(lit(color, k, line)), blend: .Over, boxed: e == 0.0 && f == 0.0 }) }
         else {
             o.ops.push(.Clip { path: corners_path(v), even_odd: false, mat })
             o.side_fill(r, k, color)
@@ -1457,7 +1458,7 @@ pub fn tile_scale(m: kilat.geom.Mat) -> (f32, f32) {
     let (x, y) = (std.f32.hypot(m.a, m.b), std.f32.hypot(m.c, m.d))
     (if x > 0.01 && x < 64.0 { x } else { 1.0 }, if y > 0.01 && y < 64.0 { y } else { 1.0 })
 }
-priv fn grad_key(g: Grad, w: f32, h: f32, iw: f32, ih: f32, now: kilat.gfx.Color) -> str {
+fn grad_key(g: Grad, w: f32, h: f32, iw: f32, ih: f32, now: kilat.gfx.Color) -> str {
     let k: str = "${g.mixing.space} ${g.mixing.hue} $w $h $iw $ih ${g.curve is .Linear} ${g.curve is .Radial} ${g.repeat} ${g.angle} ${g.to_x} ${g.to_y} ${g.circle} ${g.extent} ${g.rx.px} ${g.rx.pct} ${g.ry.px} ${g.ry.pct} ${g.x.px} ${g.x.pct} ${g.y.px} ${g.y.pct}"
     for s in g.stops { let c = solid(s.color, now); k.push(" ${c.r},${c.g},${c.b},${c.a}@${s.at.kind},${s.at.px},${s.at.pct}") }
     k
@@ -2001,7 +2002,7 @@ pub fn Painter.deco_line(mut o: Painter, how: u8, x: f32, y0: f32, w: f32, t: f3
         p.move_to(x, mid)
         let q = x
         while q < x + w { p.cubic_to(q + step, mid + amp, q + step, mid - amp, q + step * 2.0, mid); q += step * 2.0 }
-        o.ops.push(.ClipBox { rect: kilat.gfx.RRect { x, y: y - amp * 2.0, w, h: amp * 6.0 }, mat })
+        o.ops.push(.ClipBox { rect: kilat.gfx.RRect { x, y: y - amp * 2.0, w, h: amp * 6.0 }, mat, drawn: true })
         o.ops.push(.Line { path: p, stroke: kilat.gfx.Stroke { width: t }, mat, paint: .Solid(color), blend: .Over })
         o.pop()
         return
