@@ -1,0 +1,2 @@
+# Git on Windows would end lines with two characters, and no shell reads that.
+* -text

@@ -13,13 +13,14 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
     let arm = kilat.media.output("uname -m").trim() != "x86_64"
     v.push(Fact { name: "Version", ok: true, detail: "bloodmotion $VERSION, takes the place of HyperFrames 0.10.69", hint: "", optional: false })
     v.push(Fact { name: "CPU", ok: true, detail: "${cores()} cores", hint: "", optional: false })
-    let mem = if mac { kilat.media.output("sysctl -n hw.memsize | awk '{printf \"%.1f GB total\", $$1/1073741824}'") } else { kilat.media.output("awk '/MemTotal/{t=$$2} /MemAvailable/{a=$$2} END{printf \"%.1f GB total, %.1f GB available\", t/1048576, a/1048576}' /proc/meminfo") }
+    let win = kilat.media.WINDOWS
+    let mem = if win { "${kilat.js.Vm.spare()} MB available" } else if mac { kilat.media.output("sysctl -n hw.memsize | awk '{printf \"%.1f GB total\", $$1/1073741824}'") } else { kilat.media.output("awk '/MemTotal/{t=$$2} /MemAvailable/{a=$$2} END{printf \"%.1f GB total, %.1f GB available\", t/1048576, a/1048576}' /proc/meminfo") }
     v.push(Fact { name: "Memory", ok: true, detail: mem, hint: "", optional: false })
     let free = std.text.parse_u64(kilat.media.output("df -Pk . | awk 'NR==2{print $$4}'").trim()) ?? 0
     v.push(Fact { name: "Disk", ok: free > 500000, detail: "${free / 1024} MB free here", hint: "Free some space in this folder. The film and its pieces are written next to the output.", optional: false })
     for x in ["ffmpeg", "ffprobe"] {
         let said = kilat.media.output("command -v $x > /dev/null && $x -version 2>/dev/null | head -1 | cut -d' ' -f1-3").trim().clone()
-        v.push(Fact { name: if x == "ffmpeg" { "FFmpeg" } else { "FFprobe" }, ok: said != "", detail: if said == "" { "Not found" } else { said }, hint: if mac { "Install ffmpeg: brew install ffmpeg" } else { "Install ffmpeg, on Ubuntu: apt-get install ffmpeg" }, optional: false })
+        v.push(Fact { name: if x == "ffmpeg" { "FFmpeg" } else { "FFprobe" }, ok: said != "", detail: if said == "" { "Not found" } else { said }, hint: if win { "Install ffmpeg: winget install Gyan.FFmpeg, then open a new window" } else if mac { "Install ffmpeg: brew install ffmpeg" } else { "Install ffmpeg, on Ubuntu: apt-get install ffmpeg" }, optional: false })
     }
     let has = kilat.media.output("ffmpeg -v error -hide_banner -encoders 2>/dev/null")
     let miss: Vec<str> = []
@@ -31,14 +32,14 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
     let pack = font_pack()
     let there = (try std.sys.Fs.exists("$pack/names.json")).ok() ?? false
     v.push(Fact { name: "Fonts", ok: there, detail: if there { "font pack in $pack" } else { "no font pack at $pack" }, hint: "Keep the folder fonts/ next to the program, or set KILAT_FONTS.", optional: false })
-    let sys = std.text.parse_u64(kilat.media.output("find /usr/share/fonts /usr/local/share/fonts /System/Library/Fonts /Library/Fonts -type f 2>/dev/null | wc -l").trim()) ?? 0
+    let sys = std.text.parse_u64(kilat.media.output("find ${if win { "\"$$SYSTEMROOT/Fonts\" " } else { "" }}/usr/share/fonts /usr/local/share/fonts /System/Library/Fonts /Library/Fonts -type f 2>/dev/null | wc -l").trim()) ?? 0
     v.push(Fact { name: "System fonts", ok: sys > 0, detail: "$sys files", hint: "Pages that name a font of the system (Arial, serif, emoji) need one, on Ubuntu: apt-get install fonts-liberation fonts-noto-color-emoji", optional: true })
     let curl = kilat.media.output("command -v curl > /dev/null && curl --version | head -1 | cut -d' ' -f1-2").trim().clone()
     v.push(Fact { name: "Web", ok: curl != "", detail: if curl == "" { "no curl" } else { curl }, hint: "Only pages that name files on the web, or fonts outside the font pack, need it, on Ubuntu: apt-get install curl", optional: true })
     kilat.gl.card(kilat.gl.NO_CARD, false, false, true)
     let gl = kilat.gl.make(1, 16, 16, 0)
-    v.push(Fact { name: "WebGL", ok: gl, detail: if gl { "drawn by the processor" } else { "no driver" }, hint: if mac { "Pages with WebGL are not drawn on macOS yet. All other pages are." } else { "Only pages with WebGL need it. Its driver lies in lib/gl next to the program on x86-64. Elsewhere, on Ubuntu: apt-get install libegl1 libgles2 libgl1-mesa-dri" }, optional: true })
-    if !mac && !arm {
+    v.push(Fact { name: "WebGL", ok: gl, detail: if gl { "drawn by the processor" } else { "no driver" }, hint: if mac { "Pages with WebGL are not drawn on macOS yet. All other pages are." } else if win { "Only pages with WebGL need it. Its driver lies in lib/gl next to the program." } else { "Only pages with WebGL need it. Its driver lies in lib/gl next to the program on x86-64. Elsewhere, on Ubuntu: apt-get install libegl1 libgles2 libgl1-mesa-dri" }, optional: true })
+    if !mac && !arm && !win {
         // The card has to show what it can do, as it does for a film. Both kinds open at the same time.
         kilat.gl.card(kilat.gl.GOOD_CARD, false, false, true)
         kilat.gl.Gl.soon("webgl data-requires-webgpu")
@@ -63,6 +64,6 @@ pub fn doctor(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio
         out.push("    {\n      \"name\": ${json_text(f.name)},\n      \"ok\": ${f.ok},\n      \"detail\": ${json_text(f.detail)}$more\n    }")
         if !json { say("${if f.ok { "ok " } else if f.optional { "-- " } else { "NO " }} ${f.name}: ${f.detail}${if f.ok { "" } else { ". ${f.hint}" }}") }
     }
-    if json { say("{\n  \"ok\": $ok,\n  \"renderReady\": $ok,\n  \"warnings\": [${std.text.join(warn, ", ")}],\n  \"platform\": \"${if mac { "darwin" } else { "linux" }}\",\n  \"arch\": \"${if arm { "arm64" } else { "x64" }}\",\n  \"checks\": [\n${std.text.join(out, ",\n")}\n  ]\n}") }
+    if json { say("{\n  \"ok\": $ok,\n  \"renderReady\": $ok,\n  \"warnings\": [${std.text.join(warn, ", ")}],\n  \"platform\": \"${if win { "win32" } else if mac { "darwin" } else { "linux" }}\",\n  \"arch\": \"${if arm { "arm64" } else { "x64" }}\",\n  \"checks\": [\n${std.text.join(out, ",\n")}\n  ]\n}") }
     ok
 }

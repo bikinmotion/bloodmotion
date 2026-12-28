@@ -183,7 +183,7 @@ pub fn Mix.play(mut m: Mix, seconds: f64, mut bad: Vec<str>) -> Wave needs { std
         if k == files.len() { files.push(File.open(t.src)) }
         own.push(k)
     }
-    for k in 0..files.len() { if files[k].ask is .Some(s) { let (said, _) = s.rest(); files[k].probe = probe_of(std.text.from_utf8(said) ?? "") } }
+    for k in 0..files.len() { if files[k].ask is .Some(s) { let (said, _) = s.rest(); files[k].probe = probe_of(kilat.media.words(said)) } }
     // Equal cuts are made once: a click may be heard thirty times.
     let asks: Vec<str> = []
     let cuts: Vec<kilat.media.Stream> = []

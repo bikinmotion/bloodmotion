@@ -95,6 +95,7 @@ font-face-descriptors 0.999716
 font-face-weight 0.997601
 font-fallback 0.987677
 font-families 0.995870
+fonts-from-bytes 0.999597
 font-shorthand-over-many-lines 0.999914
 font-size-hundredths 0.999648
 font-variable-that-names-a-kind 0.999976
@@ -242,6 +243,7 @@ seek-lottie 0.999993
 seek-three 1.000000
 selectors-more 0.999979
 selectors-of-today 0.999955
+selectors-style-by-script 0.999978
 shadow-blur-boxes 0.999635
 shadow-blur-boxes-2 0.999997
 shadow-dom 0.999746

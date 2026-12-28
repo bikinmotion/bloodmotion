@@ -54,9 +54,37 @@ jobs:
         if: "!cancelled() && runner.os == 'macOS'"
         run: FROM="file://$PWD/files" bash tests/install.sh
 
+  # Windows without WSL. What stands on tools that only Linux has (perf, taskset, graphics cards) is left out.
   windows:
-    needs: platform
-    # Only the Linux program is needed here, whatever became of the others.
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/engine
+      - run: tools/build
+      - run: |
+          tools/package files; cp install.sh install.ps1 files/; (cd files; sha256sum -- * > ../sums; mv ../sums SHA256SUMS; cat SHA256SUMS)
+          mkdir "$RUNNER_TEMP/program"; /c/Windows/System32/tar.exe -xf files/*.zip -C "$RUNNER_TEMP/program"; echo "APP=$RUNNER_TEMP/program/bloodmotion/bloodmotion.exe" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: bloodmotion-windows-2025, path: files, if-no-files-found: error, compression-level: 0 }
+      - run: tools/test
+      - if: '!cancelled()'
+        env: { JOBS: 4 }
+        run: tools/pages; tests/pages-hold
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: '!cancelled()'
+        with: { name: pages-windows-2025, path: "out/pages.txt\nout/fell" }
+      - name: tools/commands, export, again, exact
+        if: '!cancelled()'
+        env: { JOBS: 2 }
+        run: |
+          for t in commands export again exact; do (r=0; tools/$t > /tmp/$t.log 2>&1 || r=$?; echo $r > /tmp/$t.code) & done; wait; bad=0
+          for t in commands export again exact; do echo "::group::$t"; cat /tmp/$t.log; echo "::endgroup::"
+            if [ "$(cat /tmp/$t.code)" != 0 ] || grep -q '^BAD' /tmp/$t.log; then echo "$t failed"; bad=1; fi; done; exit $bad
+  # What a new user does with the installer, on a machine that has nothing of ours.
+  windows-install:
+    needs: windows
     if: '!cancelled()'
     runs-on: windows-2025
     timeout-minutes: 10
@@ -64,6 +92,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: bloodmotion-ubuntu-24.04, path: files }
+        with: { name: bloodmotion-windows-2025, path: files }
       - shell: pwsh
         run: ./tests/install.ps1 -Files "$PWD/files"

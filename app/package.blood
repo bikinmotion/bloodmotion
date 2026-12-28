@@ -1,5 +1,6 @@
 Package {
     name: "kilat.app"
+    version: "0.4.1"
     entry: "kilat.app.main"
     deps: [
         Dep { name: "kilat.js", allow_ffi: true }

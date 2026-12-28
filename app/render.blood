@@ -20,7 +20,7 @@ fn heard(mut p: kilat.dom.Page) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
 }
 /// Where the film goes when the order does not say: `renders/<project>_<time>` in the folder of the project.
 fn Order.place(o: Order) -> str needs { std.sys.Fs, kilat.media.Pipe } {
-    if o.out != "" { let t = if o.out.len() > 1 && o.out.ends_with("/") { o.out[0..o.out.len() - 1].clone() } else { o.out.clone() }; return if t.starts_with("/") { t } else { "${(try std.sys.Fs.resolve(".")).ok() ?? "."}/$t" } }
+    if o.out != "" { let t = if o.out.len() > 1 && o.out.ends_with("/") { o.out[0..o.out.len() - 1].clone() } else { o.out.clone() }; return if kilat.media.rooted(t) { t } else { "${kilat.media.tidy((try std.sys.Fs.resolve(".")).ok() ?? ".")}/$t" } }
     let ext = if o.format == "png-sequence" { "" } else { ".${o.format}" }
     "${o.dir}/renders/${file_name(o.dir)}_${stamp_now()}$ext"
 }
@@ -76,7 +76,7 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) -> bool n
     let without = if o.card == kilat.gl.NO_CARD { "BM_GL_CARD=off " } else { "" }
     for i in 0..if together { 1u64 } else { jobs } {
         let first = if together { " --first --crew $jobs --most ${if o.jobs == 0 { all } else { jobs }}" } else if i == 0 { " --first" } else { "" }
-        if kilat.media.Stream.open("$without${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share ${if held.len() > 0 { "taskset -c ${std.text.join(held, ",")} " } else { "" }}nice -n 4 ${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --since $began --seat $i$first || { r=$$?; : > ${kilat.media.quoted("$work/broken")}; exit $$r; }", "r") is .Some(s) { crew.push(s) }
+        if kilat.media.Stream.open("$without${if together { "LP_NUM_THREADS=$${LP_NUM_THREADS:-0} MESA_SHADER_CACHE_DISABLE=$${MESA_SHADER_CACHE_DISABLE:-true} " } else { "" }}BLOOD_THREADS=$share ${if held.len() > 0 { "taskset -c ${std.text.join(held, ",")} " } else { "" }}${if kilat.media.WINDOWS { "" } else { "nice -n 4 " }}${kilat.media.quoted(kilat.js.program())} piece$words --workers $jobs --work ${kilat.media.quoted(work)} --since $began --seat $i$first || { r=$$?; : > ${kilat.media.quoted("$work/broken")}; exit $$r; }", "r") is .Some(s) { crew.push(s) }
     }
     let wrong: Option<Wrong> = .None
     let sound = false
@@ -147,8 +147,8 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) -> bool n
     if lost > 0 && o.strict { fail Wrong { title: "Render failed", hint: "The page uses $lost things this program cannot draw or play (--strict mode). Render it with HyperFrames." } }
     if o.codec == "png-sequence" {
         std.sys.Fs.make_dir_all(film)?
-        let said = kilat.media.output("cd ${kilat.media.quoted(work)} && { [ ! -f a.m4a ] || mv -f a.m4a ${kilat.media.quoted("$film/audio.m4a")}; } 2>&1; find frames -name 'frame_*.png' -exec sh -c 'mv -f \"$$@\" \"$$0\"' ${kilat.media.quoted(film)} {} + 2>&1")
-        if said != "" { fail Wrong { title: "Render failed", hint: "The pictures could not be put in place: $said" } }
+        if there("$work/a.m4a") { move_file("$work/a.m4a", "$film/audio.m4a")? }
+        for e in std.sys.Fs.list("$work/frames")? { move_file("$work/frames/${e.name}", "$film/${e.name}")? }
     } else {
         let name = "film.${o.format}"
         let said = if o.native && o.codec == "h264" && !o.in_one_go() && join(o, s, work, list, sound, name)? { "" } else { kilat.media.output("cd ${kilat.media.quoted(work)} && ${o.join_command(s, list, sound, name)}") }
@@ -158,6 +158,10 @@ fn render_in(o0: Order, args: Vec<str>, film: str, work: str, t0: u64) -> bool n
     if !o.quiet && !o.json { std.sys.Stdio.eprintln("${s.frames} frames, ${if fresh < s.frames { "$fresh of them new, " } else { "" }}page ${since(t0, t1)} ms, sound ${since(t1, t2)} ms in $tries encodings, drawn after ${since(t0, t3)} ms, done after ${since(t0, std.perf.now_ns())} ms\nfilm: $film") }
     if home != "" && o.keeps() && fresh > 0 { let _ = (try leave_pieces(home, shelf_dir(home, makers, o, s), o, work, parts)).ok() }
     true
+}
+/// Moves a file and replaces what has its name. The folder of the film may lie on another disk, where only a copy gets.
+fn move_file(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try std.sys.Fs.rename(from, to)).ok() is .None { let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})? }
 }
 /// Makes the MP4 file of its pieces without ffmpeg. False when they are not of one kind, or too large for one file of this kind.
 fn join(o: Order, s: Shape, work: str, list: Vec<str>, sound: bool, name: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
