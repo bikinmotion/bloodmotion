@@ -349,7 +349,7 @@ Object.defineProperty(Styles.prototype, Symbol.iterator, { value: Array.prototyp
 // The properties of Chrome: those that a computed style lists, in its order, what scripts call them all, and those that are handed down. A loop over a style meets its numbers and then the names.
 let told = null; const listing = () => { if (!told) { const all = R(SUPPORTS).trim().split('\n').map(l => l.split('\t')); told = [all.filter(x => x[2].includes('l')).map(x => x[0]), all.map(x => camel(x[0].replace(/^-/, ''))), new Set(all.filter(x => x[2].includes('p')).map(x => x[0]))]; } return told; };
 const counted = p => /^\d+$/.test(p), fields = n => [...Array(n).keys()].map(String).concat(listing()[1]);
-const field = (t, p, v) => p in t ? Reflect.getOwnPropertyDescriptor(t, p) : v === undefined ? undefined : { value: v, writable: true, enumerable: true, configurable: true };
+const ownField = (t, p, v) => p in t ? Reflect.getOwnPropertyDescriptor(t, p) : v === undefined ? undefined : { value: v, writable: true, enumerable: true, configurable: true };
 // Chrome gives `.2em` back as `0.2em` and a length of `0` as `0px`. GSAP takes the unit of a tween from there.
 const lengthy = /^(?:(?:min-|max-)?(?:width|height)|top|right|bottom|left|inset|(?:margin|padding)(?:-\w+)*|letter-spacing|word-spacing|(?:row-|column-)?gap|font-size|border(?:-\w+)*-(?:width|radius)|text-indent|flex-basis)$/;
 const bareDot = /(^|[^\d])\.\d/, bareDots = /(^|[^\d])(?=\.\d)/g;
@@ -383,7 +383,7 @@ const styleOf = el => {
     },
     set(t, p, v) { if (p === 'cssText') { known.clear(); if (el._minded) doubt(el, 'style'); H(CSSTEXT, id, String(v)); } else set(kebab(p), v, false); return true; },
     has(t, p) { return p in t || (typeof p === 'string' && (p === 'cssText' || p === 'length' || (counted(p) ? +p < names().length : !p.startsWith('--') && known_prop(p)))); },
-    ownKeys() { return fields(names().length); }, getOwnPropertyDescriptor(t, p) { return field(t, p, this.get(t, p)); },
+    ownKeys() { return fields(names().length); }, getOwnPropertyDescriptor(t, p) { return ownField(t, p, this.get(t, p)); },
   });
 };
 const props = new Map();
@@ -401,7 +401,7 @@ const looks = (el, pseudo) => {
   return new Proxy(base, {
     get(t, p) { if (typeof p !== 'string' || p in t) return t[p]; if (p === 'length') return names().length; if (counted(p)) return names()[p]; if (p === 'cssText') return ''; if (!known_prop(p)) return undefined; return get(kebab(p)); },
     has(t, p) { return p in t || (typeof p === 'string' && (p === 'cssText' || p === 'length' || (counted(p) ? +p < names().length : !p.startsWith('--') && known_prop(p)))); }, set() { return true; },
-    ownKeys() { return fields(names().length); }, getOwnPropertyDescriptor(t, p) { return field(t, p, this.get(t, p)); },
+    ownKeys() { return fields(names().length); }, getOwnPropertyDescriptor(t, p) { return ownField(t, p, this.get(t, p)); },
   });
 };
 
