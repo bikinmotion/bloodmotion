@@ -383,15 +383,18 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
         o.note_last(.Real { direct: false })
         ups += 1
     }
+    let films = st.filter.len() > 0 || st.will_film
     if st.opacity < 1.0 || st.blend != .Over || st.filter.len() > 0 || st.backdrop.len() > 0 || st.will_fade || masked || (mixes && b != l.root) {
-        let filter: Vec<kilat.gfx.FilterNode> = if measured { [] } else { o.effects(d, c, l, f, st.filter, st.inh.color, x, y, bx.w, bx.h) }
+        let filter: Vec<kilat.gfx.FilterNode> = if measured { [] } else { o.effects(d, c, l, f, st.filter, st.inh.color, x, y, bx.w, bx.h, mat) }
+        let idle = !measured && filter.len() == 0 && keeps_film(st)
         // What lies behind goes through the element's own filter too (`UpdateCompositorFilterOperationsForBackdropFilter` in Blink).
         let glass = st.backdrop.len() > 0
         let behind = st.backdrop.clone()
         if glass { for q in st.filter { behind.push(q.clone()) } }
-        let backdrop = o.effects(d, c, l, f, behind, st.inh.color, x, y, bx.w, bx.h)
-        ups += o.group(kilat.gfx.Layer { opacity: st.opacity, blend: if leaf { .Over } else { st.blend }, filter, mat, backdrop, within: if glass { glass_box(st, x, y, bx.w, bx.h) } else { kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }, holds: if glass { painted_sides(x, y, bx.w, bx.h) } else { [0.0f32, 0.0, 0.0, 0.0] } }, st.filter.len() > 0, masked, apart)
-        if st.will_fade && !st.will_film && !masked && !leaf && st.opacity >= 1.0 && st.blend == .Over && st.filter.len() == 0 && !glass { o.note_last(.Light) }
+        let backdrop = o.effects(d, c, l, f, behind, st.inh.color, x, y, bx.w, bx.h, kilat.geom.Mat {})
+        ups += o.group(kilat.gfx.Layer { opacity: st.opacity, blend: if leaf { .Over } else { st.blend }, filter, mat, backdrop, within: if glass { glass_box(st, x, y, bx.w, bx.h) } else { kilat.gfx.RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }, holds: if glass { painted_sides(x, y, bx.w, bx.h) } else { [0.0f32, 0.0, 0.0, 0.0] } }, films, masked, apart)
+        if idle { o.note_last(.Idle { sized: st.filter.len() > 0 }) }
+        if st.will_fade && !st.will_film && !st.fading && !masked && !leaf && st.opacity >= 1.0 && st.blend == .Over && st.filter.len() == 0 && !glass { o.note_last(.Light) }
         layer = o.ops.len()
     } else if bx.kind != .Picture && !st.will_move && !st.will_ride && !st.keep_3d && has_transform(st) && only_scales(own_transform(Style { origin_x: Len {}, origin_y: Len {}, ..st.clone() }, 0.0, 0.0, bx.w, bx.h)) && !c.holds_glass(d, bx.node) {
         o.ops.push(.Push(kilat.gfx.Layer { mat }))
@@ -410,7 +413,7 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
     o.inside(d, c, l, f, b, st, bx, x, y, sp, list, hidden)
     if masked {
         // The mask cuts what comes out of the filter.
-        if st.filter.len() > 0 { o.pop(); ups -= 1 }
+        if films { o.pop(); ups -= 1 }
         let bright = st.mask.images.len() == 1 && o.goes_by_light(d, c, st.mask, 0)
         o.ops.push(.Push(kilat.gfx.Layer { blend: .DstIn, luma: bright, mat }))
         // What a backdrop filter draws is cut as well, so its mask has a layer of its own.
@@ -422,7 +425,7 @@ pub fn Painter.context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
         let h = o.extent(layer, mat)
         let (l0, t0, r0, b0) = (least(x, h.x0), least(y, h.y0), most(x + bx.w, h.x1), most(y + bx.h, h.y1))
         // The space starts on a whole pixel, and Chrome measures the box without the part of a pixel that is left over.
-        let steps = o.effects(d, c, l, f, st.filter, st.inh.color, l0 - x, t0 - y, r0 - l0, b0 - t0)
+        let steps = o.effects(d, c, l, f, st.filter, st.inh.color, l0 - x, t0 - y, r0 - l0, b0 - t0, mat)
         if o.ops[layer - 1] is .Push { layer: was } { o.ops[layer - 1] = .Push(kilat.gfx.Layer { filter: steps, ..was.clone() }) }
     }
     for k in 0..ups { o.pop() }
@@ -568,7 +571,7 @@ pub fn Painter.inline_context(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: 
     let hold = l.holder(b)
     if hold == NONE { return }
     let layer = st.opacity < 1.0 || st.blend != .Over || st.filter.len() > 0
-    let filter: Vec<kilat.gfx.FilterNode> = if layer { o.effects(d, c, l, f, st.filter, st.inh.color, x, y, bx.w, bx.h) } else { [] }
+    let filter: Vec<kilat.gfx.FilterNode> = if layer { o.effects(d, c, l, f, st.filter, st.inh.color, x, y, bx.w, bx.h, sp.flat()) } else { [] }
     let ups = if layer { o.group(kilat.gfx.Layer { opacity: st.opacity, blend: st.blend, filter, mat: sp.flat() }, st.filter.len() > 0, false, false) } else { 0u64 }
     let list: Vec<Later> = []
     if groups(st) { l.gather(c, b, x, y, mut list) }
@@ -2323,13 +2326,19 @@ pub fn Painter.mask_layers(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fon
     }
 }
 
-/// CSS filter functions as a chain of filter steps.
-pub fn Painter.effects(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, list: Vec<Fx>, now: kilat.gfx.Color, x0: f32, y0: f32, w: f32, h: f32) -> Vec<kilat.gfx.FilterNode> {
+/// Does a filter of which no step is left still get a surface? One that changes nothing does, and the place for one (`will-change: filter`), but not an address that leads nowhere.
+pub fn keeps_film(st: Style) -> bool {
+    for x in st.filter { if !(x is .Url(_)) { return true } }
+    st.will_film
+}
+/// CSS filter functions as a chain of filter steps, for something that stands as `mat` says. A `blur(0)`, with which most tweens of a blur end, changes nothing on what is upright.
+/// But Skia blurs on an upright surface, however little, and lays that down turned, so on what is turned it makes all edges softer.
+pub fn Painter.effects(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, list: Vec<Fx>, now: kilat.gfx.Color, x0: f32, y0: f32, w: f32, h: f32, mat: kilat.geom.Mat) -> Vec<kilat.gfx.FilterNode> {
     let out: Vec<kilat.gfx.FilterNode> = []
     for x in list {
         let a: i32 = if out.len() == 0 { kilat.gfx.SOURCE } else { (out.len() - 1).to_i32() }
         match x {
-            .Blur(v) => if v > 0.0 { out.push(kilat.gfx.FilterNode { op: .Blur { sx: v, sy: v }, a }) }
+            .Blur(v) => if v > 0.0 || mat.b != 0.0 || mat.c != 0.0 { out.push(kilat.gfx.FilterNode { op: .Blur { sx: v, sy: v }, a }) }
             .Shadow(v) => out.push(kilat.gfx.FilterNode { op: .DropShadow { dx: v.x, dy: v.y, sx: v.blur, sy: v.blur, color: solid(v.color, now) }, a })
             .Tone { name, k } => if tone(name, k) is .Some(m) { out.push(kilat.gfx.FilterNode { op: m, a }) }
             .Url(u) => o.svg_filter(d, c, l, f, u, x0, y0, w, h, a, mut out)

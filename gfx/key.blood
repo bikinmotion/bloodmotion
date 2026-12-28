@@ -167,6 +167,8 @@ fn Lens.of(l: Lens, m: kilat.geom.Mat) -> kilat.geom.Mat {
     let all = kilat.geom.Mat.mul(l.mat, m)
     if l.whole { all } else { coarse_mat(all) }
 }
+/// The grid of a layer, counted from the first pixel of what is drawn on. A filter works on a picture of its own.
+fn Lens.grid(l: Lens, g: Grid) -> Grid { if g.w == 0 || l.same || !l.whole { g } else { Grid { x: g.x - l.mat.e.to_i32(), y: g.y - l.mat.f.to_i32(), ..g } } }
 
 /// The content of one drawing step.
 fn op_key(op: Op, lens: Lens, s: Store) -> u64 {
@@ -197,7 +199,7 @@ fn op_key(op: Op, lens: Lens, s: Store) -> u64 {
             if layer.laid || layer.copied { k = mixb(mixb(mix(k, 13), layer.copied), layer.once) }
             // The last digits of its scale decide how many pixels glass has.
             if layer.backdrop.len() > 0 { k = mix2(mix2(k, layer.turn[0], layer.turn[1]), layer.turn[2], layer.turn[3]) }
-            mix_grid(mix2(mix2(mix_box(mix_nodes(mix_nodes(k, layer.filter, pics), layer.backdrop, pics), layer.within), layer.holds[0], layer.holds[1]), layer.holds[2], layer.holds[3]), layer.grid)
+            mix_grid(mix2(mix2(mix_box(mix_nodes(mix_nodes(k, layer.filter, pics), layer.backdrop, pics), layer.within), layer.holds[0], layer.holds[1]), layer.holds[2], layer.holds[3]), lens.grid(layer.grid))
         }
         .Pop => 11
     }
@@ -234,5 +236,9 @@ test "what moves by whole pixels keeps its key and its place" {
     assert op_key(test_card(539.4), a, s) == op_key(test_card(541.4), b, s) && op_key(test_card(539.4), a, s) != op_key(test_card(539.4001), a, s)
     // 0.4 pixels are 102.4 parts. A grid of 1024 steps would make that 102.5, which is one part too many after the next rounding.
     assert near8(a.of(kilat.geom.Mat.shift(737.0, 539.4)).f) == 102 && near8(Lens { mat: kilat.geom.Mat.shift(-737.0, -539.0), same: false }.of(kilat.geom.Mat.shift(737.0, 539.4)).f) == 102
+}
+test "the grid of a layer goes along into the picture of a filter" {
+    let g = Grid { w: 192, h: 120, x: -30, y: -64 }
+    assert Lens { mat: kilat.geom.Mat.shift(-22.0, -60.0), same: false, whole: true }.grid(g) == Grid { x: -8, y: -4, ..g } && Lens.none().grid(g) == g
 }
 fn test_card(y: f32) -> Op { .Box { rect: RRect { x: 0.0, y: 0.0, w: 210.0, h: 540.0 }, mat: kilat.geom.Mat { a: 1.04, d: 1.04, e: 737.6, f: y }, paint: .Solid { color: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 } } } }

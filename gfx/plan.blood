@@ -109,8 +109,8 @@ fn Planner.run(mut p: Planner, ops: [Op], mut s: Store) needs { std.tasks.Tasks 
             let end = matching_pop(ops, i)
             p.filtered(layer, ops[i + 1..end], op_key(ops[i], p.lens, s), mut s)
             i = end + 1
-        } else if lone_fade(ops, i) is .Some((a, grid)) {
-            let (tiles, lone) = (p.lens.tiles, p.lone)
+        } else if lone_fade(ops, i) is .Some((a, own)) {
+            let (tiles, lone, grid) = (p.lens.tiles, p.lone, p.lens.grid(own))
             p.fade = a
             if grid.w > 0 { p.lens.tiles = grid.tiles(); p.lone = mix_grid(1, grid) }
             p.op(ops[i + 1], mut s)
@@ -272,7 +272,7 @@ fn Planner.op(mut p: Planner, op: Op, mut s: Store) {
         }
         .Push { layer } => {
             let tiles = p.lens.tiles
-            if layer.grid.w > 0 { tiles = layer.grid.tiles() }
+            if layer.grid.w > 0 { tiles = p.lens.grid(layer.grid).tiles() }
             if p.starts(layer) {
                 // A surface reaches no further than the clip around it and the surface below.
                 let (w, clip) = (layer.within, p.plan.clips[p.clip].from)

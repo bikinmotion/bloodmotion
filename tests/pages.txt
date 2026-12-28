@@ -115,6 +115,7 @@ files-from-the-web 0.999927
 film-without-a-timeline-of-its-own 1.000000
 filter-in-a-turned-filter 0.999837
 filter-of-a-fraction 0.999967
+filters-that-do-nothing 0.999995
 first-letter 0.999505
 floats 0.999881
 font-face-descriptors 0.999865
@@ -223,6 +224,7 @@ letters-on-canvases-by-size 1.000000
 letters-on-canvases-moved-and-turned 0.999948
 letters-on-canvases-of-other-fonts 0.999958
 letters-on-canvases-with-edges 0.999818
+letters-on-turned-surfaces 0.999985
 letters-that-are-bars 1.000000
 letters-that-are-one-bar 1.000000
 letters-that-kern-over-elements 1.000000
@@ -306,6 +308,7 @@ rows-as-wide-as-what-they-hold 1.000000
 ruby 0.998777
 safe-end 1.000000
 same-name-as-a-drawing 0.999999
+scaled-layers-in-filters 0.999960
 scaled-pattern 0.999999
 script-apis 1.000000
 scripts-of-the-body-are-one 1.000000

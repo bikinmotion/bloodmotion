@@ -270,6 +270,7 @@ pub fn Painter.svg_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
     if o.notes.room != came && st.lively { o.roam() }
     if o.notes.room != came { o.names(n) }
     let simple = st.filter.len() == 0 && st.blend == .Over && st.mask.images.len() == 0 && st.clip == .None
+    let films = st.filter.len() > 0 || st.will_film
     // One paint needs no layer of its own to be see-through.
     let marked = st.inh.marks.len() > 0 && (tag == "path" || tag == "line" || tag == "polyline" || tag == "polygon")
     let inks = (if st.inh.fill == .None { 0u32 } else { 1 }) + (if st.inh.stroke == .None { 0u32 } else { 1 }) + (if marked { 2u32 } else { 0 })
@@ -289,10 +290,12 @@ pub fn Painter.svg_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
     if (st.opacity < 1.0 && fade == 1.0) || st.filter.len() > 0 || st.blend != .Over || mask != "" || layered || cut || st.isolate || st.will_fade || o.stirred.contains(n) {
         let b = if st.filter.len() > 0 { o.area(d, c, n, v) } else { Area {} }
         o.filter_mat = m
-        let filter = if st.filter.len() > 0 { o.effects(d, c, l, f, st.filter, st.inh.color, b.l, b.t, b.w(), b.h()) } else { [] }
-        ups += o.group(kilat.gfx.Layer { opacity: st.opacity, blend: st.blend, filter, mat: m }, st.filter.len() > 0, mask != "" || layered || cut, st.will_fade || st.will_move || (has_transform(st) && st.solid))
+        let filter = if st.filter.len() > 0 { o.effects(d, c, l, f, st.filter, st.inh.color, b.l, b.t, b.w(), b.h(), m) } else { [] }
+        let idle = filter.len() == 0 && keeps_film(st)
+        ups += o.group(kilat.gfx.Layer { opacity: st.opacity, blend: st.blend, filter, mat: m }, films, mask != "" || layered || cut, st.will_fade || st.will_move || (has_transform(st) && st.solid))
+        if idle { o.note_last(.Idle { sized: st.filter.len() > 0 }) }
         for x in st.filter { if x is .Url(_) { o.note_last(.Films); break } }
-        if simple && st.will_fade && !st.will_film && st.opacity >= 1.0 { o.note_last(.Light) }
+        if simple && st.will_fade && !st.will_film && !st.fading && st.opacity >= 1.0 { o.note_last(.Light) }
     }
     if fade < 1.0 { o.note(.Cut) }
     let drawn = o.ops.len()
@@ -341,7 +344,7 @@ pub fn Painter.svg_node(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
         }
     }
     // The mask cuts what comes out of the filter.
-    if (mask != "" || layered || cut) && st.filter.len() > 0 { o.pop(); ups -= 1 }
+    if (mask != "" || layered || cut) && films { o.pop(); ups -= 1 }
     if cut {
         if st.clip is .Url(u) {
             o.ops.push(.Push(kilat.gfx.Layer { blend: .DstIn, mat: m }))

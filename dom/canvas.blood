@@ -376,7 +376,7 @@ pub fn Page.canvas_open(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen) -> (u64, 
     let wide = pen.blend == .Copy || pen.blend == .DstIn || pen.blend == .DstAtop || pen.blend == .SrcIn || pen.blend == .SrcOut
     let shaded = pen.shade.color.a > 0.0 && (pen.shade.blur > 0.0 || pen.shade.x != 0.0 || pen.shade.y != 0.0)
     if !wide && !shaded && pen.filter.len() == 0 { return (0, pen.blend) }
-    let filter = p.paint.effects(p.doc, p.cascade, p.lay, p.fonts, pen.filter, rgba(0.0, 0.0, 0.0, 1.0), 0.0, 0.0, pen.w, pen.h)
+    let filter = p.paint.effects(p.doc, p.cascade, p.lay, p.fonts, pen.filter, rgba(0.0, 0.0, 0.0, 1.0), 0.0, 0.0, pen.w, pen.h, kilat.geom.Mat {})
     if shaded {
         let a: i32 = if filter.len() == 0 { kilat.gfx.SOURCE } else { (filter.len() - 1).to_i32() }
         filter.push(kilat.gfx.FilterNode { op: .DropShadow { dx: pen.shade.x, dy: pen.shade.y, sx: pen.shade.blur / 2.0, sy: pen.shade.blur / 2.0, color: pen.shade.color }, a })

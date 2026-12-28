@@ -45,6 +45,8 @@ pub enum Mark {
     Leaf
     /// The step here is a group that only may fade and does not now (`will-change: opacity`). It has layers of its own and no surface.
     Light
+    /// The step here is a filter that changes nothing (`blur(0)`), or only the place for one (`will-change: filter`), which is not `sized`. Both have a surface.
+    Idle { sized: bool }
     /// How far the stroke of the step here may reach from its line.
     Reach { pad: f32 }
     /// The step here is the picture of a canvas or a video, which always has a layer of its own.
@@ -139,7 +141,7 @@ pub fn Painter.back_to(mut o: Painter, room: u32) {
 }
 
 /// A clip or an effect. They nest, and node 0 is the page.
-struct Knot { up: u32, op: u64, effect: bool, round: bool = false, light: bool = false, sees: f32 = 0.0, direct: bool, blend: bool, dead: bool, hollow: bool, looks: bool, behind: bool, leaf: bool, culls: bool, films: bool, room: u32, box: Hull, deep: u32
+struct Knot { up: u32, op: u64, effect: bool, round: bool = false, light: bool = false, idle: bool = false, sized: bool = false, sees: f32 = 0.0, direct: bool, blend: bool, dead: bool, hollow: bool, looks: bool, behind: bool, leaf: bool, culls: bool, films: bool, room: u32, box: Hull, deep: u32
     /// What is drawn in a group with gradients that has a surface of its own when it is painted, and the box around all of it.
     held: Hull = Hull {}, parts: Vec<kilat.gfx.Part> = [] }
 /// A step, or a group of steps that belong together.
@@ -228,9 +230,12 @@ priv fn Sorter.base(s: Sorter, home: u32, own: kilat.geom.Mat, map: kilat.geom.M
     let back = p.wide.invert() ?? Wide {}
     Base { map: Wide.of(own).mul(back).slim(), home, own }
 }
-/// How something with the map `mat` in `room` stands on a surface.
+/// How something with the map `mat` in `room` stands on a surface. The way of the surface's own room is known to the last digit, without going over the screen.
 priv fn Sorter.stand(s: Sorter, base: Base, room: u32, mat: kilat.geom.Mat) -> kilat.geom.Mat {
-    if kilat.geom.Mat.affine(base.map) && kilat.geom.Mat.affine(mat) { let r = kilat.geom.Mat.mul(base.map, mat); return if base.map == kilat.geom.Mat.id() { r } else { on_grain(r) } }
+    if kilat.geom.Mat.affine(base.map) && kilat.geom.Mat.affine(mat) {
+        if base.map == kilat.geom.Mat.id() { return mat }
+        return if room == base.home && mat == s.rooms[room.to_u64()].mat { base.own } else { on_grain(kilat.geom.Mat.mul(base.map, mat)) }
+    }
     s.through(base, room, mat)
 }
 priv fn Sorter.through(s: Sorter, base: Base, room: u32, mat: kilat.geom.Mat) -> kilat.geom.Mat {
@@ -567,7 +572,7 @@ priv fn Sorter.held(s: Sorter, from: u64, to: u64, e: u32) -> (u32, bool) {
         let (k, t) = s.held(i, end, sub)
         text = text || t
         let q = s.nodes[sub.to_u64()]
-        n += if q.looks || (k >= 2 && !q.light && (!q.hollow || !t)) || s.scopes(i, end, sub) { 1 } else { k }
+        n += if q.looks || q.idle || (k >= 2 && !q.light && (!q.hollow || !t)) || s.scopes(i, end, sub) { 1 } else { k }
         i = end
     }
     (n, text)
@@ -603,6 +608,7 @@ priv fn Painter.chop(o: Painter, ops: Vec<kilat.gfx.Op>, vw: f32, vh: f32) -> (S
     let i: u64 = 0
     while i <= ops.len() {
         let (real, direct, swell, leaf, light, culls, films, own, flips, text, pad, size) = (false, false, false, false, false, false, false, false, false, false, -1.0f32, 0.0f32)
+        let (idle, sized) = (false, false)
         while z < signs.len() && signs[z].at <= i {
             match signs[z].mark {
                 .Enter { room: r } => room = r
@@ -617,6 +623,7 @@ priv fn Painter.chop(o: Painter, ops: Vec<kilat.gfx.Op>, vw: f32, vh: f32) -> (S
                 .Films => films = true
                 .Leaf => leaf = true
                 .Light => light = true
+                .Idle { sized: v } => { idle = true; sized = v }
                 .Reach { pad: p } => pad = p
                 .Own { flips: f } => { own = true; flips = f }
                 .Letters { size: v } => { text = true; size = v }
@@ -632,6 +639,8 @@ priv fn Painter.chop(o: Painter, ops: Vec<kilat.gfx.Op>, vw: f32, vh: f32) -> (S
             let q = Knot { up: node, op: i, effect: false, direct, blend: false, dead: up.dead, hollow: swell, looks: false, behind: false, leaf: false, culls: false, films: false, room, box: Hull {}, deep: up.deep + 1 }
             q.leaf = leaf
             q.light = light
+            q.idle = idle
+            q.sized = sized
             q.culls = culls
             q.films = films || up.films
             match ops[i] {
@@ -1072,7 +1081,9 @@ fn Painter.lay_some(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kilat.gf
         let t = s.stand(base, q.room, s.rooms[q.room.to_u64()].mat)
         let .Push { layer: raw } = ops[q.op] else { continue }
         // A group that only fades needs two layers or surfaces for one of its own (`UpdateConditionalRenderSurfaceReasons` in Blink). A single one takes the opacity itself.
-        if (q.light || !q.looks && !q.blend && !q.hollow && s.held(first, end, sub).0 < 2) && !s.scopes(first, end, sub) {
+        // The surface of a filter that does nothing shows only where it fades, stands askew, or is nearer or further.
+        let bare = if q.idle { squares(t) && !s.nearer(q.room, base.home) && base.fade * raw.opacity >= 1.0 } else { q.light || !q.looks && !q.blend && !q.hollow && s.held(first, end, sub).0 < 2 }
+        if bare && !s.scopes(first, end, sub) {
             o.lay_all(s, bits, ops, first, end, sub, sub, Base { fade: base.fade * raw.opacity, ..base }, frame, mut count, mut out)
             continue
         }
@@ -1164,7 +1175,7 @@ priv fn Sorter.tilted(s: Sorter, i: u64, e: u32, top: u32, home: u32) -> u32 {
 priv fn Painter.lay_apart(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kilat.gfx.Op>, first: u64, end: u64, e: u32, node: u32, layer: kilat.gfx.Layer, base: Base, frame: Hull, mut count: u64, mut out: Vec<kilat.gfx.Op>) {
     let q = s.nodes[node.to_u64()]
     let t = layer.mat
-    let steps = layer.filter.clone()
+    let steps: Vec<kilat.gfx.FilterNode> = if does_nothing(layer.filter) { [] } else { layer.filter.clone() }
     let looks = steps.len() > 0
     let (kx, ky) = if kilat.geom.Mat.affine(s.rooms[q.room.to_u64()].mat) { s.rooms[q.room.to_u64()].spans() } else { (1.0f32, 1.0f32) }
     if q.hollow { kx = std.f32.ceil(kx); ky = std.f32.ceil(ky) }
@@ -1190,12 +1201,22 @@ priv fn Painter.lay_apart(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<ki
     o.lay_all(s, bits, ops, first, end, e, if q.effect { node } else { q.up }, s.base(q.room, own, kilat.geom.Mat.mul(kilat.geom.Mat.mul(origin, back), base.map)), Hull { x0: 0.0, y0: 0.0, x1: w, y1: h }, mut count, mut inner)
     if looks { inner.push(.Pop) }
     let seen = frame.through_map(back).cut(all).whole()
-    let (more, below) = if looks { (0.0f32, 0.0f32) } else { (spare(seen.x1 - seen.x0), spare(seen.y1 - seen.y0)) }
+    let (more, below) = if q.sized || layer.filter.len() > 0 { (0.0f32, 0.0f32) } else { (spare(seen.x1 - seen.x0), spare(seen.y1 - seen.y0)) }
     let id = o.sheet(count, move inner, (w + more).to_u32(), (h + below).to_u32(), kilat.gfx.Grid { w: w.to_u32(), h: h.to_u32() })
     count += 1
     out.push(.Push(kilat.gfx.Layer { opacity: layer.opacity, laid: layer.laid, blend: layer.blend, luma: layer.luma, mat: t }))
     out.push(.Picture { image: id, sx: 0.0, sy: 0.0, sw: w, sh: h, to: kilat.gfx.RRect { x: f.x0, y: f.y0, w, h }, smooth: true, alpha: 1.0, mat: place, blend: .Over, hard: steps_only(place) && !s.nearer(q.room, base.home), open: more + below > 0.0 })
     out.push(.Pop)
+}
+/// Is it a filter without effect? One is there only on what is turned (`Painter.effects`).
+priv fn does_nothing(f: Vec<kilat.gfx.FilterNode>) -> bool {
+    for q in f { if !(q.op is .Blur { sx, sy } && sx == 0.0 && sy == 0.0) { return false } }
+    true
+}
+/// The place of a layer on a surface that shows it as large as it was filled. The way there and back leaves a hair of a scale, and with that no pixel would fall on a pixel.
+priv fn settled(m: kilat.geom.Mat) -> kilat.geom.Mat {
+    if !moves_only(m) { return m }
+    kilat.geom.Mat.shift(if whole_px(m.e) { std.f32.floor(m.e + 0.5) } else { m.e }, if whole_px(m.f) { std.f32.floor(m.f + 0.5) } else { m.f })
 }
 priv fn Painter.lay_one(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kilat.gfx.Op>, l: Lay, base: Base, frame: Hull, mut count: u64, mut out: Vec<kilat.gfx.Op>) {
     if base.fade < 1.0 {
@@ -1237,7 +1258,9 @@ priv fn Painter.lay_one(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kila
     let off: [f32; 2] = [0.0, 0.0]
     let astray = false
     if l.entry != 0 { if o.held.lookup(l.entry) is .Some(v) {
-        let now = l.beside(t, kx, ky)
+        // Pixels of a surface that are none of the screen give them no hold (`PixelAlignmentOffset` in cc).
+        let corner = kilat.geom.Mat.shift(l.box.whole().x0, l.box.whole().y0)
+        let now = if aligned(kilat.geom.Mat.mul(s.rooms[l.room.to_u64()].mat, corner), kilat.geom.Mat.mul(t, corner)) { l.beside(t, kx, ky) } else { [0.0f32, 0.0] }
         off = if v.from == o.frame { now } else { v.off }
         if v.from == o.frame { o.held.insert(l.entry, Filled { off: now, ..v }) }
         astray = std.f32.abs(off[0] - now[0]) > 0.001 || std.f32.abs(off[1] - now[1]) > 0.001
@@ -1273,6 +1296,7 @@ priv fn Painter.lay_one(mut o: Painter, s: Sorter, bits: Vec<Bit>, ops: Vec<kila
     // The layer's own grid: whole units of its room, at the scale it is shown with.
     let b = l.box.whole()
     let place = kilat.geom.Mat.mul(kilat.geom.Mat.mul(kilat.geom.Mat.mul(t, kilat.geom.Mat.shift(b.x0, b.y0)), kilat.geom.Mat.scale(1.0 / kx, 1.0 / ky)), kilat.geom.Mat.shift(-off[0], -off[1]))
+    if base.map != kilat.geom.Mat.id() { place = settled(place) }
     let .Some(back) = kilat.geom.Mat.invert(place) else { return }
     // Only the part that shows is drawn, with a pixel to spare for the smoothing.
     let all = Hull { x0: 0.0, y0: 0.0, x1: std.f32.ceil((b.x1 - b.x0) * kx + off[0]), y1: std.f32.ceil((b.y1 - b.y0) * ky + off[1]) }
@@ -1552,6 +1576,24 @@ test "one layer fades in one go, two on a surface of their own" {
             assert seen.len() == 2 && seen[0] == !hair && !seen[1]
         }
     }
+}
+test "a filter that does nothing has a picture of its own" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        // Whether the layer lies on a surface, and whether that is larger than what is on it. A fading of its own gives a single layer none.
+        let all = [("filter:blur(0)", true, false), ("will-change:transform,filter", true, true), ("will-change:transform,filter;transform:perspective(800px) translateZ(60px)", true, true), ("animation:f 1s both", true, false), ("animation:o 1s both", false, false), ("filter:url(#none)", false, false)]
+        for (css, apart, open) in all {
+            let p = Page.open(".", "", 640.0, 400.0)
+            p.load("<style>@keyframes f{to{filter:blur(4px)}}@keyframes o{to{opacity:.5}}body{margin:0}div{position:absolute;left:200px;top:100px;width:100px;height:60px;background:linear-gradient(#c33,#063);will-change:transform;transform:rotate(5deg) scale(1.2);$css}</style><div></div>")
+            p.record()
+            let seen: Vec<bool> = []
+            for q in p.paint.ops { if q is .Picture { open: v, .. } { seen.push(v) } }
+            assert seen.len() == 1 && seen[0] == open && p.paint.drawn.len() == (if apart { 2u64 } else { 1 })
+        }
+    }
+}
+test "a layer lies on its surface without a hair of a scale" {
+    let m = settled(kilat.geom.Mat { a: 1.0000006, d: 0.9999999, e: 3.0001, f: 0.265 })
+    assert m == kilat.geom.Mat { e: 3.0, f: 0.265 } && settled(kilat.geom.Mat.scale(0.8, 0.8)) == kilat.geom.Mat.scale(0.8, 0.8)
 }
 test "a clip takes nothing from what is opaque unless it is round" {
     provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {

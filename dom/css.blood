@@ -50,8 +50,8 @@ pub struct Prop { pub name: str, pub syntax: str, pub inherits: bool, pub first:
 pub struct Key { pub at: f64, pub ease: str, pub decls: Vec<Decl> }
 pub struct Keyframes {
     pub name: str, pub keys: Vec<Key>
-    /// Whether they move the box, change how much shows through it, and move it other than straight.
-    pub moves: bool = false, pub fades: bool = false, pub bends: bool = false
+    /// Whether they move the box, change its opacity, its filter or what its glass does, and move it other than straight.
+    pub moves: bool = false, pub fades: bool = false, pub films: bool = false, pub bends: bool = false
     /// Some value in it reads a variable.
     pub reads: bool = false
 }

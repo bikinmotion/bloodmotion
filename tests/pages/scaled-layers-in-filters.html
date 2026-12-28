@@ -1,0 +1,12 @@
+<!-- What a filter works on is a picture of its own. A layer lies in it as large as it was filled, pixel on pixel, and the fine pattern of its gradients starts at the corner of the layer. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:768px;height:512px;overflow:hidden;background:#101424;font:700 22px Inter}
+#root>div{position:absolute;box-sizing:border-box;width:160px;height:100px;padding:12px;border:1px solid #94a;border-radius:12px;background:linear-gradient(145deg,#fff,#dde3f0);color:#123;will-change:transform}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="768" data-height="512">
+<div style="left:46px;top:75px;filter:drop-shadow(0 8px 12px #0008);transform:scale(1.2)">Shadow</div>
+<div style="left:304px;top:74px;filter:hue-rotate(20deg);transform:scale(.8)">Hue</div>
+<div style="left:560px;top:74px;filter:blur(1.5px);transform:scale(1.12)">Blur</div>
+<div style="left:46px;top:330px;filter:drop-shadow(0 8px 12px #0008);transform:rotate(2deg) scale(1.2)">Turned</div>
+<div style="left:304px;top:330px;filter:brightness(.9);transform:rotate(-4deg) scale(1.045)">Bright</div>
+<div style="left:560px;top:330px;filter:contrast(1.2)">Plain</div>
+</div>
+<script>window.__timelines = {};</script></body></html>

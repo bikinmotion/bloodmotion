@@ -425,7 +425,7 @@ priv fn take_paint(mut x: Style, a: Style) {
     x.way = a.way.clone(); x.tf = a.tf.clone(); x.move_ = a.move_.clone(); x.turn = a.turn.clone(); x.scale = a.scale.clone()
     x.origin_x = a.origin_x; x.origin_y = a.origin_y; x.origin_z = a.origin_z; x.origin_set = a.origin_set
     x.depth = a.depth; x.depth_x = a.depth_x; x.depth_y = a.depth_y; x.keep_3d = a.keep_3d; x.hide_back = a.hide_back
-    x.filter = a.filter.clone(); x.backdrop = a.backdrop.clone(); x.blend = a.blend; x.isolate = a.isolate; x.will = a.will; x.will_hold = a.will_hold; x.will_move = a.will_move; x.will_ride = a.will_ride; x.lively = a.lively; x.bends = a.bends; x.will_fade = a.will_fade; x.will_film = a.will_film; x.solid = a.solid; x.z = a.z
+    x.filter = a.filter.clone(); x.backdrop = a.backdrop.clone(); x.blend = a.blend; x.isolate = a.isolate; x.will = a.will; x.will_hold = a.will_hold; x.will_move = a.will_move; x.will_ride = a.will_ride; x.lively = a.lively; x.bends = a.bends; x.will_fade = a.will_fade; x.will_film = a.will_film; x.fading = a.fading; x.solid = a.solid; x.z = a.z
     x.bg = a.bg; x.backs = a.backs.clone(); x.mask = a.mask.clone(); x.clip = a.clip.clone(); x.shadows = a.shadows.clone(); x.radius = a.radius.clone(); x.curve = a.curve; x.frame = a.frame.clone(); x.reflect = a.reflect.clone(); x.edge = a.edge
     x.theme = a.theme; x.share = a.share
     x.outline_w = a.outline_w; x.outline_line = a.outline_line; x.outline_c = a.outline_c; x.outline_gap = a.outline_gap
@@ -609,7 +609,7 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
     let parent = c.pool[up.to_u64()].inh.clone()
     // The rule of HyperFrames names every element, so what stands around one does not count. In a drawing of a file nothing says so.
     if which == REAL { if n == d.html { parent.rough = c.lone } else if !c.lone && !parent.framed { parent.rough = false } }
-    let st = Style { inh: parent.clone(), vars: c.pool[up.to_u64()].vars, will: false, will_hold: 0, will_move: false, will_ride: false, lively: false, bends: false, will_fade: false, will_film: false }
+    let st = Style { inh: parent.clone(), vars: c.pool[up.to_u64()].vars, will: false, will_hold: 0, will_move: false, will_ride: false, lively: false, bends: false, will_fade: false, will_film: false, fading: false }
     if d.nodes[n.to_u64()].svg && which == REAL { st.inline = false }
     // A drawing grows as a whole, and nothing inside it grows once more.
     if st.inh.zoom != 1.0 && d.nodes[n.to_u64()].svg && d.nodes[n.to_u64()].tag != "svg" { put_zoom(mut st, "${1.0 / st.inh.zoom}"); st.inh.zoom = 1.0 }
@@ -639,7 +639,7 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
             let vars = st.vars
             list = raw
             c.fill_vars(mut list, vars)
-            st = Style { inh: parent.clone(), vars, will: false, will_hold: 0, will_move: false, will_ride: false, lively: false, bends: false, will_fade: false, will_film: false }
+            st = Style { inh: parent.clone(), vars, will: false, will_hold: 0, will_move: false, will_ride: false, lively: false, bends: false, will_fade: false, will_film: false, fading: false }
             if d.nodes[n.to_u64()].svg && which == REAL { st.inline = false }
             c.set_all(mut st, list, up, u)
             anims = st.anims.all()
@@ -657,11 +657,7 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
             for i in 0..extra.len() { if substitute(c.vars, st.vars, extra[i].value, 0) is .Some(v) { extra[i].value = v } }
             c.set_all(mut st, extra, up, u)
             if c.sheet.sizes_move || c.sheet.inks_move { for x in extra { laid.push(x.clone()) } }
-            // Chrome gives what still moves or fades a layer, stopped clock or not.
-            let (moves, fades, bends) = if some is .Some(x) { stirs(x, a, now) } else { stirs(c.sheet.frames, a, now) }
-            if moves { st.will = true; st.will_hold = 2; st.lively = true }
-            if bends { st.bends = true }
-            if fades { st.will = true; st.will_fade = true; st.will_film = true }
+            if some is .Some(x) { st.stir(x, a, now) } else { st.stir(c.sheet.frames, a, now) }
         }
         if st.inh.size != was || st.inh.color != ink { c.set_again(mut st, list, laid, st.inh.size != was, up, u) }
     }
@@ -782,10 +778,7 @@ priv fn Cascade.moved_by_script(mut c: Cascade, d: Doc, n: u32, which: u8, list:
         for i in 0..extra.len() { if substitute(c.vars, st.vars, extra[i].value, 0) is .Some(v) { extra[i].value = v } }
         c.set_all(mut st, extra, up, u)
         for x in extra { own.push(x.clone()); laid.push(x.clone()) }
-        let (moves, fades, bends) = if some is .Some(x) { stirs(x, a, 0.0) } else { stirs(c.sheet.frames, a, 0.0) }
-        if moves { st.will = true; st.will_hold = 2; st.lively = true }
-        if bends { st.bends = true }
-        if fades { st.will = true; st.will_fade = true; st.will_film = true }
+        if some is .Some(x) { st.stir(x, a, 0.0) } else { st.stir(c.sheet.frames, a, 0.0) }
     }
     if st.inh.size != was || st.inh.color != ink { c.set_again(mut st, list, laid, st.inh.size != was, up, u) }
 }

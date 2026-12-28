@@ -334,8 +334,10 @@ pub struct Style {
     /// The animation does more than shift the box.
     pub bends: bool = false
     pub will_fade: bool = false
-    /// What it names is a filter or a backdrop, or an animation runs. Those get a surface, and an opacity of 1 does not.
+    /// What it names is a filter or a backdrop, or an animation of one runs. Those always get a surface.
     pub will_film: bool = false
+    /// An animation of its opacity runs. That gets a surface from two layers on, and an opacity of 1 without one does not.
+    pub fading: bool = false
     /// Where it comes from whether the element is seen: 0 from what is around it, 2 from the element itself, 1 when only a closer look can tell.
     pub sees: u8 = 0
     /// The element takes a value from the one around it that is not handed down by itself, and there is one inside that does so.
@@ -1740,11 +1742,14 @@ pub fn filled_frames(frames: Vec<Keyframes>, all: Vec<Vars>, at: u32, name: str)
     .Some([Keyframes.of(name.clone(), keys)])
 }
 
-/// Whether an animation that has not ended at `now` changes where a box is, or how it is laid over the rest.
-pub fn stirs(frames: Vec<Keyframes>, a: Anim, now: f64) -> (bool, bool, bool) {
-    let .Some(k) = last_frames(frames, a.name) else { return (false, false, false) }
-    if a.at > -100.0 { if !a.live { return (false, false, false) } } else if (if a.paused { 0.0 } else { now }) - a.delay > a.duration * a.count - SLACK { return (false, false, false) }
-    (frames[k].moves, frames[k].fades, frames[k].bends)
+/// Notes that an animation which has not ended at `now` changes where a box is, or how it is laid over the rest. Chrome gives what still moves or fades a layer, stopped clock or not.
+pub fn Style.stir(mut st: Style, frames: Vec<Keyframes>, a: Anim, now: f64) {
+    let .Some(k) = last_frames(frames, a.name) else { return }
+    if a.at > -100.0 { if !a.live { return } } else if (if a.paused { 0.0 } else { now }) - a.delay > a.duration * a.count - SLACK { return }
+    if frames[k].moves { st.will = true; st.will_hold = 2; st.lively = true }
+    if frames[k].bends { st.bends = true }
+    if frames[k].fades { st.will = true; st.will_fade = true; st.fading = true }
+    if frames[k].films { st.will = true; st.will_fade = true; st.will_film = true }
 }
 pub fn Keyframes.of(move name: str, move keys: Vec<Key>) -> Keyframes {
     let out = Keyframes { name, keys }
@@ -1759,7 +1764,8 @@ pub fn Keyframes.of(move name: str, move keys: Vec<Key>) -> Keyframes {
                     if !only_moves(own_transform(st, 0.0, 0.0, 1.0, 1.0)) { out.bends = true }
                 }
                 "offset-distance" | "offset-rotate" | "offset-path" => out.moves = true
-                "opacity" | "filter" | "backdrop-filter" => out.fades = true
+                "opacity" => out.fades = true
+                "filter" | "backdrop-filter" => out.films = true
                 _ => {}
             }
         }
