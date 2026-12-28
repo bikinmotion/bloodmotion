@@ -216,8 +216,8 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, name: str) -> str needs { s
         "padding" => four_text([px_text(bx.padding[0]), px_text(bx.padding[1]), px_text(bx.padding[2]), px_text(bx.padding[3])])
         "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" => { let k = side_of(prop); px_text(if st.line[k] == 0 { 0.0 } else { st.border[k] }) }
         "border-width" => { let v: Vec<str> = []; for k in 0..4u64 { v.push(px_text(if st.line[k] == 0 { 0.0 } else { st.border[k] })) }; four_text(v) }
-        "border-top-style" | "border-right-style" | "border-bottom-style" | "border-left-style" => line_name(st.line[side_of(prop)])
-        "border-style" => four_text([line_name(st.line[0]), line_name(st.line[1]), line_name(st.line[2]), line_name(st.line[3])])
+        "border-top-style" | "border-right-style" | "border-bottom-style" | "border-left-style" => side_line(st, side_of(prop))
+        "border-style" => four_text([side_line(st, 0), side_line(st, 1), side_line(st, 2), side_line(st, 3)])
         "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" => p.hue(n, which, prop, st.edge[side_of(prop)], now)
         "border-color" => four_text([p.hue(n, which, prop, st.edge[0], now), p.hue(n, which, prop, st.edge[1], now), p.hue(n, which, prop, st.edge[2], now), p.hue(n, which, prop, st.edge[3], now)])
         "border-radius" => if st.radius.len() < 8 { "0px" } else { four_text([len_text(st.radius[0]), len_text(st.radius[2]), len_text(st.radius[4]), len_text(st.radius[6])]) }
@@ -312,7 +312,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, name: str) -> str needs { s
         "border" | "border-top" | "border-right" | "border-bottom" | "border-left" => {
             let k = if prop == "border" { 0u64 } else { side_of(prop) }
             if prop == "border" { for q in 1..4u64 { if st.line[q] != st.line[0] || st.border[q] != st.border[0] || st.edge[q] != st.edge[0] { return "" } } }
-            "${px_text(if st.line[k] == 0 { 0.0 } else { st.border[k] })} ${line_name(st.line[k])} ${p.hue(n, which, prop, st.edge[k], now)}"
+            "${px_text(if st.line[k] == 0 { 0.0 } else { st.border[k] })} ${side_line(st, k)} ${p.hue(n, which, prop, st.edge[k], now)}"
         }
         "outline" => "${p.hue(n, which, prop, st.outline_c, now)} ${line_name(st.outline_line)} ${px_text(st.outline_w)}"
         "background-position" => { let v = spots_text(st.backs.at); if v == "0px 0px" && p.cascade.raw(p.doc, n, which, prop, false) is .None { "0% 0%" } else { v } }
@@ -474,6 +474,7 @@ priv fn Page.ink_text(mut p: Page, n: u32, which: u8, prop: str, i: Ink, now: ki
         .Context { stroke } => if stroke { "context-stroke" } else { "context-fill" }
     }
 }
+priv fn side_line(st: Style, k: u64) -> str { if st.hides[k] { "hidden" } else { line_name(st.line[k]) } }
 priv fn line_name(k: u8) -> str { match k { 0 => "none", 1 => "solid", 2 => "dashed", 3 => "dotted", 4 => "double", 5 => "groove", 6 => "ridge", 7 => "inset", _ => "outset" } }
 /// Whether an answer waits for a layout. GSAP asks how an element is turned and about which point before every tween, mostly of what is hidden or has lengths
 /// in pixels, and something has changed each time.

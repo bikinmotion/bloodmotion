@@ -632,7 +632,11 @@ pub fn Painter.clip_children(mut o: Painter, st: Style, bx: Bx, x: f32, y: f32, 
     if !st.clip_x && !st.clip_y { return false }
     if bx.kind == .Inline { return false }
     let (sx, sy, sw, sh) = snap(x, y, bx.w, bx.h)
-    let r = shrink(corners(st, sx, sy, sw, sh, bx.w, bx.h), bx.border[0], bx.border[1], bx.border[2], bx.border[3])
+    let r = corners(st, sx, sy, sw, sh, bx.w, bx.h)
+    // A table whose cells share their borders cuts at its outer edge. With round corners it cuts inside the whole border it was given, though only half of that lies in it.
+    let edge = bx.border.clone()
+    if st.inner == .Table && st.inh.joined { for k in 0..4u64 { edge[k] = if !r.square() && st.line[k] > 0 { st.border[k] } else { 0.0 } } }
+    r = shrink(r, edge[0], edge[1], edge[2], edge[3])
     if !st.clip_x { r.x = -100000.0; r.w = 200000.0 }
     if !st.clip_y { r.y = -100000.0; r.h = 200000.0 }
     if !is_plain(st.curve) && st.clip_x && st.clip_y {
@@ -705,6 +709,8 @@ priv fn Painter.blocks(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, 
         }
         if turn == 2 { o.own_box(d, c, l, f, id, kx, ky, sp, RIM) }
     }
+    // The lines that cells share belong to the table and lie over the backgrounds of all its parts. They stay at rest when a row moves or fades.
+    if turn == 0 && c.pool[l.boxes[b.to_u64()].style.to_u64()].inner == .Table { for q in l.boxes[b.to_u64()].rims { o.rimline(q, x, y, sp.flat()) } }
 }
 /// Lines of `b` and of the plain blocks inside it, their pictures and their items.
 priv fn Painter.text(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts, b: u32, x: f32, y: f32, sp: Space) {
@@ -764,22 +770,8 @@ priv fn Painter.part_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
         let (plain, flat) = (st.clone(), bx.clone())
         plain.line = [0; 4]
         flat.border = [0.0; 4]
-        if part == RIM { o.decorate(c, l, f, b, plain, flat, x, y, bx.w, bx.h, sp, true, true); return }
-        // A row drawn by itself leaves out what the lines around it cover.
-        let (over, under) = (0.0f32, 0.0f32)
-        if st.inh.joined && st.inner != .Table && bx.rims.len() == 0 && is_context(st) { for k in l.kids(b) { if l.boxes[k.to_u64()].held is .Some(q) { over = most(over, q[0]); under = most(under, q[2]) } } }
-        flat.h = bx.h - over - under
-        if over + under > 0.0 && (st.bg.a > 0.0 || st.backs.images.len() > 0) {
-            for k in l.kids(b) {
-                let cell = l.boxes[k.to_u64()]
-                if cell.held is .Some(q) {
-                    o.ops.push(.ClipBox { rect: kilat.gfx.RRect { x: round(x + cell.x + q[3]), y: y + over, w: most(0.0, round(x + cell.x + cell.w - q[1]) - round(x + cell.x + q[3])), h: flat.h }, mat: sp.flat() })
-                    o.note_last(.Real { direct: false })
-                    o.decorate(c, l, f, b, plain, flat, x, y + over, bx.w, flat.h, sp, true, true)
-                    o.pop()
-                }
-            }
-        } else { o.decorate(c, l, f, b, plain, flat, x, y + over, bx.w, flat.h, sp, true, true) }
+        if part == RIM || st.inner == .Table || (st.bg.a <= 0.0 && !has_pictures(st)) { o.decorate(c, l, f, b, plain, flat, x, y, bx.w, bx.h, sp, true, true) }
+        else { o.ground(c, l, f, b, plain, flat, x, y, sp) }
     } else if bx.legend != NONE {
         // The frame of a fieldset goes through the middle of its legend.
         let flat = bx.clone()
@@ -789,8 +781,7 @@ priv fn Painter.part_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
     if part == FRONT { o.picture(d, c, l, f, bx, st, x, y, sp) }
     if o.feels && part != RIM && bx.node != NONE && !st.inh.deaf { o.touches.push(Touch { node: bx.node, x, y, w: bx.w, h: bx.h, mat: sp.flat(), at: o.ops.len() }) }
     if part != BEHIND { return }
-    if !bx.bare || bx.rims.len() == 0 || !in_layer(c, l, b) { for q in bx.rims { o.rimline(q, x, y, sp.flat()) } }
-    if st.inner == .Table && st.inh.joined { o.shared_rims(c, l, b, x, y, sp) }
+    if st.inner != .Table { for q in bx.rims { o.rimline(q, x, y, sp.flat()) } }
     // Nearly every box is noted for clicks, and so counts for the size of its layer. A bare canvas is not (`ReplacedPainter::Paint`).
     if bx.node != NONE && d.nodes[bx.node.to_u64()].tag == "canvas" && decor(st) == 0 { return }
     let (hx, hy, hw, hh) = snap(x, y, bx.w, bx.h)
@@ -798,26 +789,46 @@ priv fn Painter.part_of(mut o: Painter, d: Doc, c: Cascade, l: Layout, f: Fonts,
     o.note(.Hit { rect: kilat.gfx.RRect { x: hx, y: hy, w: hw, h: hh }, mat: sp.flat(), drawn: false })
 }
 
-/// Whether a cell, its row or its group is drawn by itself. The lines cells share belong to the table and stay behind.
-priv fn in_layer(c: Cascade, l: Layout, cell: u32) -> bool {
+/// The ground of a cell, a row or a group. That of a row or a group shows in its cells only, but in the whole of each, also where a cell reaches over more rows.
+priv fn Painter.ground(mut o: Painter, c: Cascade, l: Layout, f: Fonts, b: u32, st: Style, bx: Bx, x: f32, y: f32, sp: Space) {
+    let cells: Vec<(u32, f32, f32)> = []
+    let whole = bx.held is .Some(_)
+    if whole { cells.push((b, x, y)) } else {
+        for k in l.kids(b) {
+            let (row, rx, ry) = (l.boxes[k.to_u64()].bare && l.boxes[k.to_u64()].held is .None, x + l.boxes[k.to_u64()].x, y + l.boxes[k.to_u64()].y)
+            if !row { cells.push((k, rx, ry)); continue }
+            for q in l.kids(k) { cells.push((q, rx + l.boxes[q.to_u64()].x, ry + l.boxes[q.to_u64()].y)) }
+        }
+        if st.shadows.len() > 0 { o.decorate(c, l, f, b, Style { bg: rgba(0.0, 0.0, 0.0, 0.0), backs: Backs {}, ..st.clone() }, bx, x, y, bx.w, bx.h, sp, true, true) }
+    }
+    for (k, cx, cy) in cells {
+        let cell = l.boxes[k.to_u64()]
+        if cell.out || !c.pool[cell.style.to_u64()].inh.seen() { continue }
+        let q: [f32; 4] = if st.inh.joined && comes_later(c, l, k) { cell.held ?? [0.0; 4] } else { [0.0; 4] }
+        if whole && q == [0.0f32; 4] { o.decorate(c, l, f, b, st, bx, x, y, bx.w, bx.h, sp, true, true); return }
+        let (sx, sy, sw, sh) = snap(cx + q[3], cy + q[0], cell.w - q[1] - q[3], cell.h - q[0] - q[2])
+        if sw <= 0.0 || sh <= 0.0 { continue }
+        let rect = kilat.gfx.RRect { x: sx, y: sy, w: sw, h: sh }
+        if !whole && !has_pictures(st) { o.ops.push(.Box { rect, mat: sp.flat(), paint: .Solid(solid(st.bg, st.inh.color)) }); continue }
+        o.ops.push(.ClipBox { rect, mat: sp.flat() })
+        o.note_last(.Real { direct: false })
+        o.decorate(c, l, f, b, st, bx, x, y, bx.w, bx.h, sp, true, true)
+        o.pop()
+    }
+}
+/// Whether a cell is drawn after the lines of its table, because it, its row or its group is drawn by itself. Then the ground in it ends at these lines.
+priv fn comes_later(c: Cascade, l: Layout, cell: u32) -> bool {
     let k = cell
     while k != NONE {
         let st = c.pool[l.boxes[k.to_u64()].style.to_u64()]
         if st.inner == .Table && k != cell { return false }
-        if is_context(st) { return true }
+        if is_context(st) || st.place != .Static || st.clip_x || st.clip_y { return true }
         k = l.boxes[k.to_u64()].parent
     }
     false
 }
-/// The lines of such cells, where the table has them at rest.
-priv fn Painter.shared_rims(mut o: Painter, c: Cascade, l: Layout, b: u32, x: f32, y: f32, sp: Space) {
-    for k in l.kids(b) {
-        let bx = l.boxes[k.to_u64()]
-        if bx.out || bx.kind != .Block { continue }
-        if bx.bare && bx.rims.len() == 4 { if in_layer(c, l, k) { for q in bx.rims { o.rimline(q, x + bx.x, y + bx.y, sp.flat()) } }; continue }
-        if c.pool[bx.style.to_u64()].inner != .Table { o.shared_rims(c, l, k, x + bx.x, y + bx.y, sp) }
-    }
-}
+
+priv fn has_pictures(st: Style) -> bool { for i in st.backs.images { if i != .None { return true } }; false }
 
 /// Chrome counts a box for the size of its layer where it truly lies, and draws it on whole pixels.
 /// Only a color all by itself counts by what is drawn.
@@ -1726,7 +1737,15 @@ priv fn Painter.rimline(mut o: Painter, q: Rimline, x: f32, y: f32, mat: kilat.g
         o.ops.push(.Box { rect: z, mat, paint: .Solid(q.color) })
         return
     }
-    o.ops.push(.Box { rect: r, mat, paint: .Solid(if q.line > 4 { lit(q.color, q.side.to_u64(), q.line) } else { q.color }) })
+    if (q.line == 5 || q.line == 6) && thick >= 2.0 {
+        // One half looks pressed in and the other raised.
+        let t = std.f32.floor((thick + 1.0) / 2.0)
+        let (a, z) = if across { (kilat.gfx.RRect { h: t, ..r }, kilat.gfx.RRect { y: sy + t, h: sh - t, ..r }) } else { (kilat.gfx.RRect { w: t, ..r }, kilat.gfx.RRect { x: sx + t, w: sw - t, ..r }) }
+        o.ops.push(.Box { rect: a, mat, paint: .Solid(lit(q.color, q.side.to_u64(), if q.line == 5 { 7 } else { 8 })) })
+        o.ops.push(.Box { rect: z, mat, paint: .Solid(lit(q.color, q.side.to_u64(), if q.line == 5 { 8 } else { 7 })) })
+        return
+    }
+    o.ops.push(.Box { rect: r, mat, paint: .Solid(if q.line > 6 { lit(q.color, q.side.to_u64(), q.line) } else { q.color }) })
 }
 
 /// The dot, ring or square of a list item, drawn as a shape on the line's left edge.

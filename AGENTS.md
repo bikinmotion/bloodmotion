@@ -433,6 +433,7 @@ So a picture that stands in the page has been loaded before a script of `<body>`
 ## Known gaps
 
 HTML and CSS
+- tables: `<col>` and `<colgroup>` give no width, no ground and no border, and `empty-cells: hide` shows the empty cells
 - `feConvolveMatrix`: the pattern under it is off by a phase. `<ruby>`: readings wider than their base, `ruby-align: space-around`, the room under the line before
 - `all: initial` on an inline element sets its line one pixel too high, and `all: revert` also drops the browser's own rules
 - backdrop blur in perspective: its size and its cut edge (0.9915 on a test scene). Blended layers under an overlay of noise come out about one level too dark (0.993)

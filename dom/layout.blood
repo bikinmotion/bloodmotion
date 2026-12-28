@@ -24,6 +24,8 @@ pub fn Layout.edge(mut l: Layout, s: Vec<Style>, b: u32, cw: f32) {
     let i = b.to_u64()
     let st = s[l.boxes[i].style.to_u64()]
     let basis = if is_open(cw) { 0.0 } else { cw }
+    // A flex box asks how wide the border of a table is before it lays that table out.
+    if st.inner == .Table && st.inh.joined && l.boxes[i].held is .None { l.join_borders(s, b) }
     for k in 0..4u64 {
         l.boxes[i].border[k] = if l.boxes[i].held is .Some(v) { v[k] } else if st.line[k] == 0 { 0.0 } else { st.border[k] }
         l.boxes[i].padding[k] = most(0.0, lu(st.padding[k].of(basis)))
@@ -214,7 +216,6 @@ pub fn Layout.put(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f32, ch: f
     let st = s[l.boxes[i].style.to_u64()]
     l.boxes[i].key = key
     l.boxes[i].done = true
-    if st.inner == .Table && st.inh.joined && l.boxes[i].held is .None { l.join_borders(s, b); l.edge(s, b, cw) }
     if l.boxes[i].kind == .Picture { l.put_picture(s, f, b, cw, ch, fw, fh); return }
     let e = wide(l.boxes[i])
     let known_h = if !is_open(fh) { fh } else { size_of(st.h, ch, tall(l.boxes[i]), st.border_box) }

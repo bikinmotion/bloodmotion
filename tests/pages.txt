@@ -187,6 +187,7 @@ grid-area-out 1.000000
 grid-of-today 1.000000
 grid-rows-that-clip 1.000000
 grids-with-tall-content 1.000000
+ground-of-table-rows 0.999825
 groups-of-many-sizes-turned 1.000000
 groups-that-fade-by-tiles 1.000000
 groups-that-fade-in-round-clips 0.999981
@@ -234,6 +235,7 @@ lib-gsap 0.999981
 lib-p5 0.999998
 light-filters 0.999756
 line-heights 1.000000
+lines-between-cells 0.999955
 lines-by-thickness 0.999977
 lines-of-dots-and-waves 0.999814
 lines-on-raised-and-smaller-text 1.000000
@@ -374,7 +376,8 @@ svg-text-as-a-clip 0.999509
 svg-units 0.999919
 svg-use 0.999767
 table-rows-that-fade-in 1.000000
-tables 0.999395
+tables 1.000000
+tables-laid-out-twice 0.999994
 text-breaks-and-hyphens 0.999997
 text-by-gsap 1.000000
 text-clamp 1.000000

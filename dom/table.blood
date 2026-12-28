@@ -6,7 +6,7 @@ priv struct Td { box: u32, r: u64, c: u64, rn: u64, cn: u64 }
 /// The rows of a table in the order they stand, header first and footer last: the row's box, or NONE for loose cells, and the group around it.
 priv struct Grille { rows: Vec<(u32, u32)>, cells: Vec<Td>, cols: u64 }
 
-/// A line of a collapsed border or a column rule, in the space of the box that paints it. `side` tells which way the 3D kinds are lit.
+/// A line between the cells of a collapsed table or a column rule, in the space of the table or of the box with columns. `side` tells which way the 3D kinds are lit.
 @derive(Copy)
 pub struct Rimline { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub line: u8, pub color: kilat.gfx.Color, pub side: u8 }
 
@@ -55,57 +55,115 @@ priv fn Layout.grille(l: Layout, s: Vec<Style>, b: u32) -> Grille {
     Grille { rows, cells, cols }
 }
 
-pub fn Layout.join_borders(mut l: Layout, s: Vec<Style>, b: u32) { let g = l.grille(s, b); l.collapse(s, b, g) }
-/// The borders that win where cells share them: per cell top, right, bottom, left.
-priv fn Layout.collapse(mut l: Layout, s: Vec<Style>, b: u32, g: Grille) {
-    let rows = g.rows.len()
-    let owner: Vec<Vec<u32>> = []
-    for r in 0..rows { owner.push(Vec.filled<u32>(g.cols, NONE)) }
-    for k in 0..g.cells.len() { let x = g.cells[k]; for r in x.r..x.r + x.rn { for c in x.c..x.c + x.cn { if r < rows && c < g.cols { owner[r][c] = k.to_u32() } } } }
-    let tst = s[l.boxes[b.to_u64()].style.to_u64()]
-    let outer: [f32; 4] = [0.0; 4]
-    for x in g.cells {
-        let n = x.box.to_u64()
-        let st = s[l.boxes[n].style.to_u64()]
-        let held: [f32; 4] = [0.0; 4]
-        let rims: Vec<Rimline> = []
-        for side in 0..4u64 {
-            let best = edge_of(st, side)
-            let edge = match side { 0 => x.r == 0, 1 => x.c + x.cn >= g.cols, 2 => x.r + x.rn >= rows, _ => x.c == 0 }
-            if edge {
-                best = stronger(best, edge_of(tst, side))
-                if x.r < rows && g.rows[x.r].0 != NONE { best = stronger(best, edge_of(s[l.boxes[g.rows[x.r].0.to_u64()].style.to_u64()], side)) }
-            } else {
-                let k = match side { 0 => owner[x.r - 1][x.c], 1 => owner[x.r][x.c + x.cn], 2 => owner[x.r + x.rn][x.c], _ => owner[x.r][x.c - 1] }
-                if k != NONE { let o = edge_of(s[l.boxes[g.cells[k.to_u64()].box.to_u64()].style.to_u64()], (side + 2) % 4); best = if side == 1 || side == 2 { stronger(best, o) } else { stronger(o, best) } }
-                // Rows and their groups draw lines across, above and below their cells.
-                if side % 2 == 0 {
-                    let q = if side == 0 { x.r } else { x.r + x.rn - 1 }
-                    let o = if side == 0 { x.r - 1 } else { x.r + x.rn }
-                    if g.rows[q].0 != NONE { best = stronger(best, edge_of(s[l.boxes[g.rows[q].0.to_u64()].style.to_u64()], side)) }
-                    if g.rows[o].0 != NONE { best = stronger(best, edge_of(s[l.boxes[g.rows[o].0.to_u64()].style.to_u64()], (side + 2) % 4)) }
-                }
+/// One stretch of the lines that cells share, from crossing to crossing. `turn` is the place of its box in the order in which Chrome asks them.
+@derive(Copy)
+priv struct Seam { w: f32, line: u8, color: kilat.gfx.Color, turn: u32 }
+/// All stretches of a table: `across` has `cols` of them for each of the `rows + 1` lines, `down` has `cols + 1` for each row. Columns count from where the text begins.
+priv struct Seams { rows: u64, cols: u64, across: Vec<Seam>, down: Vec<Seam>, rtl: bool }
+/// A stretch that nothing may be drawn on: `border-style: hidden`, and the inside of a cell over several rows or columns.
+const SHUT: u8 = 9
+
+priv fn no_seam(line: u8) -> Seam { Seam { w: 0.0, line, color: rgba(0.0, 0.0, 0.0, 0.0), turn: 0 } }
+priv fn seam_of(st: Style, side: u64, turn: u32) -> Seam {
+    if st.hides[side] { return no_seam(SHUT) }
+    // `inset` and `outset` turn into the kinds with a groove between cells.
+    let line: u8 = match st.line[side] { 7 => 6, 8 => 5, k => k }
+    if line == 0 || st.border[side] <= 0.0 { no_seam(0) } else { Seam { w: st.border[side], line, color: solid(st.edge[side], st.inh.color), turn } }
+}
+priv fn seam_rank(line: u8) -> u8 { match line { 4 => 6, 1 => 5, 2 => 4, 3 => 3, 6 => 2, 5 => 1, _ => 0 } }
+/// The wider border gets the stretch, then the kind that stands out more, then the one that asked first.
+priv fn settle(mut old: Seam, new: Seam) {
+    if old.line == SHUT || new.line == 0 { return }
+    if old.line == 0 || new.line == SHUT || new.w > old.w || (new.w == old.w && seam_rank(new.line) > seam_rank(old.line)) { old = new }
+}
+/// Which of two stretches goes on where they meet: 1 for the first, -1 for the second, 0 when they are the same or both empty.
+priv fn stronger(a: Seam, b: Seam) -> i32 {
+    if a.w != b.w { return if a.w > b.w { 1 } else { -1 } }
+    let (x, y) = (seam_rank(a.line), seam_rank(b.line))
+    if x != y { return if x > y { 1 } else { -1 } }
+    if a.turn == b.turn { 0 } else if a.turn < b.turn { 1 } else { -1 }
+}
+
+priv fn Seams.ask(mut t: Seams, st: Style, r: u64, c: u64, rn: u64, cn: u64, turn: u32) {
+    let (first, last) = if t.rtl { (1u64, 3u64) } else { (3u64, 1u64) }
+    for k in c..c + cn { settle(mut t.across[r * t.cols + k], seam_of(st, 0, turn)); settle(mut t.across[(r + rn) * t.cols + k], seam_of(st, 2, turn)) }
+    for k in r..r + rn { settle(mut t.down[k * (t.cols + 1) + c], seam_of(st, first, turn)); settle(mut t.down[k * (t.cols + 1) + c + cn], seam_of(st, last, turn)) }
+}
+/// Half of the widest line on each side of some cells: top, right, bottom, left.
+priv fn Seams.around(t: Seams, r: u64, c: u64, rn: u64, cn: u64) -> [f32; 4] {
+    let out: [f32; 4] = [0.0; 4]
+    let (first, last) = if t.rtl { (1u64, 3u64) } else { (3u64, 1u64) }
+    for k in c..c + cn { out[0] = most(out[0], t.across[r * t.cols + k].w / 2.0); out[2] = most(out[2], t.across[(r + rn) * t.cols + k].w / 2.0) }
+    for k in r..r + rn { out[first] = most(out[first], t.down[k * (t.cols + 1) + c].w / 2.0); out[last] = most(out[last], t.down[k * (t.cols + 1) + c + cn].w / 2.0) }
+    out
+}
+/// How far the stretches around a crossing reach over its middle: the one that ends there and the one that begins there, across and then down. The strongest goes through, and the others stop at its edge.
+priv fn Seams.meet(t: Seams, r: u64, c: u64) -> [f32; 4] {
+    let before = if c > 0 { t.across[r * t.cols + c - 1] } else { no_seam(0) }
+    let after = if c < t.cols { t.across[r * t.cols + c] } else { no_seam(0) }
+    let above = if r > 0 { t.down[(r - 1) * (t.cols + 1) + c] } else { no_seam(0) }
+    let below = if r < t.rows { t.down[r * (t.cols + 1) + c] } else { no_seam(0) }
+    let (h, v) = (stronger(before, after), stronger(above, below))
+    let (one, two) = (if h == 1 { before } else { after }, if v == 1 { above } else { below })
+    let all = stronger(one, two)
+    let (x, y) = (two.w / 2.0, one.w / 2.0)
+    [if all != -1 && h != -1 { x } else { -x }, if all != -1 && h != 1 { x } else { -x }, if all != 1 && v != -1 { y } else { -y }, if all != 1 && v != 1 { y } else { -y }]
+}
+/// The lines in the order in which Chrome draws them: row by row, and at every crossing first the one down, then the one across. `xs` and `ys` are the edges of the columns and rows.
+priv fn Seams.lines(t: Seams, xs: Vec<f32>, ys: Vec<f32>) -> Vec<Rimline> {
+    let out: Vec<Rimline> = []
+    for r in 0..t.rows + 1 {
+        for c in 0..t.cols + 1 {
+            let here = t.meet(r, c)
+            if r < t.rows {
+                let q = t.down[r * (t.cols + 1) + c]
+                let y = ys[r] - here[3]
+                if q.w > 0.0 { out.push(Rimline { x: xs[c] - q.w / 2.0, y, w: q.w, h: ys[r + 1] + t.meet(r + 1, c)[2] - y, line: q.line, color: q.color, side: 3 }) }
             }
-            held[side] = best.w / 2.0
-            if edge { outer[side] = most(outer[side], best.w / 2.0) }
-            rims.push(Rimline { x: 0.0, y: 0.0, w: best.w, h: 0.0, line: best.line, color: best.color, side: side.to_u8() })
+            if c < t.cols {
+                let q = t.across[r * t.cols + c]
+                let end = t.meet(r, c + 1)[0]
+                let (x, z) = if t.rtl { (xs[c + 1] - end, xs[c] + here[1]) } else { (xs[c] - here[1], xs[c + 1] + end) }
+                if q.w > 0.0 { out.push(Rimline { x, y: ys[r] - q.w / 2.0, w: z - x, h: q.w, line: q.line, color: q.color, side: 0 }) }
+            }
         }
-        l.boxes[n].held = .Some(held)
-        l.boxes[n].rims = rims
-        l.boxes[n].bare = true
     }
-    l.boxes[b.to_u64()].held = .Some(outer)
+    out
+}
+
+/// Who draws each stretch: the cells are asked first, then the rows, their groups and the table.
+priv fn Layout.seams(l: Layout, s: Vec<Style>, b: u32, g: Grille) -> Seams {
+    let (rows, cols) = (g.rows.len(), g.cols)
+    let own = s[l.boxes[b.to_u64()].style.to_u64()]
+    let t = Seams { rows, cols, across: Vec.filled<Seam>((rows + 1) * cols, no_seam(0)), down: Vec.filled<Seam>(rows * (cols + 1), no_seam(0)), rtl: own.inh.rtl }
+    let turn: u32 = 0
+    for x in g.cells {
+        turn += 1
+        t.ask(s[l.boxes[x.box.to_u64()].style.to_u64()], x.r, x.c, x.rn, x.cn, turn)
+        for r in x.r..x.r + x.rn { for c in x.c + 1..x.c + x.cn { t.down[r * (cols + 1) + c] = no_seam(SHUT) } }
+        for r in x.r + 1..x.r + x.rn { for c in x.c..x.c + x.cn { t.across[r * cols + c] = no_seam(SHUT) } }
+    }
+    for r in 0..rows { turn += 1; if g.rows[r].0 != NONE { t.ask(s[l.boxes[g.rows[r].0.to_u64()].style.to_u64()], r, 0, 1, cols, turn) } }
+    let r: u64 = 0
+    while r < rows {
+        let (row, group) = g.rows[r]
+        let z = r + 1
+        while z < rows && g.rows[z].1 == group { z += 1 }
+        turn += 1
+        if row != NONE && group != NONE { t.ask(s[l.boxes[group.to_u64()].style.to_u64()], r, 0, z - r, cols, turn) }
+        r = z
+    }
+    t.ask(own, 0, 0, rows, cols, turn + 1)
+    t
+}
+pub fn Layout.join_borders(mut l: Layout, s: Vec<Style>, b: u32) { let g = l.grille(s, b); l.collapse(s, b, g) }
+/// Gives each cell and the table half of the lines around them.
+priv fn Layout.collapse(mut l: Layout, s: Vec<Style>, b: u32, g: Grille) {
+    let t = l.seams(s, b, g)
+    for x in g.cells { l.boxes[x.box.to_u64()].held = .Some(t.around(x.r, x.c, x.rn, x.cn)); l.boxes[x.box.to_u64()].bare = true }
+    l.boxes[b.to_u64()].held = .Some(t.around(0, 0, t.rows, t.cols))
     l.boxes[b.to_u64()].bare = true
 }
-@derive(Copy)
-priv struct Seam { w: f32, line: u8, color: kilat.gfx.Color }
-priv fn edge_of(st: Style, side: u64) -> Seam { if st.line[side] == 0 { Seam { w: 0.0, line: 0, color: st.edge[side] } } else { Seam { w: st.border[side], line: st.line[side], color: solid(st.edge[side], st.inh.color) } } }
-/// The wider border wins, then the kind that stands out more, then the first.
-priv fn stronger(a: Seam, b: Seam) -> Seam {
-    if b.w > a.w { return b }
-    if b.w < a.w || seam_rank(b.line) <= seam_rank(a.line) { a } else { b }
-}
-priv fn seam_rank(line: u8) -> u8 { match line { 4 => 8, 1 => 7, 2 => 6, 3 => 5, 6 => 4, 8 => 3, 5 => 2, 7 => 1, _ => 0 } }
 
 priv fn between(t: Inh) -> (f32, f32) { if t.joined { (0.0, 0.0) } else { (t.space_x, t.space_y) } }
 
@@ -279,19 +337,12 @@ pub fn Layout.table(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f
         l.boxes[n].x = left + mx - rx
         l.boxes[n].y = top + ys[x.r] - ry
         l.boxes[n].done = false
-        if st.inh.joined && l.boxes[n].rims.len() == 4 {
-            // Each line is centred on the edge the cells share and reaches over the corners.
-            let (bw, bh) = (cw, ch)
-            let t = l.boxes[n].rims.clone()
-            let half: [f32; 4] = [t[0].w / 2.0, t[1].w / 2.0, t[2].w / 2.0, t[3].w / 2.0]
-            let (more_x, more_y) = (t[1].w / 2.0, t[2].w / 2.0)
-            for k in 0..4u64 {
-                let v = t[k].w
-                if k % 2 == 0 { t[k] = Rimline { x: -half[3], y: (if k == 0 { 0.0 } else { bh }) - half[k], w: bw + half[3] + more_x, h: v, ..t[k] } }
-                else { t[k] = Rimline { x: (if k == 3 { 0.0 } else { bw }) - half[k], y: -half[0], w: v, h: bh + half[0] + more_y, ..t[k] } }
-            }
-            l.boxes[n].rims = t
-        }
+    }
+    if st.inh.joined {
+        let (edges_x, edges_y): (Vec<f32>, Vec<f32>) = ([], [])
+        for c in 0..g.cols + 1 { let x = if c < g.cols { xs[c] } else { xs[c - 1] + widths[c - 1] }; edges_x.push(left + (if st.inh.rtl { w - x } else { x })) }
+        for r in 0..rows + 1 { edges_y.push(top + (if r < rows { ys[r] } else { ys[r - 1] + tall_by[r - 1] })) }
+        l.boxes[i].rims = l.seams(s, b, g).lines(edges_x, edges_y)
     }
     if g.cells.len() > 0 {
         l.boxes[i].base = top + ys[0] + bases[0]
