@@ -426,21 +426,38 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
 }
 @inline(always) fn Texels.one(m: Texels, at: i32) -> u32 { if at < 0 { 0 } else { std.bytes.load_u32_le(m.px, at.to_u64() * 4) } }
 
-/// Eight samples in floats: each of the four texels counts by the part of the pixel it lies under. Skia mixes them so where a picture repeats or ends.
-@inline(always) @overflow(wrap) fn Tex.even(t: Tex, m: Texels, x: i32, y: i32) -> Px8 {
+/// The four texels around each of eight places, the upper two first, and how much the right and the lower ones count. Without `across` or `down` those count for nothing.
+@derive(Copy)
+struct Nearby { a: simd<u32, 8>, b: simd<u32, 8>, c: simd<u32, 8>, d: simd<u32, 8>, fx: simd<f32, 8>, fy: simd<f32, 8>, across: bool, down: bool }
+/// Eight samples in floats: each texel counts by the part of the pixel it lies under. Skia mixes them so where a picture repeats or ends, and adds up all four in one go.
+/// Half a pixel lies in the middle between two levels, so another order would show.
+@inline(always) fn Nearby.even(q: Nearby) -> Px8 {
+    let (gx, gy) = (f8(1.0) - q.fx, f8(1.0) - q.fy)
+    let p = Px8.of(q.a).times(gx * gy)
+    if q.across { p = p.plus(Px8.of(q.b), q.fx * gy) }
+    if q.down { p = p.plus(Px8.of(q.c), gx * q.fy) }
+    if q.across && q.down { p = p.plus(Px8.of(q.d), q.fx * q.fy) }
+    p
+}
+/// Is there nothing around all eight places?
+@inline(always) fn Nearby.clear(q: Nearby) -> bool { std.simd.boolx8.all((q.a | q.b | q.c | q.d) == w32(0)) }
+/// Are the four texels around each place the same and opaque? Then the sample is that texel, which most of a card is.
+@inline(always) fn Nearby.flat(q: Nearby) -> bool { std.simd.boolx8.all((((q.a ^ q.b) | (q.a ^ q.c) | (q.a ^ q.d)) == w32(0)) & (q.a >= w32(0xff000000))) }
+@inline(always) @overflow(wrap) fn Tex.around(t: Tex, m: Texels, x: i32, y: i32) -> Nearby {
     let (u, v) = t.places(x, y)
     let ((l, fx), (up, fy)) = (even8(u), even8(v))
-    let (gx, gy) = (f8(1.0) - fx, f8(1.0) - fy)
-    let left = wrap8(l, t.part.x0, t.part.x1, t.rim_x)
-    let high = wrap8(up, t.part.y0, t.part.y1, t.rim_y)
-    if t.wide {
+    // All inside, with two more to the right.
+    let inside = !t.wide && std.simd.boolx8.all((l >= i8x(t.part.x0)) & (l < i8x(t.part.x1 - 3)) & (up >= i8x(t.part.y0)) & (up < i8x(t.part.y1 - 1)))
+    let (left, high) = if inside { (l, up) } else { (wrap8(l, t.part.x0, t.part.x1, t.rim_x), wrap8(up, t.part.y0, t.part.y1, t.rim_y)) }
+    let ((a, b), (c, d)) = if inside || t.wide {
         let at = std.simd.i32x8.to_array(high * i8x(m.w.to_i32()) + left)
-        let ((a, b), (c, d)) = (beside8(m.px, 0, at), beside8(m.px, m.w.to_u64() * 4, at))
-        return Px8.of(a).times(gx * gy).plus(Px8.of(b), fx * gy).plus(Px8.of(c), gx * fy).plus(Px8.of(d), fx * fy)
+        (beside8(m.px, 0, at), beside8(m.px, m.w.to_u64() * 4, at))
+    } else {
+        let right = wrap8(l + i8x(1), t.part.x0, t.part.x1, t.rim_x)
+        let low = wrap8(up + i8x(1), t.part.y0, t.part.y1, t.rim_y)
+        ((m.all8(left, high), m.all8(right, high)), (m.all8(left, low), m.all8(right, low)))
     }
-    let right = wrap8(l + i8x(1), t.part.x0, t.part.x1, t.rim_x)
-    let low = wrap8(up + i8x(1), t.part.y0, t.part.y1, t.rim_y)
-    Px8.of(m.all8(left, high)).times(gx * gy).plus(Px8.of(m.all8(right, high)), fx * gy).plus(Px8.of(m.all8(left, low)), gx * fy).plus(Px8.of(m.all8(right, low)), fx * fy)
+    Nearby { a, b, c, d, fx, fy, across: true, down: true }
 }
 /// Where the middles of eight pixels fall, in texels.
 @inline(always) fn Tex.places(t: Tex, x: i32, y: i32) -> (simd<f32, 8>, simd<f32, 8>) {
@@ -511,7 +528,7 @@ fn test_sample(t: Tex, x: i32, y: i32) -> u32 {
     let texels = Texels { w: m.w, px: m.px }
     let a = Taps.new()
     a.aim(t, x, 1)
-    if t.walk == .Fine { std.simd.u32x8.store(t.even(texels, x, y).bytes(), mut o, 0) } else if t.mixes() { a.mix(t, texels, y, mut o) } else { t.row(texels, x, y, 1, mut o) }
+    if t.walk == .Fine { std.simd.u32x8.store(t.around(texels, x, y).even().bytes(), mut o, 0) } else if t.mixes() { a.mix(t, texels, y, mut o) } else { t.row(texels, x, y, 1, mut o) }
     std.bytes.load_u32_le(out, 0)
 }
 
@@ -624,16 +641,38 @@ test "a picture that repeats or ends between the pixels is mixed in floats, by e
         if t.upright() { a.aim(t, -40, 200) }
         for y in 0..9i32 { for x in 0..25i32 {
             let (px, py) = (x * 8 - 40, y * 7)
-            let (want, got) = (test_even(t, few, px, py), std.simd.u32x8.to_array(t.even(few, px, py).bytes()))
+            let q = t.around(few, px, py)
+            let (want, got) = (test_even(t, few, px, py), std.simd.u32x8.to_array(q.even().bytes()))
             for i in 0..8u64 { for c in 0u32..4 {
                 // A sum in the middle between two levels may fall either way.
                 let (p, q) = (((want[i] >> (c * 8)) & 255).to_i32(), ((got[i] >> (c * 8)) & 255).to_i32())
                 assert p - q <= 1 && q - p <= 1
             } }
-            if rim == .Repeat { assert got == std.simd.u32x8.to_array(wide.even(many, px, py).bytes()) }
-            if t.upright() { let l = a.even_row(t, few, py); assert got == std.simd.u32x8.to_array(a.even(l, (x * 8).to_u64()).bytes()) }
+            if rim == .Repeat { assert got == std.simd.u32x8.to_array(wide.around(many, px, py).even().bytes()) }
+            if t.upright() { let l = a.even_row(t, few, py); assert got == std.simd.u32x8.to_array(a.around(l, (x * 8).to_u64()).even().bytes()) }
+            if q.clear() { assert got == [0u32; 8] }
         } }
     } }
+}
+test "flat and empty places need no mixing, and a step straight down or aside takes two texels" {
+    // A card with a line in it.
+    let m = Image.blank(40, 30)
+    for y in 4..26u64 { for x in 4..36u64 { std.bytes.store_u32_le(mut m.px.items, (y * 40 + x) * 4, if y == 15 { 0xff2080c0 } else { 0xffe0a010 }) } }
+    let (texels, a) = (Texels { w: 40, px: m.px }, Taps.new())
+    let flat: u64 = 0
+    let clear: u64 = 0
+    for (e, f) in [(0.0f32, 0.0f32), (0.3, 0.0), (0.0, 0.7), (0.3, 0.7)] {
+        let t = Tex { home: .Pic { id: 0, level: 0 }, inv: kilat.geom.Mat.shift(e, f), walk: .Fine, part: Area { x0: 0, y0: 0, x1: 40, y1: 30 }, rim_x: .Empty, rim_y: .Empty, alpha: 255, opaque: false, rounding: .Once { fade: 1.0 } }
+        a.aim(t, -8, 56)
+        for y in -4i32..34 { let l = a.even_row(t, texels, y); for k in 0..7u64 {
+            let (p, q) = (t.around(texels, k.to_i32() * 8 - 8, y), a.around(l, k * 8))
+            let got = std.simd.u32x8.to_array(q.even().bytes())
+            assert got == std.simd.u32x8.to_array(p.even().bytes())
+            if q.flat() { flat += 1; assert got == std.simd.u32x8.to_array(q.a) }
+            if q.clear() { clear += 1; assert got == [0u32; 8] }
+        } }
+    }
+    assert flat > 100 && clear > 100
 }
 test "levels halve and cut the average" {
     let m = halve(test_ramp(4, 2))

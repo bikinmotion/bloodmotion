@@ -417,13 +417,18 @@ fn Bench.even_runs(mut b: Bench, t: Tex, m: Texels, shape: Cover, how: Blend, pa
             let x = left + i.to_i32()
             let c = if how == .Over { std.bytes.load_u64_le(row, i) } else { 0 }
             if c == 0 && how == .Over { continue }
-            let p = if upright { b.taps.even(at, (x - part.x0).to_u64()) } else { t.even(m, x, y) }
+            let q = if upright { b.taps.around(at, (x - part.x0).to_u64()) } else { t.around(m, x, y) }
             if how != .Over {
-                std.simd.u32x8.store(p.times(f8(fade)).bytes(), mut row, i * 4)
+                std.simd.u32x8.store(q.even().times(f8(fade)).bytes(), mut row, i * 4)
                 continue
             }
-            if std.simd.boolx8.all(p.a == f8(0.0)) { continue }
-            over8(if fade == 1.0 && c == 0xffffffffffffffff { p } else { p.times(f8(fade) * lane8(wide8(c))) }, std.num.min(n - i, 8), mut d, sheet.byte(x, y))
+            if q.clear() { continue }
+            let whole = fade == 1.0 && c == 0xffffffffffffffff
+            if whole && q.flat() {
+                std.simd.u32x8.store(q.a, mut d, sheet.byte(x, y))
+                continue
+            }
+            over8(if whole { q.even() } else { q.even().times(f8(fade) * lane8(wide8(c))) }, std.num.min(n - i, 8), mut d, sheet.byte(x, y))
         }
         if how != .Over { source_runs(shape, y, how, .New, false, b.src, 0, left, mut d, sheet) }
     }

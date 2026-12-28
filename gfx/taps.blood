@@ -15,8 +15,9 @@ priv const NONE: u32 = 0xffffffff
 
 /// `left`, `right` and `share` per column, `reach` per eight columns. `lines` holds two sampled rows, `row` says which. For `Fine` the shares are floats.
 /// `pick` takes the four texels of columns 0 1 | 4 5, then those of 2 3 | 6 7, out of the four texels from the first of each two on.
-struct Taps { left: Vec<u32>, right: Vec<u32>, share: Vec<u32>, reach: Vec<Reach>, pick: Vec<u8>, lines: Vec<u8>, row: [i32; 2], stride: u64 }
-fn Taps.new() -> Taps { Taps { left: [], right: [], share: [], reach: [], pick: [], lines: [], row: [-2, -2], stride: 0 } }
+/// Without `apart` all columns fall on the middle of a texel, and the right ones count for nothing.
+struct Taps { left: Vec<u32>, right: Vec<u32>, share: Vec<u32>, reach: Vec<Reach>, pick: Vec<u8>, lines: Vec<u8>, row: [i32; 2], stride: u64, apart: bool }
+fn Taps.new() -> Taps { Taps { left: [], right: [], share: [], reach: [], pick: [], lines: [], row: [-2, -2], stride: 0, apart: false } }
 
 fn Tex.upright(t: Tex) -> bool { kilat.geom.Mat.affine(t.inv) && t.inv.b == 0.0 && t.inv.c == 0.0 }
 fn Tex.mixes(t: Tex) -> bool { t.walk == .Coarse || t.walk == .Fine || t.walk == .Keen }
@@ -47,13 +48,15 @@ fn Taps.aim(mut a: Taps, t: Tex, x: i32, n: u64) {
     a.share.clear()
     a.reach.clear()
     a.row = [-2, -2]
-    a.stride = if t.walk == .Fine { all * 32 } else { all * 8 }
+    a.stride = all * 8
+    a.apart = false
     if a.lines.len() < a.stride * 2 + PAD { a.lines.resize_u8(a.stride * 2 + PAD, 0) }
     for i in 0..all {
         let (at, share) = if t.walk == .Fine { even_place((x + i.to_i32()).to_f32() + 0.5, t.inv.a, t.inv.e) } else { let v = t.across_at(x + i.to_i32()); (v >> 16, t.share(v)) }
         a.left.push(column(wrap(at, t.part.x0, t.part.x1, t.rim_x)))
         a.right.push(column(wrap(at + 1, t.part.x0, t.part.x1, t.rim_x)))
         a.share.push(share)
+        if share != 0 { a.apart = true }
     }
     let mixes = t.mixes()
     if a.pick.len() < all * 8 { a.pick.resize_u8(all * 8, 0) }
@@ -114,7 +117,7 @@ fn Taps.set_pick(mut a: Taps, from: u64) {
     }
 }
 
-/// Samples row `j` of the texels across into line `slot`, 16 bits per channel. Coarse sums stay unrounded. `Fine` only puts both texels of eight columns there, as floats.
+/// Samples row `j` of the texels across into line `slot`, 16 bits per channel. Coarse sums stay unrounded. `Fine` only puts both texels of eight columns there.
 @overflow(wrap) fn Taps.across(mut a: Taps, m: Texels, j: i32, slot: u64, walk: Walk) {
     a.row[slot] = j
     let to = slot * a.stride
@@ -130,8 +133,8 @@ fn Taps.set_pick(mut a: Taps, from: u64) {
         let f = std.simd.u32x8.load_slice(a.share, i)
         if walk == .Fine {
             let o = a.lines.view_of_mut()
-            Px8.of(l).lay(mut o, to + i * 32)
-            Px8.of(r).lay(mut o, to + i * 32 + 128)
+            std.simd.u32x8.store(l, mut o, to + i * 8)
+            std.simd.u32x8.store(r, mut o, to + i * 8 + 32)
         } else {
             let (p, q) = (split(l), split(r))
             let (c, e) = (as16(f), w16(16) - as16(f))
@@ -170,7 +173,7 @@ fn Taps.lines_of(mut a: Taps, m: Texels, j: i32, k: i32, walk: Walk) -> (u64, u6
         i += 64
     }
 }
-/// The same for `Fine`: gets both lines ready, and `Taps.even` mixes eight columns of them.
+/// The same for `Fine`: gets both lines ready, and `Taps.around` reads eight columns of them.
 @derive(Copy)
 struct Between { up: u64, low: u64, share: f32 }
 fn Taps.even_row(mut a: Taps, t: Tex, m: Texels, y: i32) -> Between {
@@ -180,19 +183,11 @@ fn Taps.even_row(mut a: Taps, t: Tex, m: Texels, y: i32) -> Between {
     let (s, r) = a.lines_of(m, j, k, .Fine)
     Between { up: s * a.stride, low: r * a.stride, share: std.f32.from_bits(share) }
 }
-/// Skia adds up all four texels in one go. Half a pixel lies in the middle between two levels, so another order would show.
-@inline(always) fn Taps.even(a: Taps, l: Between, i: u64) -> Px8 {
-    let (fx, fy) = (floats8(std.simd.u32x8.load_slice(a.share, i)), f8(l.share))
-    let (gx, gy, up, low) = (f8(1.0) - fx, f8(1.0) - fy, l.up + i * 32, l.low + i * 32)
-    let p = floats_at(a.lines, up).times(gx * gy).plus(floats_at(a.lines, up + 128), fx * gy)
-    if l.share == 0.0 { p } else { p.plus(floats_at(a.lines, low), gx * fy).plus(floats_at(a.lines, low + 128), fx * fy) }
-}
-@inline(always) fn floats_at(d: [u8], at: u64) -> Px8 { Px8 { r: std.simd.f32x8.load(d, at), g: std.simd.f32x8.load(d, at + 32), b: std.simd.f32x8.load(d, at + 64), a: std.simd.f32x8.load(d, at + 96) } }
-@inline(always) fn Px8.lay(p: Px8, mut d: [u8], at: u64) {
-    std.simd.f32x8.store(p.r, mut d, at)
-    std.simd.f32x8.store(p.g, mut d, at + 32)
-    std.simd.f32x8.store(p.b, mut d, at + 64)
-    std.simd.f32x8.store(p.a, mut d, at + 96)
+@inline(always) fn Taps.around(a: Taps, l: Between, i: u64) -> Nearby {
+    let (up, low) = (l.up + i * 8, l.low + i * 8)
+    let (p, q) = (std.simd.u32x8.load(a.lines, up), std.simd.u32x8.load(a.lines, low))
+    let (b, d) = if a.apart { (std.simd.u32x8.load(a.lines, up + 32), std.simd.u32x8.load(a.lines, low + 32)) } else { (p, q) }
+    Nearby { a: p, b, c: q, d, fx: floats8(std.simd.u32x8.load_slice(a.share, i)), fy: f8(l.share), across: a.apart, down: l.share != 0.0 }
 }
 @inline(always) fn floats8(v: simd<u32, 8>) -> simd<f32, 8> {
     let t: [u8; 32] = [0; 32]
