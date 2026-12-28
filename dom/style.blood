@@ -53,6 +53,8 @@ pub struct Inh {
     pub collapse: bool = true
     pub wrap: bool = true
     pub breaks: bool = false
+    /// Kept spaces hang over the end of a line, as with `pre-wrap`. With `break-spaces` they take room and may begin the next one.
+    pub hangs: bool = false
     /// 0 plain, 1 balance, 2 pretty.
     pub balance: u8 = 0
     /// 0 normal, 1 break-all, 2 keep-all.
@@ -65,6 +67,8 @@ pub struct Inh {
     pub fill_c: kilat.gfx.Color = kilat.gfx.Color { r: 0.0, g: 0.0, b: 0.0, a: -1.0 }
     pub stroke_first: bool = false
     pub visible: bool = true
+    /// `pointer-events: none`. Only a program that uses a page as its interface asks.
+    pub deaf: bool = false
     /// Inside a clip that is off: nothing in it shows, whatever it says.
     pub off: bool = false
     pub accent: Option<kilat.gfx.Color> = .None
@@ -260,6 +264,8 @@ pub struct Style {
     pub arrow: bool = false
     /// It holds boxes with copies of what it hands down.
     pub holds: bool = false
+    /// A button, which is no wider than what is in it unless somebody stretches it.
+    pub snug: bool = false
     pub grip: bool = false
     /// The content size a text field asks for.
     pub asks: [f32; 2] = [0.0; 2]
@@ -384,7 +390,7 @@ pub struct Style {
 }
 
 /// Custom properties set at one element. Lookups go up through `up`.
-pub struct Vars { pub up: u32, pub map: Map<str, str> }
+pub struct Vars { pub up: u32, pub map: Map<str, str>, pub who: u64 = 0 }
 
 pub fn find_var(all: Vec<Vars>, at: u32, name: str) -> Option<str> {
     let k = at
@@ -1266,14 +1272,14 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
         "text-align" => t.align = match s { "left" => .Left, "right" => .Right, "center" | "-webkit-center" => .Center, "end" => .End, "justify" => .Stretch, _ => .Start }
         "text-transform" => t.case = match s { "uppercase" => 1, "lowercase" => 2, "capitalize" => 3, _ => 0 }
         "text-indent" => t.indent = len_or(s, u, z)
-        "white-space" => match s {
+        "white-space" => { t.hangs = s == "pre-wrap"; match s {
             "nowrap" => { t.collapse = true; t.wrap = false; t.breaks = false }
             "pre" => { t.collapse = false; t.wrap = false; t.breaks = true }
             "pre-wrap" | "break-spaces" => { t.collapse = false; t.wrap = true; t.breaks = true }
             "pre-line" => { t.collapse = true; t.wrap = true; t.breaks = true }
             _ => { t.collapse = true; t.wrap = true; t.breaks = false }
-        }
-        "white-space-collapse" => { t.collapse = s.starts_with("collapse") || s == "preserve-breaks"; t.breaks = s.starts_with("preserve") }
+        } }
+        "white-space-collapse" => { t.collapse = s.starts_with("collapse") || s == "preserve-breaks"; t.breaks = s.starts_with("preserve") || s == "break-spaces"; t.hangs = s == "preserve" }
         "text-wrap" | "text-wrap-mode" | "text-wrap-style" => for w in words(s) { match w { "nowrap" => t.wrap = false, "balance" => { t.balance = 1; if prop == "text-wrap" { t.wrap = true } }, "pretty" => t.balance = 2, _ => { t.wrap = true; t.balance = 0 } } }
         "word-break" => { t.word_break = match s { "break-all" => 1, "keep-all" => 2, _ => 0 }; if s == "break-word" { t.anywhere = true } }
         "overflow-wrap" | "word-wrap" => t.anywhere = s != "normal"
@@ -1291,6 +1297,7 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
             t.marks_at = if kinds[0] == "markers" { 0 } else if kinds[1] == "markers" { 1 } else { 2 }
         }
         "visibility" => t.visible = s == "visible"
+        "pointer-events" => t.deaf = s == "none"
         "border-collapse" => t.joined = s == "collapse"
         "border-spacing" => { let w = pieces(s); if w.len() > 0 { t.space_x = len_or(w[0], u, z).px; t.space_y = len_or(w[w.len() - 1], u, z).px } }
         "caption-side" => t.caption_low = s == "bottom"
@@ -1365,7 +1372,7 @@ pub fn take(mut st: Style, from: Style, prop: str) {
         "text-align-last" => st.inh.align_last = from.inh.align_last
         "text-shadow" => st.inh.shadows = from.inh.shadows.clone()
         "-webkit-text-stroke" => { st.inh.stroke_w = from.inh.stroke_w; st.inh.stroke_c = from.inh.stroke_c }
-        "white-space" => { st.inh.collapse = from.inh.collapse; st.inh.wrap = from.inh.wrap; st.inh.breaks = from.inh.breaks }
+        "white-space" => { st.inh.collapse = from.inh.collapse; st.inh.wrap = from.inh.wrap; st.inh.breaks = from.inh.breaks; st.inh.hangs = from.inh.hangs }
         "fill" => st.inh.fill = from.inh.fill.clone()
         "stroke" => st.inh.stroke = from.inh.stroke.clone()
         "visibility" => st.inh.visible = from.inh.visible

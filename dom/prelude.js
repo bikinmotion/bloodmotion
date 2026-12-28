@@ -271,7 +271,7 @@ class Node extends EventTarget {
   get baseURI() { return document.baseURI; }
   getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
   get textContent() { return R(GETTEXT, this._id); }
-  set textContent(v) { if (minders.size || made.size) { const was = this.childNodes; H(SETTEXT, this._id, v == null ? '' : String(v)); mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); return; } v = v == null ? '' : String(v); const k = this._link(1); if (k && k.nodeType === 3 && !k._link(4)) { world++; R(SETTEXT, this._id, v); } else H(SETTEXT, this._id, v); }
+  set textContent(v) { if (minders.size || made.size) { const was = this.childNodes; H(SETTEXT, this._id, v == null ? '' : String(v)); mutated(this, 'childList', { removedNodes: was, addedNodes: this.childNodes }); for (const x of was) left(x); return; } v = v == null ? '' : String(v); const k = v && this._link(1); if (k && k.nodeType === 3 && !k._link(4)) { world++; R(SETTEXT, this._id, v); } else H(SETTEXT, this._id, v); }
   get nodeValue() { return null; } set nodeValue(v) {}
   contains(o) { return !!o && (o === this || !!R(INSIDE, this._id, o._id)); }
   appendChild(c) { return this.insertBefore(c, null); }
@@ -914,9 +914,19 @@ class Document extends Node {
 def(Document.prototype, parents); Object.defineProperties(Document.prototype, kids);
 const document = Object.create(Document.prototype); document._id = 0; seen.set(0, document);
 def(document, { readyState: 'loading', hidden: false, visibilityState: 'visible', currentScript: null, baseURI: 'file:///@page/index.html', URL: 'file:///@page/index.html', cookie: '', compatMode: 'CSS1Compat', characterSet: 'UTF-8', dir: '', activeElement: null, implementation: { createHTMLDocument: () => document, hasFeature: () => true }, timeline: { currentTime: 0 }, referrer: '', contentType: 'text/html' });
-class FontFace { constructor(f, src, d = {}) { this.family = f; this.src = src; this.d = d; this.status = 'unloaded'; } load() { this.status = 'loaded'; return Promise.resolve(this); } get loaded() { return Promise.resolve(this); } }
-const fonts = { ready: null, status: 'loaded', size: 0, load: () => Promise.resolve([]), check: () => true, delete: () => true, clear() {}, forEach() {}, has: () => true, values: () => [][Symbol.iterator](), [Symbol.iterator]: () => [][Symbol.iterator](), addEventListener() {}, removeEventListener() {},
-  add(f) { if (typeof f.src === 'string') { const s = document.createElement('style'); s.textContent = `@font-face{font-family:"${f.family}";src:${f.src};font-weight:${f.d.weight || 'normal'};font-style:${f.d.style || 'normal'}}`; document.head.appendChild(s); } return fonts; } };
+// A font that a script brings is a `@font-face` rule for as long as it stands in `document.fonts`. Its settings: their names in the rule, and what they are when the script says nothing.
+const FACE = { style: ['font-style', 'normal'], weight: ['font-weight', 'normal'], stretch: ['font-stretch', 'normal'], unicodeRange: ['unicode-range', 'U+0-10FFFF'], featureSettings: ['font-feature-settings', 'normal'], ascentOverride: ['ascent-override', 'normal'], descentOverride: ['descent-override', 'normal'], lineGapOverride: ['line-gap-override', 'normal'], sizeAdjust: ['size-adjust', '100%'], display: ['font-display', 'auto'] };
+class FontFace {
+  constructor(f, src, d) { const bytes = typeof src !== 'string'; this.family = String(f); for (const k in FACE) this[k] = String(d?.[k] ?? FACE[k][1]); this.status = bytes ? 'loaded' : 'unloaded';
+    def(this, { _src: bytes ? `url("data:font/woff2;base64,${btoa(latin(ArrayBuffer.isView(src) ? new Uint8Array(src.buffer, src.byteOffset, src.byteLength) : new Uint8Array(src)))}")` : src }); }
+  load() { this.status = 'loaded'; return Promise.resolve(this); } get loaded() { return Promise.resolve(this); }
+}
+const faces = new Map();
+const fonts = { ready: null, status: 'loaded', get size() { return faces.size; }, load: () => Promise.resolve([]), check: () => true, has: f => faces.has(f), delete(f) { faces.get(f)?.remove(); return faces.delete(f); }, clear() { for (const f of [...faces.keys()]) fonts.delete(f); },
+  forEach(g, self) { for (const f of [...faces.keys()]) g.call(self, f, f, fonts); }, keys: () => faces.keys(), values: () => faces.keys(), entries: () => new Set(faces.keys()).entries(), [Symbol.iterator]: () => faces.keys(), addEventListener() {}, removeEventListener() {},
+  add(f) { if (faces.has(f)) return fonts; const s = document.createElement('style');
+    s.textContent = `@font-face{font-family:"${f.family}";src:${f._src};${Object.keys(FACE).filter(k => k === 'weight' || k === 'style' || f[k] !== FACE[k][1]).map(k => `${FACE[k][0]}:${f[k]}`).join(';')}}`;
+    document.head.appendChild(s); faces.set(f, s); return fonts; } };
 fonts.ready = Promise.resolve(fonts); document.fonts = fonts;
 
 // Web animations. The script keeps the time of each one, and the engine mixes the keyframes at the place it is told.

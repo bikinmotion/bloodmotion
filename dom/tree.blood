@@ -39,6 +39,8 @@ pub struct Doc {
     pub quirks: bool = false
     /// Some element has a shadow tree. It hangs under its host in a <kilat-shadow>, what the host held is moved into its slots, and the rest waits in a <kilat-rest>.
     pub shadowed: bool = false
+    /// The element whose script asks for others. `:scope` stands for it.
+    pub asks: u32 = NONE
 }
 
 pub fn Doc.new() -> Doc {

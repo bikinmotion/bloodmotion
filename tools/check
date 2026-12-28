@@ -1,4 +1,5 @@
 #!/bin/bash
 # check [lines]: types and ownership only, no program. Much quicker than a build.
 . "$(dirname "$0")/env.sh"; cd "$TOP"; sh dom/build.sh
+for p in $(grep -L "version: \"$(version)\"" ./*/package.blood); do echo "$p: the version is not $(version), as in app/doctor.blood"; done
 nice -n 5 timeout 300 blood check 2>&1 | grep -E '^\[|error|warning|^ok|hint' | sort -u | cut -c1-500 | head -"${1:-40}"

@@ -163,6 +163,15 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "stroke-dashoffset" => len_text(t.dash_offset)
         "stroke-dasharray" => { if t.dash.len() == 0 { return "none" }; let o: str = ""; for x in t.dash { if o != "" { o.push(", ") }; o.push(len_text(x)) }; o }
         "stroke-miterlimit" => tidy(t.miter)
+        "font-family" => families_text(t)
+        "font" => {
+            let o = p.computed(n, which, "font-style")
+            if o == "normal" { o = "" } else { o.push(" ") }
+            if t.weight != 400.0 { o.push("${tidy(t.weight)} ") }
+            o.push(px_text(t.size))
+            if t.line_kind != 0 { o.push(" / ${p.computed(n, which, "line-height")}") }
+            "$o ${families_text(t)}"
+        }
         "font-size" => px_text(t.size)
         "font-weight" => tidy(t.weight)
         "font-style" => if t.italic { "italic" } else { "normal" }
@@ -378,6 +387,15 @@ pub fn Page.needs_boxes(p: Page, n: u32, which: u8, prop: str) -> bool {
     if prop == "transform-origin" { return !(svg && !st.origin_set) && (has_share(st.origin_x) || has_share(st.origin_y)) }
     true
 }
+/// The families in the words of a sheet: quotes only where a name is more than one word.
+priv fn families_text(t: Inh) -> str {
+    let o: str = ""
+    for f in t.families {
+        if o != "" { o.push(", ") }
+        o.push(if is_word(f) && !f.contains(" ") { f.clone() } else { "\"$f\"" })
+    }
+    if o == "" { "\"Times New Roman\"" } else { o }
+}
 priv fn has_share(l: Len) -> bool { !l.fixed() || l.pct != 0.0 || l.op != 0 }
 priv fn needs_layout(p: str) -> bool {
     match p { "width" | "height" | "top" | "right" | "bottom" | "left" | "transform" | "transform-origin" | "perspective-origin" | "margin" | "padding" | "inset" | "inline-size" | "block-size" | "grid-template-columns" | "grid-template-rows" => true, _ => p.starts_with("inset-") || p.starts_with("margin-") || p.starts_with("padding-") }
@@ -412,7 +430,6 @@ priv fn first_value(p: str) -> str {
         "corner-shape" => "round"
         "backface-visibility" => "visible"
         "mix-blend-mode" | "white-space" | "align-items" | "justify-content" | "font-variation-settings" | "font-feature-settings" | "content" => "normal"
-        "font-family" => "\"Times New Roman\""
         "text-align" => "start"
         "direction" => "ltr"
         "box-sizing" => "content-box"

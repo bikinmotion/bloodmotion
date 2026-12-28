@@ -67,7 +67,7 @@ pub fn Page.text_rects(mut p: Page, n: u32) -> Vec<f64> needs { std.sys.Fs, std.
 }
 
 /// The box of the text node `n`, which stands somewhere under the box of its element `up`.
-priv fn Layout.letters_box(l: Layout, up: u32, n: u32) -> u32 {
+fn Layout.letters_box(l: Layout, up: u32, n: u32) -> u32 {
     if up == NONE || up.to_u64() >= l.of.len() || l.of[up.to_u64()] == NONE { return NONE }
     let left: Vec<u32> = [l.of[up.to_u64()]]
     let i: u64 = 0
