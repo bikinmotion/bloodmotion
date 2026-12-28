@@ -206,7 +206,7 @@ test "addresses keep their ending" {
 }
 test "a page of somebody else reads its own folder and nothing around it" {
     provide { std.sys.Host, kilat.media.Pipe } {
-        let top = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/bloodmotion-inside-${std.sys.Process.pid()}"
+        let top = "${std.sys.Env.var("TMPDIR") ?? kilat.media.scratch()}/bloodmotion-inside-${std.sys.Process.pid()}"
         std.sys.Fs.make_dir_all("$top/film/assets")?
         std.sys.Fs.make_dir_all("$top/film-2")?
         std.sys.Fs.make_dir_all("$top/pack")?
