@@ -310,6 +310,8 @@ pub struct Style {
     pub backdrop: Vec<Fx> = []
     pub blend: kilat.gfx.Blend = .Over
     pub isolate: bool = false
+    /// How a canvas that draws elements has this one: 1 for one it can draw, and 2 more for one that stands right in it.
+    pub staged: u8 = 0
     /// `will-change` names something that makes a stacking context.
     pub will: bool = false
     /// It names something that makes the element hold absolute boxes (1), and fixed ones too (2).

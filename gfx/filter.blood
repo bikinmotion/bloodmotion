@@ -76,7 +76,7 @@ fn Planner.filtered(mut p: Planner, layer: Layer, inside: [Op], key: u64, mut s:
         p.backdrop(layer, room, fade, inside[veil..inside.len()], own, mut s)
     }
     let grouped = layer.filter.len() == 0 || layer.luma || unbounded(layer.blend)
-    if grouped { p.push(fade, layer.blend, layer.luma, own) }
+    if grouped { p.push(fade, layer.blend, layer.luma, layer.sum, own) }
     let fine = (room.flat || kilat.geom.Mat.affine(room.back)) && (grouped || layer.blend == .Over)
     if layer.filter.len() == 0 { p.run(inside, mut s) } else if p.content(layer, room, inside, fine, mut s) is .Some(made) {
         let turned = fine && !room.flat
@@ -233,7 +233,7 @@ fn Planner.backdrop(mut p: Planner, layer: Layer, room: Room, fade: u32, veil: [
             s.costs.note(s.costs.name("backdrop", layer.backdrop, room, at), at)
             s.keep.hold(k, move done)
         }
-        if veil.len() > 0 { p.push(255, .Over, false, key) }
+        if veil.len() > 0 { p.push(255, .Over, false, false, key) }
         p.put_kept((slot, k), Room.of(kilat.geom.Mat.id(), false) ?? room, false, fade, .Over, key, s)
         if veil.len() > 0 {
             p.run(veil, mut s)

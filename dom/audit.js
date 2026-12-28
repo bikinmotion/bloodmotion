@@ -130,8 +130,6 @@ const letters = e => {
 };
 let seen = -1, sheets = '';
 const LETTERS = [[/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, 'right-to-left text'], [/[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/, 'letters that trade places (Indic, Khmer, Burmese)']];
-// A canvas can draw the elements inside it, which HyperFrames turns on in Chrome. Pages ask with `in` whether it can, and that leaves no trace.
-const paintsElements = !!G.CanvasRenderingContext2D && 'drawElementImage' in G.CanvasRenderingContext2D.prototype;
 const look = () => {
   const styles = [...document.querySelectorAll('style')].map(s => s.textContent);
   for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) { const h = l.getAttribute('href') || '', t = h && H(READ, h); if (t) styles.push(t.replace(/url\(\s*(['"]?)(?!data:|#|\/|[a-z][a-z0-9+.-]*:)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${h.replace(/[^\/]*$/, '')}${u}${q})`)); else if (h && t === null) note('file', WEB.test(h) ? 'not loaded from the net: ' + h.replace(/[?#].*$/, '') : 'not found: ' + h, 'link'); }
@@ -147,7 +145,6 @@ const look = () => {
       if (tag === 'template' && e.hasAttribute('shadowrootmode') && !words.has('shadowrootmode')) note('element', 'declarative shadow DOM', place(e.parentElement || e));
       if (svg ? SVG[tag] : LOOKS[tag]) { const f = svg ? 1 : LOOKS[tag]; if (!tags.has(tag) && (f === 1 || f(e)) && (svg || shown(e))) note('element', tag, place(e)); }
       if (tag === 'iframe' && shown(e)) frame(e);
-      if (tag === 'canvas' && !paintsElements && e.hasAttribute('layoutsubtree')) note('canvas', 'drawElementImage', place(e));
       if (!svg && tag === 'li' && !props.has('list-style-type') && shown(e) && LIST(e) && !props.has('list-style')) note('element', 'list markers', place(e));
       const src = tag === 'img' ? e.getAttribute('src') : tag === 'image' || tag === 'feImage' || tag === 'use' ? e.getAttribute('href') || e.getAttribute('xlink:href') : null; if (src) address(src, place(e), tag);
       if (tag === 'use' && src && !src.startsWith('#')) note('element', 'use of another file', place(e));
@@ -180,7 +177,7 @@ if (CE) { const f = CE.getContext; CE.getContext = function (k, ...a) { const x 
 { const f = G.fetch; if (f) G.fetch = (u, ...a) => { const s = String(u?.url ?? u), r = f(u, ...a), none = () => note('file', 'not loaded from the net: ' + s.replace(/[?#].*$/, ''), 'fetch'); if (WEB.test(s)) r.then(x => { if (!x.ok) none(); }, none); return r; }; }
 // Hooks by which HyperFrames moves other libraries. The ones that prelude.js does not name stand still here.
 if (KNOWN.hooks.includes('hf-seek')) for (const o of [G, G.EventTarget?.prototype, Object.getPrototypeOf(document)]) { const f = o && Object.getOwnPropertyDescriptor(o, 'addEventListener')?.value; if (f) Object.defineProperty(o, 'addEventListener', { value: function (k, ...a) { if (k === 'hf-seek') note('script', "event 'hf-seek'", 'window'); return f.call(this, k, ...a); }, configurable: true, writable: true }); }
-const hooks = () => { for (const h of KNOWN.hooks) { const v = h.startsWith('__') ? Object.getOwnPropertyDescriptor(G, h)?.value : undefined; if (v !== undefined && v !== null && !(Array.isArray(v) && !v.length)) note('script', 'window.' + h, 'window'); } };
+const hooks = () => { for (const h of KNOWN.hooks) { if (h.startsWith('data-')) { const e = document.querySelector(`[${h}]`); if (e) note('attribute', h, place(e)); continue; } const v = h.startsWith('__') ? Object.getOwnPropertyDescriptor(G, h)?.value : undefined; if (v !== undefined && v !== null && !(Array.isArray(v) && !v.length)) note('script', 'window.' + h, 'window'); } };
 // Names Chrome has and this engine lacks. Asking for one is often only a library looking around, so it counts as a difference for those that make pictures.
 const PICTURES = /^(Worker|SharedWorker|XMLHttpRequest|createImageBitmap|ImageDecoder|VideoDecoder|VideoFrame|ImageBitmap|ImageBitmapRenderingContext|DOMParser|XMLSerializer|XSLTProcessor|Highlight|CSSStyleSheet|MediaSource|EventSource|WebSocket|BroadcastChannel)$/;
 if (SET.trace) {

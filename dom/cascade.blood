@@ -684,6 +684,7 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
         }
         if st.inh.size != was { c.set_again(mut st, list, laid, up, u) }
     }
+    if d.easels && which == REAL { c.stage(d, n, mut st) }
     if n == d.html || n == d.body || st.place == .Absolute || st.place == .Fixed || st.float != 0 { st.in_line = st.inline; st.inline = false }
     if st.tied.len() > 0 {
         c.anchored = true
@@ -704,6 +705,13 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
     c.put(n, slot, d.nodes[n.to_u64()].svg && d.nodes[n.to_u64()].tag != "svg", move st)
 }
 
+/// What stands right in a canvas that draws elements is a block in its corner, whatever its style says about its place. An element it can draw stacks by itself.
+priv fn Cascade.stage(c: Cascade, d: Doc, n: u32, mut st: Style) {
+    let up = d.nodes[n.to_u64()].parent
+    while up != NONE && c.of[up.to_u64()] != NONE && c.pool[c.of[up.to_u64()].to_u64()].contents { up = d.nodes[up.to_u64()].parent }
+    if up != NONE && d.is_easel(up) { st.staged = 2; st.place = .Absolute; st.float = 0; st.inset = [Len {}, auto(), auto(), Len {}]; st.tied = [] }
+    if d.has(n, "drawable") && d.easel_of(n) != NONE { st.staged += 1; st.isolate = true }
+}
 /// Whether an element keeps custom properties of its own.
 priv fn map_is_new(up: u32, own: u32) -> bool { up != own }
 pub fn Cascade.fill_vars(mut c: Cascade, mut list: Vec<Decl>, at: u32) {

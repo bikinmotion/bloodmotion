@@ -26,8 +26,9 @@ pub struct Pen {
 priv struct Cut { path: kilat.geom.Path, odd: bool }
 
 /// A <canvas>: its picture and its drawing state between flushes.
-pub struct Canvas { pub image: u32, pub w: u32, pub h: u32, priv pen: Pen, priv saved: Vec<Pen>, priv clips: Vec<Cut>, priv path: kilat.geom.Path }
-pub fn Canvas.new(image: u32, w: u32, h: u32) -> Canvas { Canvas { image, w, h, pen: Pen { w: w.to_f32(), h: h.to_f32() }, saved: [], clips: [], path: kilat.geom.Path.new() } }
+/// `deep`: with 16 bits a channel. Only pictures that are added up make use of that.
+pub struct Canvas { pub image: u32, pub w: u32, pub h: u32, priv deep: bool, priv pen: Pen, priv saved: Vec<Pen>, priv clips: Vec<Cut>, priv path: kilat.geom.Path }
+pub fn Canvas.new(image: u32, w: u32, h: u32) -> Canvas { Canvas { image, w, h, deep: false, pen: Pen { w: w.to_f32(), h: h.to_f32() }, saved: [], clips: [], path: kilat.geom.Path.new() } }
 
 const BLENDS: [kilat.gfx.Blend; 26] = [.Over, .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight, .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity, .Plus, .Copy, .DstIn, .DstOut, .DstOver, .DstAtop, .SrcIn, .SrcOut, .SrcAtop, .Xor]
 
@@ -67,6 +68,7 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
     let k: u64 = 0
     let one: Option<kilat.geom.Path> = .None
     let turn = Turn.new()
+    let sum = Sum16 { at: 0, end: 0 }
     // The colors read so far, by word.
     let inks: Map<u64, kilat.gfx.Color> = Map.new()
     while k < n.len() {
@@ -137,6 +139,9 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                     if to.w < 0.0 { m = kilat.geom.Mat.mul(m, kilat.geom.Mat { a: -1.0, e: to.x * 2.0 + to.w }); to.w = -to.w }
                     if to.h < 0.0 { m = kilat.geom.Mat.mul(m, kilat.geom.Mat { d: -1.0, f: to.y * 2.0 + to.h }); to.h = -to.h }
                     let (ups, blend) = p.canvas_open(mut scene, c.pen)
+                    let alpha = c.pen.alpha
+                    let adds = c.deep && ups == 0 && blend == .Plus
+                    if adds { sum.open(mut scene, alpha); alpha = 1.0; blend = .Over }
                     let (sx, sy, sw, sh) = (f(n, k + 1), f(n, k + 2), f(n, k + 3), f(n, k + 4))
                     let (cw, ch) = (0.0f32, 0.0f32)
                     if from == node { cw = c.w.to_f32(); ch = c.h.to_f32() } else if p.canvases.get_view(from) is .Some(q) { cw = q.w.to_f32(); ch = q.h.to_f32() }
@@ -145,9 +150,10 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
                         // A scaled part of a canvas blends with the pixels next to the part, a part of a picture file does not.
                         let (kx, ky) = (to.w / sw, to.h / sh)
                         scene.ops.push(.ClipBox { rect: to, mat: m })
-                        scene.ops.push(.Picture { image: id, sx: 0.0, sy: 0.0, sw: cw, sh: ch, to: kilat.gfx.RRect { x: to.x - sx * kx, y: to.y - sy * ky, w: cw * kx, h: ch * ky }, smooth: true, alpha: c.pen.alpha, mat: m, blend })
+                        scene.ops.push(.Picture { image: id, sx: 0.0, sy: 0.0, sw: cw, sh: ch, to: kilat.gfx.RRect { x: to.x - sx * kx, y: to.y - sy * ky, w: cw * kx, h: ch * ky }, smooth: true, alpha, mat: m, blend })
                         scene.ops.push(.Pop)
-                    } else { scene.ops.push(.Picture { image: id, sx, sy, sw, sh, to, smooth: c.pen.smooth || (sw == to.w && sh == to.h && moves_whole(kilat.geom.Mat.mul(m, kilat.geom.Mat.shift(to.x - sx, to.y - sy)))), alpha: c.pen.alpha, mat: m, blend }) }
+                    } else { scene.ops.push(.Picture { image: id, sx, sy, sw, sh, to, smooth: c.pen.smooth || (sw == to.w && sh == to.h && moves_whole(kilat.geom.Mat.mul(m, kilat.geom.Mat.shift(to.x - sx, to.y - sy)))), alpha, mat: m, blend }) }
+                    if adds { sum.close(mut scene) }
                     for q in 0..ups { scene.ops.push(.Pop) }
                 }
                 k += 9
@@ -196,6 +202,11 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
             45 => { c.pen.font.rough = n[k] == 1.0; k += 1 }
             // A canvas without see-through places shows black wherever a blend leaves nothing.
             47 => scene.ops.push(.Fill { path: rrect_path(kilat.gfx.RRect { x: 0.0, y: 0.0, w: c.w.to_f32(), h: c.h.to_f32() }), even_odd: false, mat: kilat.geom.Mat {}, paint: .Solid(rgba(0.0, 0.0, 0.0, 1.0)), blend: .DstOver })
+            49 => c.deep = true
+            48 => {
+                p.draw_print(mut scene, c.pen, n[k].to_u32(), kilat.gfx.RRect { x: f(n, k + 1), y: f(n, k + 2), w: f(n, k + 3), h: f(n, k + 4) }, kilat.gfx.RRect { x: f(n, k + 5), y: f(n, k + 6), w: f(n, k + 7), h: f(n, k + 8) })
+                k += 9
+            }
             _ => { std.sys.Stdio.eprintln("canvas call $op is not known"); break }
         }
     }
@@ -205,6 +216,16 @@ pub fn Page.draw(mut p: Page, node: u32, n: Vec<f64>, words: Vec<str>) needs { s
     if scene.ops.len() > 0 { p.paint.sketch(c.image, move scene.ops, fresh, filled) }
     p.canvases.insert(node, move c)
 }
+/// The last sum of a scene: the step that opens it, and how many steps there were when it closed. Pictures that are added up on a deep canvas
+/// one after the other share a sum, so that they are rounded once.
+priv struct Sum16 { at: u64, end: u64 }
+/// Opens a layer in the sum that ends the scene, or in a new one.
+priv fn Sum16.open(mut q: Sum16, mut scene: kilat.gfx.Scene, opacity: f32) {
+    let goes_on = q.at < q.end && q.end == scene.ops.len() && scene.ops[q.at] is .Push { layer } && layer.sum
+    if goes_on { scene.ops.truncate(q.end - 1) } else { q.at = scene.ops.len(); scene.ops.push(.Push(kilat.gfx.Layer { blend: .Plus, sum: true })) }
+    scene.ops.push(.Push(kilat.gfx.Layer { opacity, blend: .Plus }))
+}
+priv fn Sum16.close(mut q: Sum16, mut scene: kilat.gfx.Scene) { scene.ops.push(.Pop); scene.ops.push(.Pop); q.end = scene.ops.len() }
 /// `clearRect` takes whole pixels: straight edges are rounded, and others go by the middle of each pixel.
 priv fn clear_rect(mut scene: kilat.gfx.Scene, m: kilat.geom.Mat, r: kilat.gfx.RRect, blend: kilat.gfx.Blend, w: u32, h: u32) {
     let paint: kilat.gfx.Paint = .Solid(rgba(0.0, 0.0, 0.0, 1.0))
@@ -340,7 +361,7 @@ pub fn Page.canvas_hit(p: Page, node: u32, n: Vec<f64>, words: Vec<str>, own: bo
     hits(kilat.gfx.stroke_path(map_path(path, back), c.pen.stroke, 4.0), back.x(x, y), back.y(x, y), false)
 }
 /// Layers for shadow, filter and the blend modes that reach past the shape. Returns how many to close and the blend left for the shape.
-priv fn Page.canvas_open(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen) -> (u64, kilat.gfx.Blend) {
+pub fn Page.canvas_open(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen) -> (u64, kilat.gfx.Blend) {
     let wide = pen.blend == .Copy || pen.blend == .DstIn || pen.blend == .DstAtop || pen.blend == .SrcIn || pen.blend == .SrcOut
     let shaded = pen.shade.color.a > 0.0 && (pen.shade.blur > 0.0 || pen.shade.x != 0.0 || pen.shade.y != 0.0)
     if !wide && !shaded && pen.filter.len() == 0 { return (0, pen.blend) }

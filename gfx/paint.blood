@@ -102,17 +102,13 @@ fn paint_list(plan: Plan, s: Store, list: [u32], from: u64, to: u64, r: Area, mu
     while k < to {
         let c = plan.cmds[list[k].to_u64()]
         let part = r.meet(c.area)
-        if c.form is .Push { opacity, luma, end, inside } {
+        if c.form is .Push { opacity, luma, sum, end, inside } {
             let e = k + 1
             while e < to && list[e].to_u64() < end { e += 1 }
             if !part.empty() && !(opacity == 0 && fades(c.blend)) {
-                let inner = Sheet { at: part, stride: part.w() * 4 }
-                let px = b.layers.try_pop() ?? []
-                let size = inner.stride * part.h()
-                if px.len() < size { px.resize_u8(size, 0) }
+                let (px, inner) = b.layer(part)
                 let own = px.view_of_mut()
-                flood(mut own, 0, size / 4, 0)
-                paint_list(plan, s, list, k + 1, e, part, mut b, mut own, inner)
+                if sum { add_layers(plan, s, list, k + 1, e, part, mut b, mut own, inner) } else { paint_list(plan, s, list, k + 1, e, part, mut b, mut own, inner) }
                 if luma { for y in part.y0..part.y1 { luma_row(mut own, inner.byte(part.x0, y), part.w()) } }
                 land(plan, s, c, own, inner, opacity, if inside { .Old } else { .New }, mut b, mut d, sheet)
                 b.layers.push(move px)
@@ -121,6 +117,40 @@ fn paint_list(plan: Plan, s: Store, list: [u32], from: u64, to: u64, r: Area, mu
         } else if !part.empty() && !(c.form is .Pop) { paint_step(plan, s, c, part, mut b, mut d, sheet) }
         k += 1
     }
+}
+
+/// Room for a layer over `at`, with nothing on it.
+fn Bench.layer(mut b: Bench, at: Area) -> (Vec<u8>, Sheet) {
+    let px = b.layers.try_pop() ?? []
+    let size = at.w() * at.h() * 4
+    if px.len() < size + PAD { px.resize_u8(size + PAD, 0) }
+    let all = px.view_of_mut()
+    flood(mut all, 0, size / 4, 0)
+    (move px, Sheet { at, stride: at.w() * 4 })
+}
+/// Adds up the layers `list[from..to]`, each times its opacity, on a sheet that covers `r` and no more.
+fn add_layers(plan: Plan, s: Store, list: [u32], from: u64, to: u64, r: Area, mut b: Bench, mut d: [u8], sheet: Sheet) {
+    // The sums of red and blue, and `far` bytes on those of green and alpha.
+    let far = sheet.stride * r.h()
+    let (sums, _) = b.layer(Area { y1: r.y1 + r.h().to_i32(), ..r })
+    let total = sums.view_of_mut()
+    let k = from
+    while k < to {
+        let c = plan.cmds[list[k].to_u64()]
+        k += 1
+        let .Push { opacity, end, .. } = c.form else { continue }
+        let first = k
+        while k < to && list[k].to_u64() < end { k += 1 }
+        let part = r.meet(c.area)
+        if part.empty() || opacity == 0 { continue }
+        let (px, inner) = b.layer(part)
+        let own = px.view_of_mut()
+        paint_list(plan, s, list, first, k, part, mut b, mut own, inner)
+        for y in part.y0..part.y1 { add_row(mut total, sheet.byte(part.x0, y), far, own, inner.byte(part.x0, y), part.w(), opacity) }
+        b.layers.push(move px)
+    }
+    round_row(mut d, total, far, far / 4)
+    b.layers.push(move sums)
 }
 
 /// Alpha becomes luminance times alpha. Skia's 8 bit luma weights.

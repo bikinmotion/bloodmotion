@@ -113,8 +113,9 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
     match prop {
         "display" => if !st.shown { "none" } else if st.contents { "contents" } else { match st.inner { .Flex => if st.inline { "inline-flex" } else { "flex" }, .Grid => if st.inline { "inline-grid" } else { "grid" }, _ => if st.inline { p.cascade.raw(p.doc, n, which, prop, false) ?? "inline" } else if st.marker { "list-item" } else { "block" } } }
         "visibility" => if t.visible { "visible" } else { "hidden" }
-        "position" => match st.place { .Static => "static", .Relative => "relative", .Absolute => "absolute", .Fixed => "fixed", .Sticky => "sticky" }
+        "position" => if st.staged > 1 { "static" } else { match st.place { .Static => "static", .Relative => "relative", .Absolute => "absolute", .Fixed => "fixed", .Sticky => "sticky" } }
         "opacity" => tidy(st.opacity)
+        "isolation" => if st.isolate { "isolate" } else { "auto" }
         "z-index" => if st.z is .Some(z) { "$z" } else { "auto" }
         "width" => if has_box && bx.kind != .Inline { let q = if st.border_box { 0.0 } else { bx.border[1] + bx.border[3] + bx.padding[1] + bx.padding[3] }; px_text(bx.w - q) } else { len_text(st.w) }
         "height" => if has_box && bx.kind != .Inline { let q = if st.border_box { 0.0 } else { bx.border[0] + bx.border[2] + bx.padding[0] + bx.padding[2] }; px_text(bx.h - q) } else { len_text(st.h) }
@@ -122,6 +123,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "max-height" => len_text(st.max_h)
         "top" | "right" | "bottom" | "left" => {
             let k = side_of(prop)
+            if st.staged > 1 { return p.cascade.raw(p.doc, n, which, prop, false) ?? "auto" }
             if !has_box || st.place == .Static { return len_text(st.inset[k]) }
             let up = p.lay.around(p.cascade.pool, b)
             let (w, h) = (up.0, up.1)

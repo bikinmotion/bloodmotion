@@ -8,9 +8,9 @@
 3d-order 0.997287
 3d-ring-of-cards 0.998458
 3d-shift-pairs 0.999924
-3d-surface-beyond-a-clip 0.998557
+3d-surface-beyond-a-clip 0.998209
 3d-surface-cut-by-a-plane 0.997867
-3d-tiles 0.998269
+3d-tiles 0.998713
 a-fraction-under-one-scaled-axis 0.999972
 a-soft-gradient-alone-in-a-layer 0.999705
 all-unset-keeps-what-follows 0.992830
@@ -77,9 +77,12 @@ drawings-put-in-anew 1.000000
 drawings-without-lengths-as-masks 0.998792
 drawings-without-lengths-behind-boxes 0.999043
 drawings-without-lengths-of-their-own 0.999947
+drawn-elements-in-time 1.000000
 drop-shadow-filters 1.000000
 easing-of-a-key-without-the-property 1.000000
-edges-on-whole-pixels 0.997616
+edges-on-whole-pixels 0.999728
+elements-drawn-on-canvases 0.999978
+elements-in-webgl-textures 0.999942
 em-under-animated-size 0.999910
 emoji-between-words 0.999769
 emoji-lines 0.996325
@@ -190,6 +193,8 @@ masks-in-a-round-box 0.999733
 masks-over-what-lies-behind 0.998367
 module-that-waits-in-braces 1.000000
 mono-size 0.999933
+motion-blur 0.999275
+motion-blur-by-capture 0.999785
 moved-box-fractions 0.999937
 names-of-a-font-shorthand 0.999811
 names-twice-in-clips 1.000000
@@ -221,6 +226,7 @@ pattern-turned 0.999417
 perspective-of-the-parent-alone 0.998392
 pictures-of-a-few-dots 0.998756
 pictures-that-a-column-stretches 0.999214
+pictures-that-a-page-puts-together 0.999993
 pictures-that-a-row-stretches 0.999978
 pictures-without-lengths-of-their-own 0.998336
 pill-with-noise-background 0.999874
@@ -302,6 +308,7 @@ text-snap-scaled 0.999999
 text-stroke-shadow 0.999341
 texts-that-become-nothing 1.000000
 textures-of-see-through-pictures 0.999967
+the-edge-of-elements-on-canvases 0.999999
 thin-lines-in-a-tilted-filter 0.997393
 tight-lines 0.999929
 tiles-in-scaled-group 0.999017
@@ -337,10 +344,14 @@ webgl-parts-of-a-picture 1.000000
 webgl-pictures-and-shapes 1.000000
 webgpu-answers 0.999445
 webgpu-canvases 0.999423
+webgpu-elements 0.999389
 webgpu-reckoning 0.999972
 webgpu-shapes 1.000000
 webgpu-textures 0.999989
 what-a-box-holds 1.000000
+what-elements-on-canvases-hold 0.999976
+what-no-canvas-draws 0.999590
+where-drawn-elements-stand 0.999913
 which-3d-has-a-layer 0.999928
 widths-beside-floats 0.999990
 words-of-an-address 0.999907

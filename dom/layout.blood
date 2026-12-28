@@ -9,7 +9,7 @@ priv fn tall(x: Bx) -> f32 { edges(x, 0) + edges(x, 2) }
 
 pub fn holds_absolute(st: Style) -> bool { st.place != .Static || st.will_hold == 1 || holds_fixed(st) }
 pub fn holds_fixed(st: Style) -> bool {
-    st.way.kind != 0 || st.tf.len() > 0 || st.move_.len() > 0 || st.turn.len() > 0 || st.scale.len() > 0 || st.depth > 0.0 || st.filter.len() > 0 || st.backdrop.len() > 0 || st.keep_3d || st.will_hold == 2 || st.tight != 0
+    st.way.kind != 0 || st.tf.len() > 0 || st.move_.len() > 0 || st.turn.len() > 0 || st.scale.len() > 0 || st.depth > 0.0 || st.filter.len() > 0 || st.backdrop.len() > 0 || st.keep_3d || st.will_hold == 2 || st.tight != 0 || st.staged != 0
 }
 
 pub fn Layout.run(mut l: Layout, s: Vec<Style>, f: Fonts) {
@@ -655,9 +655,9 @@ pub fn Layout.frame(l: Layout, s: Vec<Style>, b: u32) -> (f32, f32, f32, f32) {
         if c.kind == .Inline {
             if !fixed && cst.place != .Static && l.inline_frame(cb) is .Some(q) { return (q.2, q.3, q.0 - dx, q.1 - dy) }
         } else {
-            if (fixed && holds_fixed(cst)) || (!fixed && holds_absolute(cst)) { return (c.w - c.border[1] - c.border[3], c.h - c.border[0] - c.border[2], c.border[3] - dx, c.border[0] - dy) }
-            // Page content in a drawing measures itself against the drawing.
+            // Page content in a drawing measures itself against the drawing, and what a canvas draws against the canvas.
             if c.kind == .Picture { return (c.w - wide(c), c.h - tall(c), 0.0, 0.0) }
+            if (fixed && holds_fixed(cst)) || (!fixed && holds_absolute(cst)) { return (c.w - c.border[1] - c.border[3], c.h - c.border[0] - c.border[2], c.border[3] - dx, c.border[0] - dy) }
             // Nothing in a turned box is placed by what is outside of the box around it. The padding there counts as room.
             if c.turned != 0 {
                 let p = lay_down(c.turned, l.boxes[c.parent.to_u64()].padding)
@@ -765,6 +765,8 @@ pub fn Layout.put_as(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, st: Style, 
         else if down && !st.margin[2].is_auto() { top += if st.align_self == .AnchorCenter { most(0.0, least(lu(room.mid_y - at[0] - l.boxes[i].margin[0] - bh / 2.0), free)) } else { self_offset(st.align_self, free, false, at[0], at[2]) } }
         y = py + (if is_open(at[0]) { ch - at[2] - bh - l.boxes[i].margin[2] } else { at[0] + top })
     }
+    // In a canvas margins take from the room but move nothing.
+    if st.staged > 1 { x = px; y = py }
     l.boxes[i].x = x
     l.boxes[i].y = y
     let m = l.boxes[i].margin

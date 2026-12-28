@@ -1,6 +1,6 @@
 // WebGLRenderingContext and WebGL2RenderingContext on the calls that gl.c replays. Made on the first use of WebGL in a page.
-// `ask(id, what, ...)` reaches the host: 0 the list of calls, 1 make or resize, 2 run a buffer, 3 show the picture, 4 drop.
-((ask, bareOf) => {
+// `ask(id, what, ...)` reaches the host: 0 the list of calls, 1 make or resize, 2 run a buffer, 3 show the picture, 4 drop. `elementOf` puts an element of the page on a canvas.
+((ask, bareOf, elementOf) => {
 'use strict';
 const LIST = 0, MAKE = 1, RUN = 2, SHOW = 3, DROP = 4;
 const words = s => { const o = {}, l = s.split(' '); for (let i = 0; i < l.length; i += 2) o[l[i]] = l[i + 1] === '-1' ? -1 : parseInt(l[i + 1], 16); return o; };
@@ -235,6 +235,7 @@ class Calls {
   }
   texImage2D(target, level, internal, ...a) { if (a.length < 6) this._upload(0, 2, target, level, internal, 0, 0, 0, -1, -1, 1, a[0], a[1], a[2]); else this._upload(0, 2, target, level, internal, 0, 0, 0, a[0], a[1], 1, a[3], a[4], a[5], a[6]); }
   texSubImage2D(target, level, x, y, ...a) { if (a.length < 5) this._upload(1, 2, target, level, 0, x, y, 0, -1, -1, 1, a[0], a[1], a[2]); else this._upload(1, 2, target, level, 0, x, y, 0, a[0], a[1], 1, a[2], a[3], a[4], a[5]); }
+  texElementSubImage2D(target, level, x, y, element) { const c = elementOf(this, arguments); if (c) this.texSubImage2D(target, level, x | 0, y | 0, K.RGBA, K.UNSIGNED_BYTE, c); }
   _compressed(sub, dims, target, level, internal, x, y, z, w, h, d, format, data, from, count) { const b = bytesOf(data, from, count); this._data(OP.compressed, [sub, dims, target, level, internal, x, y, z, w, h, d, format, 0, 0, b.length, 0, 0], b); }
   compressedTexImage2D(target, level, internal, w, h, border, data, from, count) { this._compressed(0, 2, target, level, internal, 0, 0, 0, w, h, 1, internal, data, from, count); }
   compressedTexSubImage2D(target, level, x, y, w, h, format, data, from, count) { this._compressed(1, 2, target, level, 0, x, y, 0, w, h, 1, format, data, from, count); }

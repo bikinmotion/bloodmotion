@@ -49,7 +49,7 @@ for l in body('style.blood', 'put_back').split('\n'):
 words = set(); 
 for f, t in src.items(): words |= set(re.findall(r'"(-?[A-Za-z][\w-]{0,40})"', re.sub(r'priv const DESCRIPTORS.*', '', t)))
 tags = set(); [tags.update(re.findall(r'"([A-Za-z]\w{0,30})"', t)) for f, t in src.items() if f not in ('tree.blood', 'page.blood')]  # the parser and the scripts name tags that nothing draws
-report = "((KNOWN" + open('audit.js').read().split('\n(KNOWN', 1)[1].rstrip() + ')(' + json.dumps({'hooks': [h for h in ('hf-seek', '__hfLottie', '__hfAnime', '__hfThreeTime', '__hfTypegpuTime', '__hfMaplibre', '__hfMapbox', '__hfLeaflet', '__hfGoogleMaps', '__hfHoldScenes', '__hfSwapScenes') if h not in open('prelude.js').read()], 'props': sorted(props), 'words': sorted(words), 'tags': sorted(tags)}) + ',' + open('chrome.json').read().strip() + ',globalThis);'
+report = "((KNOWN" + open('audit.js').read().split('\n(KNOWN', 1)[1].rstrip() + ')(' + json.dumps({'hooks': [h for h in ('hf-seek', '__hfLottie', '__hfAnime', '__hfThreeTime', '__hfTypegpuTime', '__hfMaplibre', '__hfMapbox', '__hfLeaflet', '__hfGoogleMaps', '__hfHoldScenes', '__hfSwapScenes', 'data-vfx-chain') if h not in open('prelude.js').read()], 'props': sorted(props), 'words': sorted(words), 'tags': sorted(tags)}) + ',' + open('chrome.json').read().strip() + ',globalThis);'
 open('audit.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from audit.js, chrome.json and the engine itself.\npub const AUDIT: str = "' + esc(report) + '"\n')
 # The scripts of the command line: variables, check and snapshot.
 judge = open('../hf/judge.js').read(); names = sorted(set(re.findall(r'^function (\w+)\(', judge, re.M)))

@@ -1,0 +1,132 @@
+/// What `drawElementImage` shows. A browser keeps a picture of every `drawable` element in a canvas with `content="drawable"`. It takes these pictures when it paints
+/// the page, and a script draws the last one: the element as it stood then, not as it stands now. Here such a picture is the list of its drawing steps.
+namespace kilat.dom
+
+/// The picture of an element: its steps, how many pixels of the canvas they give to one of the page, its size, and the pictures in it with their numbers.
+pub struct Print { priv steps: Vec<kilat.gfx.Op>, priv kx: f32, priv ky: f32, priv w: f32, priv h: f32, priv shows: Vec<(u32, u64)>, priv film: bool }
+/// Pictures that a script keeps (`captureElementImage`) have numbers from here on, the others that of their element.
+priv const KEPT: u32 = 2147483648
+
+/// Takes the pictures of all elements anew. Tells for each canvas its node, how large its pixels show on the page together, and how many elements follow.
+/// For each of these: its node, whether it looks different from before, its size, how many canvases it shows, and these.
+pub fn Page.take_prints(mut p: Page) -> Vec<f64> needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.media.Pipe } {
+    let out: Vec<f64> = []
+    if !p.doc.easels { return out }
+    p.stand()
+    p.paint.sync(p.fonts)
+    p.paint.stirred = p.cascade.stirred(p.doc)
+    let seen: Map<u32, bool> = Map.new()
+    for e in p.doc.select(0, parse_selectors("canvas[content]"), false) {
+        if !p.doc.is_easel(e) || p.lay.of[e.to_u64()] == NONE { continue }
+        let (kx, ky) = p.grain(p.lay.of[e.to_u64()])
+        let bx: view Bx = p.lay.boxes[p.lay.of[e.to_u64()].to_u64()]
+        for v in [e.to_f64(), (bx.nat_w / kx).to_f64(), (bx.nat_h / ky).to_f64(), 0.0] { out.push(v) }
+        let count = out.len() - 1
+        let n = p.doc.after(e, e, false)
+        while n != NONE {
+            let b = if p.doc.has(n, "drawable") && p.pictured(n, e) { p.lay.of[n.to_u64()] } else { NONE }
+            if b != NONE {
+                let q = p.print_of(b, kx, ky)
+                let same = false
+                if p.prints.get_view(n) is .Some(was) { same = was.w == q.w && was.h == q.h && was.shows == q.shows && was.steps == q.steps }
+                out[count] += 1.0
+                for v in [n.to_f64(), if same { 0.0 } else { 1.0 }, q.w.to_f64(), q.h.to_f64(), 0.0] { out.push(v) }
+                let inner = out.len() - 1
+                for c in p.canvases.keys() { if p.canvases.get_view(c) is .Some(x) { for s in q.shows { if s.0 == x.image { out[inner] += 1.0; out.push(c.to_f64()) } } } }
+                p.prints.insert(n, move q)
+                seen.insert(n, true)
+            }
+            // What stands in another canvas belongs to that one.
+            n = p.doc.after(e, n, p.doc.nodes[n.to_u64()].tag == "canvas")
+        }
+    }
+    for n in p.prints.keys() { if n < KEPT && !seen.contains(n) { let _ = p.prints.remove(n) } }
+    out
+}
+/// Whether an element in canvas `e` has a picture: it or something in it shows, and it is no part of a drawing.
+priv fn Page.pictured(p: Page, n: u32, e: u32) -> bool {
+    let at = p.doc.nodes[n.to_u64()].parent
+    while at != e && at != NONE { if p.doc.nodes[at.to_u64()].tag == "svg" { return false }; at = p.doc.nodes[at.to_u64()].parent }
+    at = n
+    while at != NONE {
+        let b = p.lay.of[at.to_u64()]
+        if b != NONE && p.cascade.pool[p.lay.boxes[b.to_u64()].style.to_u64()].inh.seen() { return true }
+        at = p.doc.after(n, at, false)
+    }
+    false
+}
+/// The picture of one box and all it holds, painted from its own corner on whole pixels.
+priv fn Page.print_of(mut p: Page, b: u32, kx: f32, ky: f32) -> Print needs { std.tasks.Tasks, kilat.media.Pipe } {
+    let ops = std.mem.replace(mut p.paint.ops, [])
+    let notes = std.mem.replace(mut p.paint.notes, Notes.new())
+    p.paint.notes.quiet = 1
+    let bx = p.lay.boxes[b.to_u64()]
+    let sp = Space { m: m4_lift(kilat.geom.Mat.scale(kx, ky)), deep: false }
+    if bx.kind == .Inline { p.paint.inline_context(p.doc, p.cascade, p.lay, p.fonts, b, -bx.x, -bx.y, sp) } else { p.paint.context(p.doc, p.cascade, p.lay, p.fonts, b, 0.0, 0.0, sp, true) }
+    p.paint.notes = notes
+    let steps = without_empty(std.mem.replace(mut p.paint.ops, ops))
+    let ids = shown_by(steps)
+    let film = false
+    for n in p.reels.keys() { if p.paint.images.by_node.lookup(n) is .Some(q) { if ids.contains(q.id) { film = true; p.fetch(n) } } }
+    let shows: Vec<(u32, u64)> = []
+    for id in ids { shows.push((id, p.paint.raster.version_of(id))) }
+    Print { steps, kx, ky, w: bx.w, h: bx.h, shows, film }
+}
+/// How many pixels of a canvas go on one of the page, across and down.
+priv fn Page.grain(p: Page, b: u32) -> (f32, f32) {
+    let bx: view Bx = p.lay.boxes[b.to_u64()]
+    let (w, h) = (bx.w - wide(bx), bx.h - tall(bx))
+    if w <= 0.0 || h <= 0.0 || bx.nat_w <= 0.0 || bx.nat_h <= 0.0 { return (1.0, 1.0) }
+    let (kx, ky) = (bx.nat_w / w, bx.nat_h / h)
+    match p.cascade.pool[bx.style.to_u64()].fit { 0 => (kx, ky), 1 => (most(kx, ky), most(kx, ky)), 2 => (least(kx, ky), least(kx, ky)), 3 => (1.0, 1.0), _ => (most(1.0, most(kx, ky)), most(1.0, most(kx, ky))) }
+}
+/// Keeps the picture an element has now for a script, and gives its number. NONE when there is none.
+pub fn Page.keep_print(mut p: Page, n: u32) -> u32 {
+    let .Some(q) = p.prints.lookup(n) else { return NONE }
+    p.kept_prints += 1
+    p.prints.insert(KEPT + p.kept_prints, q)
+    KEPT + p.kept_prints
+}
+
+/// Puts the picture of an element among the steps of a canvas: its part `from` into the rectangle `to`, and nothing beyond that.
+pub fn Page.draw_print(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, key: u32, from: kilat.gfx.RRect, to: kilat.gfx.RRect) needs { std.tasks.Tasks } {
+    if from.w <= 0.0 || from.h <= 0.0 || to.w <= 0.0 || to.h <= 0.0 { return }
+    let .Some(q) = p.prints.remove(key) else { return }
+    let m = pen.m
+    // Chrome cuts without soft edges: straight ones are rounded, others go by the middle of each pixel.
+    let cut: kilat.gfx.Op = .Clip { path: map_path(rrect_path(to), m), even_odd: false, mat: kilat.geom.Mat {}, crisp: true }
+    if m.b == 0.0 && m.c == 0.0 {
+        let (l, r, t, b) = (round(m.x(to.x, 0.0)), round(m.x(to.x + to.w, 0.0)), round(m.y(0.0, to.y)), round(m.y(0.0, to.y + to.h)))
+        cut = .ClipBox { rect: kilat.gfx.RRect { x: least(l, r), y: least(t, b), w: std.f32.abs(r - l), h: std.f32.abs(b - t) }, mat: kilat.geom.Mat {} }
+    }
+    let (kx, ky) = (to.w / from.w, to.h / from.h)
+    let by = kilat.geom.Mat.mul(m, kilat.geom.Mat { a: kx / q.kx, d: ky / q.ky, e: to.x - from.x * kx, f: to.y - from.y * ky })
+    // A canvas in it shows what is on it now, and not what was there when the picture was taken.
+    for x in q.shows { for c in p.canvases.keys() { if p.canvases.get_view(c) is .Some(k) { if k.image == x.0 { p.paint.show(x.0) } } } }
+    if q.film { p.paint.hasty = true }
+    let (ups, blend) = p.canvas_open(mut s, pen)
+    let group = pen.alpha < 1.0 || blend != .Over
+    if group { s.ops.push(.Push(kilat.gfx.Layer { opacity: pen.alpha, blend })) }
+    s.ops.push(cut)
+    for x in q.steps { s.ops.push(under(x, by)) }
+    s.ops.push(.Pop)
+    if group { s.ops.push(.Pop) }
+    for k in 0..ups { s.ops.push(.Pop) }
+    p.prints.insert(key, move q)
+}
+/// A step with one more map around it.
+priv fn under(q: kilat.gfx.Op, m: kilat.geom.Mat) -> kilat.gfx.Op {
+    match q {
+        .Fill { path, even_odd, mat, paint, blend } => .Fill { path: path.clone(), even_odd, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone(), blend }
+        .Line { path, stroke, mat, paint, blend } => .Line { path: path.clone(), stroke: stroke.clone(), mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone(), blend }
+        .Box { rect, mat, paint } => .Box { rect, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone() }
+        .Ring { outer, inner, mat, paint } => .Ring { outer, inner, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone() }
+        .Text { glyphs, scale, mat, paint } => .Text { glyphs: glyphs.clone(), scale, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone() }
+        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard } => .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat: kilat.geom.Mat.mul(m, mat), blend, hard }
+        .Shadow { rect, hole, sigma, inset, color, mat } => .Shadow { rect, hole, sigma, inset, color, mat: kilat.geom.Mat.mul(m, mat) }
+        .Clip { path, even_odd, mat, crisp } => .Clip { path: path.clone(), even_odd, mat: kilat.geom.Mat.mul(m, mat), crisp }
+        .ClipBox { rect, mat } => .ClipBox { rect, mat: kilat.geom.Mat.mul(m, mat) }
+        .Push { layer } => .Push(kilat.gfx.Layer { mat: kilat.geom.Mat.mul(m, layer.mat), ..layer.clone() })
+        .Pop => .Pop
+    }
+}

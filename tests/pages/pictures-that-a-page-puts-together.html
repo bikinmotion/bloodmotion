@@ -1,0 +1,20 @@
+<!doctype html><!-- at 0.5 played --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:420px;height:180px;overflow:hidden;background:#fff}
+canvas,.in{width:420px;height:20px;display:block}canvas{margin:8px 0}.bar{height:20px;width:0;background:#36c}p{font:13px/20px Inter;margin:4px 8px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="420" data-height="180">
+<div class="bar"></div><canvas id="turned" width="420" height="20"></canvas><canvas id="made" content="drawable" width="420" height="20"><div class="in" drawable><div class="bar" style="background:#c33"></div></div></canvas><p id="order"></p></div>
+<script>
+// HyperFrames tells a page that asks for it when everything has been painted, and films it after that. The page hears of every frame through its own function around that of HyperFrames. The first bar is the film as it stands.
+// The second is drawn when the seek is over, the third after the paint, from an element that moves too. The line below them says who was called in which order in this frame.
+const $ = q => document.querySelector(q), S = { v: 0 }, G = window, bar = $('.bar'), inner = $('#made .bar'), first = typeof G.__hf + ' ' + typeof G.__player; let said = [];
+const tl = gsap.timeline({ paused: true }); tl.to(S, { v: 400, duration: 1, ease: 'none', onUpdate() { said.push('tween'); bar.style.width = inner.style.width = S.v + 'px'; } }); G.__timelines = { main: tl };
+const around = (o, k, before, after) => { const was = G[o][k]; G[o][k] = function (t) { before(); const r = was.apply(this, arguments); after(); return r; }; };
+(function wait() {
+  if (!G.__hf?.seek || !G.__player?.renderSeek || !G.__player?.seek) return setTimeout(wait, 20);
+  around('__player', 'renderSeek', () => said.push('renderSeek('), () => said.push(')'));
+  around('__hf', 'seek', () => { said = [first, 'seek(']; }, () => { said.push(')'); const g = $('#turned').getContext('2d'); g.clearRect(0, 0, 420, 20); g.fillStyle = '#393'; g.fillRect(0, 0, bar.getBoundingClientRect().width, 20); G.__hf_page_composite_pending = true; });
+  G.__hf_page_composite_prepare = async () => { said.push('prepare'); await null; said.push('ready'); };
+  G.__hf_page_composite_resolve = () => { const g = $('#made').getContext('2d'); g.clearRect(0, 0, 420, 20); g.drawElementImage($('.in'), 0, 0); $('#order').textContent = said.join(' '); G.__hf_page_composite_pending = false; };
+})();
+addEventListener('hf-seek', () => said.push('told'));
+</script></body></html>

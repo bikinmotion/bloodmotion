@@ -215,6 +215,8 @@ pub fn Layout.build_node(mut l: Layout, d: Doc, mut c: Cascade, nat: Natural, n:
         let b = l.add(parent, Bx { node: n, style: sid, kind: .Picture, out, nat_w: w, nat_h: h, ratio: r })
         l.of[at] = b
         if tag == "svg" { l.build_foreign(d, mut c, nat, n, b) }
+        // What a canvas draws hangs under it, and the page itself does not show it.
+        if d.easels && d.is_easel(n) { let k = d.nodes[at].first; while k != NONE { if d.nodes[k.to_u64()].kind == .Element { let _ = l.build_node(d, mut c, nat, k, b) }; k = d.nodes[k.to_u64()].next } }
         return b
     }
     let turns = c.pool[sid.to_u64()].inh.mode != 0 && c.turns(d, n)

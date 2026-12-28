@@ -3,7 +3,7 @@
 // The answers are there at once, so every promise is settled from the start. This file gives all things their numbers, and takes them back.
 ((ask, tools) => {
 'use strict';
-const { EventTarget, Event, DOMException, ImageData, TextEncoder, bareOf, warn, must } = tools;
+const { EventTarget, Event, DOMException, ImageData, TextEncoder, bareOf, elementOf, warn, must } = tools;
 const LIST = 0, RUN = 1, SHOW = 2, CARD = 3, OURS = {};
 const [calls, ...lists] = ask(0, LIST).split('\n'), OP = {}, WORDS = {};
 calls.split(' ').forEach((n, i) => { OP[n] = i; });
@@ -229,6 +229,8 @@ class GPUQueue extends Thing {
     open(OP.picture); spot(to); I[at++] = w; I[at++] = h; I[at++] = x; I[at++] = y; I[at++] = from.flipY ? 1 : 0; I[at++] = to.premultipliedAlpha ? 1 : 0; I[at++] = own ? own.width : 0; I[at++] = own ? own.height : 0;
     bytes(own ? part(own.data) : new Uint8Array(0)); shut(); send(own ? 0 : s._id);
   }
+  // What is larger than the texture is cut at its size, wherever it goes.
+  drawElementImageToTexture(from, to) { const c = elementOf(this, arguments), t = to.texture, room = n => Math.max(1, n >> (to.mipLevel || 0)); if (c) this.copyExternalImageToTexture({ source: c }, to, [Math.min(c.width, room(t.width)), Math.min(c.height, room(t.height))]); }
 }
 
 // ---- features and limits ----

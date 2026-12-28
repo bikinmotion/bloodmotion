@@ -1,0 +1,39 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:892px;height:750px;overflow:hidden;background:#fff;font:12px/14px Inter}
+canvas{position:absolute;width:140px;height:80px;background:#eee}.k{width:60px;height:30px}.t{width:140px;position:absolute;font:8px/9px Inter;color:#555;white-space:pre}
+.o{position:absolute;box-sizing:border-box;border:1px solid #c33;background:#36c2}.t{pointer-events:none}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="892" data-height="750">
+</div>
+<script>
+// Every child of a canvas gets a box where the page says that it stands. Name, what is in the canvas, attributes and style of the canvas, and what is drawn.
+const at = (x, y) => (g, e) => g.drawElementImage(e, x, y), D = 'content=drawable', none = () => {};
+const cases = [
+ ['a word', `<div drawable>Hello</div>`], ['long text', `<div drawable>words that go on and on past the edge of it</div>`], ['margins', `<div drawable style="margin:10px 30px">words that go on and on</div>`],
+ ['auto margins', `<div drawable style="margin:auto;width:50px">x</div>`], ['percent', `<div drawable style="width:50%;height:50%">x</div>`], ['a size of its own', `<div drawable style="width:50px;padding:10%">x</div>`],
+ ['inset 0', `<div drawable style="position:absolute;inset:0">x</div>`], ['right and bottom', `<div drawable class=k style="position:absolute;right:5px;bottom:7px"></div>`], ['relative', `<div drawable class=k style="position:relative;left:10px;top:4px"></div>`],
+ ['fixed', `<div drawable class=k style="position:fixed;right:0;top:9px"></div>`], ['float', `<div drawable class=k style="float:right"></div>`], ['spans', `<span drawable>one</span><span drawable>the second</span>`],
+ ['border and padding', `<div drawable>Hi</div><div drawable style="width:100%;height:100%"></div>`, D, 'border:3px solid #999;padding:5px 7px;box-sizing:border-box'], ['fine canvas', `<div drawable class=k></div>`, D + ' width=280 height=160'], ['contents', `<div style="display:contents"><div drawable class=k></div></div>`],
+ ['deep', `<div style="padding:12px 20px"><div drawable class=k></div></div>`], ['inline deep', `<p style="margin:9px">so <b drawable>bold</b> it is</p>`], ['not drawable', `<div style="width:80px;height:40px;margin:5px"><p style="margin:0;position:absolute;inset:5px"></p></div>`],
+ ['plain canvas', `<div drawable class=k></div>`, ''], ['layoutsubtree', `<div drawable class=k></div>`, 'layoutsubtree'], ['flex', `<div drawable>one</div><div drawable>the second</div>`, D, 'display:flex;gap:9px'],
+ ['capitals', `<div drawable=false class=k></div>`, 'content=DRAWABLE'], ['two words', `<div drawable class=k></div>`, 'content="drawable foo"'], ['in a canvas inside', `<section style="padding:9px"><canvas content=drawable width=60 height=40 style="width:60px;height:40px;background:#ccc"><div drawable style="width:20px;height:10px"></div></canvas></section>`],
+ ['drawn', `<div drawable class=k></div>`, D, '', at(20, 10)], ['turned', `<div drawable class=k></div>`, D, '', (g, e) => { g.translate(50, 10); g.rotate(.5); at(0, 0)(g, e); }], ['larger', `<div drawable class=k></div>`, D, '', (g, e) => g.drawElementImage(e, 5, 5, 120, 40)],
+ ['in part', `<div drawable class=k></div>`, D, '', (g, e) => g.drawElementImage(e, 10, 0, 20, 20, 60, 10, 40, 40)], ['own turn', `<div drawable class=k style="transform:rotate(20deg)"></div>`, D, '', at(30, 20)], ['own move', `<div drawable class=k style="translate:9px 5px"></div>`, D, '', at(30, 20)],
+ ['left alone', `<div drawable class=k></div>`, D, '', (g, e) => { at(20, 10)(g, e); g.drawElementImage(e, 50, 40, { preserveElementGeometry: true }); }], ['cleared', `<div drawable class=k></div>`, D, '', (g, e, c) => { at(20, 10)(g, e); c.clearElementGeometry(e); }], ['said', `<div drawable class=k></div>`, D, '', (g, e, c) => c.updateElementGeometry(e, { canvasTransform: new DOMMatrix([.5, 0, 0, 1.5, 40, 20]) })],
+ ['no size', `<div drawable class=k></div>`, D, '', (g, e) => { at(20, 10)(g, e); g.drawElementImage(e, 50, 40, 0, 20); g.drawElementImage(e, NaN, 40); }], ['cover', `<div drawable class=k></div>`, D + ' width=280 height=80', 'object-fit:cover', at(20, 10)], ['fine and drawn', `<div drawable class=k></div>`, D + ' width=280 height=160', '', at(20, 10)],
+ ['deep and drawn', `<div style="padding:12px 20px"><div drawable class=k></div></div>`, D, '', at(20, 10)], ['parent moved', `<div style="padding:4px;transform:translate(20px,9px)"><div drawable class=k></div></div>`, D, '', at(20, 10)], ['with what it holds', `<div drawable class=k><p style="margin:5px;height:9px"></p></div>`, D, '', at(20, 10)],
+ ['twice', `<div drawable class=k></div>`, D, '', (g, e) => { at(5, 5)(g, e); at(50, 30)(g, e); }], ['back to front', `<div drawable class=k></div>`, D, '', (g, e) => g.drawElementImage(e, 100, 60, -60, -30)], ['mirrored', `<div drawable class=k></div>`, D, '', (g, e) => { g.scale(-1, 1); at(-100, 10)(g, e); }],
+];
+const root = document.getElementById('root'), all = []; let i = 0;
+for (const [name, html, attrs = D, css = '', draw = none] of cases) {
+  const x = 5 + i % 6 * 148, y = 5 + Math.floor(i / 6) * 106, box = document.createElement('div'); i++; box.innerHTML = `<canvas ${/width/.test(attrs) ? '' : 'width=140 height=80'} ${attrs} style="left:${x}px;top:${y}px;${css}">${html}</canvas><div class="t" style="left:${x}px;top:${y + 82}px">${name}</div>`; root.append(...box.childNodes);
+  const t = root.lastChild, c = t.previousSibling; all.push([c, t, draw]);
+}
+const show = () => { for (const [c, t, draw] of all) {
+  const g = c.getContext('2d'), e = c.querySelector('[drawable]'); try { draw(g, e, c); } catch (x) { t.textContent += ' ' + x.name; }
+  for (const k of c.querySelectorAll('*')) { const r = k.getBoundingClientRect(), o = document.createElement('div'); o.className = 'o'; Object.assign(o.style, { left: r.x + 'px', top: r.y + 'px', width: Math.max(2, r.width) + 'px', height: Math.max(2, r.height) + 'px' }); root.append(o); }
+  try { const m = c.getElementTransform(e), s = getComputedStyle(e); t.textContent += '\n' + [m.a, m.b, m.c, m.d, m.e, m.f].map(v => +v.toFixed(3)).join(' ') + '\n' + [s.position, s.isolation, e.offsetLeft, e.offsetWidth, e.offsetHeight].join(' '); } catch (x) { t.textContent += '\n' + x.name; }
+} };
+const tl = gsap.timeline({ paused: true }); tl.to({}, { duration: 2 });
+root.querySelector('canvas').onpaint = e => { e.target.onpaint = null; show(); }; root.querySelector('canvas').requestPaint();
+window.__timelines = { main: tl };
+</script></body></html>

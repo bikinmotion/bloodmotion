@@ -1,0 +1,26 @@
+<!doctype html><!-- at 0.5 played --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:420px;height:300px;overflow:hidden;background:#fff}
+canvas,.ref{position:absolute;left:0;width:420px;height:14px}.in{width:420px;height:14px}.bar{height:14px;width:0;background:#36c}@keyframes grow{to{width:400px}}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="420" data-height="300">
+</div>
+<script>
+// The first bar is the film as it stands. The others are drawn from an element with the same bar: while the page moves they show it as the frame before left it, after the page was painted as it is now.
+const root = document.getElementById('root'), S = { v: 0 }, bars = [], moves = []; let y = 6;
+const row = (color, set) => { const r = document.createElement('div'); r.className = 'ref'; r.style.top = y + 'px'; r.innerHTML = `<div class="bar" style="background:${color}"></div>`; root.append(r); y += 18; return r.firstChild; };
+const make = (color, css = '') => { const c = document.createElement('canvas'); c.setAttribute('content', 'drawable'); c.width = 420; c.height = 14; c.style.top = y + 'px'; y += 18; c.innerHTML = `<div class="in" drawable><div class="bar" style="background:${color};${css}"></div></div>`; root.append(c); const g = c.getContext('2d'), e = c.firstChild; c.draw = (e2 = e) => { g.clearRect(0, 0, 420, 14); g.drawElementImage(e2, 0, 0); }; bars.push(e.firstChild); return c; };
+bars.push(row('#000'));
+const moving = make('#c33'), painted = make('#c33'), asked = make('#c33'), css = make('#c33', 'animation:grow 1s linear both'), last = make('#c33'), kept = make('#c33'), quiet = make('#c33'), inner = make('#c33'), still = make('#c33'), loop = make('#c33');
+bars.splice(bars.indexOf(css.firstChild.firstChild), 1); bars.splice(bars.indexOf(still.firstChild.firstChild), 1); still.firstChild.firstChild.style.width = '120px';
+const safe = f => { try { f(); } catch { } };
+painted.onpaint = () => painted.draw(); css.onpaint = () => css.draw(); asked.onpaint = () => asked.draw(); still.onpaint = () => still.draw(); let image;
+kept.onpaint = () => { const now = kept.captureElementImage(kept.firstChild); if (image) kept.draw(image); image?.close(); image = now; };
+// Without a new look and without a wish there is no event, and the picture stays.
+quiet.onpaint = e => { if (e.changedElements.length) quiet.draw(); };
+// A canvas in the element of another.
+const small = document.createElement('canvas'); small.setAttribute('content', 'drawable'); small.width = 420; small.height = 6; small.style.cssText = 'position:static;display:block;height:6px'; small.innerHTML = '<div class="in" drawable><div class="bar" style="background:#0a0"></div></div>'; inner.firstChild.append(small); inner.firstChild.firstChild.style.height = '8px'; bars.push(small.querySelector('.bar'));
+small.onpaint = () => { const g = small.getContext('2d'); g.clearRect(0, 0, 420, 14); g.drawElementImage(small.firstChild, 0, 0); }; inner.onpaint = () => inner.draw();
+const tick = () => { safe(() => loop.draw()); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+const tl = gsap.timeline({ paused: true, onUpdate: () => safe(() => last.draw()) });
+tl.to(S, { v: 1, duration: 1, ease: 'none', onUpdate: () => { for (const b of bars) b.style.width = S.v * 400 + 'px'; safe(() => moving.draw()); asked.requestPaint(); } });
+window.__timelines = { main: tl };
+</script></body></html>

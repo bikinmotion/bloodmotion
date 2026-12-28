@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- **Canvases that draw HTML elements** (`drawElementImage`, HTML in Canvas) work as in the Chrome of HyperFrames: `<canvas content="drawable">` with `drawable` on the element, on 2D canvases, in WebGL and WebGPU textures, with the `paint` event, `captureElementImage` and the calls that say where an element stands. The phone of HyperFrames' catalog (`vfx-iphone-device`) shows its screen now: 0.9999 against HyperFrames where it was 0.894. Pages with the older `layoutsubtree` get the same error as in HyperFrames.
+- **Motion blur by capture** (`data-motion-blur-tier="capture"`) turns and stretches with what moves, and adds up its pictures with 16 bits. Before, such a film got the blur by filter.
+- A page that puts its picture together by itself after the paint (`__hf_page_composite_resolve`), such as `filmed-screen` of the catalog on a drawn canvas, comes out as in HyperFrames. It showed nothing before, and `check` did not say so.
+- Shapes that are cut or drawn without soft edges take the pixels that Skia takes.
+- Rules of stylesheets have the classes and fields that they have in Chrome (`CSSMediaRule`, `CSSLayerBlockRule`, `CSSImportRule` and so on), nested ones too.
+- `check` names effect chains (`data-vfx-chain`), which this program cannot do.
+
 ## 0.4.1
 
 - **Smoothed textures in WebGL** come out with the last bits that they have in HyperFrames. They were off by up to 5 / 65536, which shows where a shader makes small steps large.

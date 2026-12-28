@@ -1,0 +1,27 @@
+<!doctype html><!-- at 0 --><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+html,body{margin:0}#root{position:relative;width:900px;height:640px;overflow:hidden;background:#fff;font:10px/14px Inter;color:#222}
+canvas{width:60px;height:30px;background:#eee}.k{width:20px;height:10px;background:#c33}#out{white-space:pre;margin:4px 8px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="900" data-height="640">
+<canvas id="c" content="drawable" width="60" height="30"><div class="k" id="a" drawable></div><div class="k" id="n"></div><div class="k" id="h" drawable style="visibility:hidden"></div><div class="k" id="q" drawable style="display:none"></div><svg width="20" height="10"><circle id="s" drawable r="5"></circle></svg></canvas>
+<canvas id="o" content="drawable" width="60" height="30"><div class="k" id="b" drawable></div></canvas>
+<canvas id="p" width="60" height="30"><div class="k" id="d" drawable></div></canvas>
+<canvas id="l" layoutsubtree width="60" height="30"><div class="k" id="m" drawable></div></canvas>
+<div id="out"></div></div>
+<script>
+const $ = i => document.getElementById(i), out = []; let g;
+const say = (name, f) => { let v; try { v = f(); v = v === undefined ? 'drawn' : typeof v === 'object' ? v?.constructor.name + ' ' + JSON.stringify(v) : String(v); } catch (x) { v = (x instanceof DOMException ? 'DOMException ' : '') + x.name + ': ' + x.message.replace(/^Failed to execute '/, "'"); } out.push(name + ': ' + v); };
+const go = () => {
+  g = $('c').getContext('2d'); const p = $('p').getContext('2d'), l = $('l').getContext('2d'), off = new OffscreenCanvas(9, 9).getContext('2d'), more = document.createElement('div'); more.setAttribute('drawable', '');
+  say('here', () => 'layoutSubtree' in $('c')); say('there', () => ['content', 'onpaint', 'requestPaint', 'captureElementImage', 'getElementTransform'].every(k => k in $('c')) && 'drawElementImage' in g);
+  say('words', () => [$('c').content, $('p').content, $('l').content].join(' ')); say('lengths', () => [g.drawElementImage.length, $('c').getElementTransform.length, $('c').updateElementGeometry.length, $('c').captureElementImage.length, $('c').requestPaint.length].join(' '));
+  say('good', () => g.drawElementImage($('a'), 0, 0)); say('hidden', () => g.drawElementImage($('h'), 0, 0)); say('without a box', () => g.drawElementImage($('q'), 0, 0)); say('part of a drawing', () => g.drawElementImage($('s'), 0, 0)); say('NaN', () => g.drawElementImage($('a'), NaN, 0)); say('size 0', () => g.drawElementImage($('a'), 0, 0, 0, 0)); say('options', () => g.drawElementImage($('a'), 0, 0, null)); say('text for options', () => g.drawElementImage($('a'), 0, 0, 5));
+  say('one argument', () => g.drawElementImage($('a'))); say('a thing', () => g.drawElementImage({}, 0, 0)); say('nothing', () => g.drawElementImage(null, 0, 0));
+  say('not drawable', () => g.drawElementImage($('n'), 0, 0)); say('of another canvas', () => g.drawElementImage($('b'), 0, 0)); say('the canvas itself', () => g.drawElementImage($('c'), 0, 0)); say('not in the page', () => g.drawElementImage(more, 0, 0)); $('c').append(more); say('new in it', () => g.drawElementImage(more, 0, 0)); more.remove();
+  say('plain canvas', () => p.drawElementImage($('d'), 0, 0)); say('layoutsubtree', () => l.drawElementImage($('m'), 0, 0)); say('off the page', () => off.drawElementImage($('a'), 0, 0));
+  const i = $('c').captureElementImage($('a')); say('kept', () => i); say('kept and drawn', () => g.drawElementImage(i, 0, 0)); say('kept for another', () => $('o').getContext('2d').drawElementImage(i, 0, 0)); i.close(); say('closed', () => g.drawElementImage(i, 0, 0));
+  say('capture', () => $('c').captureElementImage($('n'))); say('capture a thing', () => $('c').captureElementImage({})); say('capture in a plain one', () => $('p').captureElementImage($('d'))); say('transform', () => $('c').getElementTransform($('b'))); say('transform of none', () => $('p').getElementTransform($('d')));
+  say('default size', () => $('c').getElementImageDefaultSize($('a'))); say('clear', () => $('c').clearElementGeometry($('n'))); say('tell', () => $('c').updateElementGeometry($('b'), {})); $('out').textContent = out.join('\n');
+};
+const tl = gsap.timeline({ paused: true }); tl.to({}, { duration: 2 }); window.__timelines = { main: tl };
+$('c').onpaint = () => { $('c').onpaint = null; go(); }; $('c').requestPaint();
+</script></body></html>
