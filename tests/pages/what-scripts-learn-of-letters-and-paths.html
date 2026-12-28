@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:900px;height:640px;overflow:hidden;background:#fff}svg{position:absolute;left:0;top:0;width:900px;height:200px}text{font:700 26px Inter;fill:#111}path,circle,rect{fill:none;stroke:#ccc}.t{position:absolute;left:10px;font:13px/18px 'JetBrains Mono',monospace;white-space:pre}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="900" data-height="640">
+<svg id="s"><path id="p" d="M20 60 C 90 10, 150 110, 220 60 S 330 20, 380 70"/><path id="q" d="M420 60 Q 520 -20 620 60 A 60 40 15 0 1 720 90 Z"/><circle id="c" cx="800" cy="55" r="40"/><rect id="r" x="745" y="110" width="120" height="60" rx="14"/>
+<text id="a" x="20" y="150">office way</text><text id="b"><textPath href="#p" startOffset="10">on the way</textPath></text><text id="d" x="200" y="150" rotate="0 12 24" dx="0 4 4">turned</text><text id="e" x="330" y="150" textLength="120">wide</text><text id="f" x="480" y="150">so <tspan id="g" baseline-shift="super" font-size="16">high</tspan></text><text id="h" x="600" y="150" dominant-baseline="middle">é 😀</text></svg>
+<div class="t" id="o" style="top:200px"></div>
+</div>
+<script>
+const q = i => document.getElementById(i), n = v => String(+v.toFixed(2)), out = [], dot = (x, y, c) => q('s').insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="2.5" style="fill:${c};stroke:none"/>`);
+for (const i of ['p', 'q', 'c', 'r']) { const e = q(i), L = e.getTotalLength(); out.push(i + ' long ' + n(L) + '  ' + [.1, .35, .6, .9].map(f => { const a = e.getPointAtLength(L * f); dot(a.x, a.y, '#c33'); return n(a.x) + ',' + n(a.y); }).join(' ')); }
+for (const i of ['a', 'b', 'd', 'e', 'f', 'g', 'h']) { const e = q(i), N = e.getNumberOfChars(), b = e.getBBox(); out.push(i + ' ' + N + ' letters, long ' + n(e.getComputedTextLength()) + ', first three ' + n(e.getSubStringLength(0, 3)) + ', box ' + [b.x, b.y, b.width, b.height].map(n).join(' '));
+  out.push('  ' + [...Array(N)].map((_, k) => { const a = e.getStartPositionOfChar(k), r = e.getRotationOfChar(k); dot(a.x, a.y, '#06c'); return n(a.x) + ',' + n(a.y) + (r ? '@' + n(r) : ''); }).join(' ')); }
+q('o').textContent = out.join('\n'); window.__timelines = {};
+</script></body></html>

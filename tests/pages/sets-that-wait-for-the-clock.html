@@ -1,0 +1,13 @@
+<!-- at 0 played -->
+<!-- GSAP's own clock does not beat in the first frame of a film. What waits for it does not show yet: a `set` that is not drawn at once, and a tween outside the timelines. The picture is the first frame of a render of HyperFrames. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>body{margin:0}#root{position:relative;width:400px;height:200px;overflow:hidden;background:#fff}#root div{position:absolute;top:20px;width:60px;height:60px;background:#e4572e;opacity:0}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="0.5" data-width="400" data-height="200"><div id="a" style="left:20px"></div><div id="b" style="left:100px"></div><div id="c" style="left:180px"></div><div id="d" style="left:260px"></div><div id="e" style="left:20px;top:110px;opacity:1;background:#2e86ab"></div><div id="f" style="left:20px;top:140px;opacity:1;background:#7fb069"></div></div>
+<script>
+const tl = gsap.timeline({ paused: true });
+gsap.set('#a', { opacity: 1, immediateRender: false }); gsap.set('#b', { opacity: 1 });
+gsap.defaults({ immediateRender: false }); gsap.set('#c', { opacity: 1 }); gsap.defaults({ immediateRender: undefined });
+tl.set('#d', { opacity: 1 }, 0);
+let turns = 0; const loop = () => { document.getElementById('e').style.left = ++turns * 40 + 'px'; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+let told = 0; addEventListener('hf-seek', () => { told++; document.getElementById('f').style.width = 20 + (told ? 40 : 0) + 'px'; });
+window.__timelines = { main: tl };
+</script></body></html>

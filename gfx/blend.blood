@@ -2,9 +2,11 @@
 /// The integer modes follow Skia's 8 bit pipeline step by step. The rest mix in floats, as Skia does.
 namespace kilat.gfx
 
-/// Which rounding a blend uses. Skia keeps an older one for images and layers. Chrome's compositor has two of its own for a mask that cuts a filtered backdrop (`Under`) and what lies above that (`Upon`).
+/// Which rounding a source-over uses: Skia keeps an older one for images and layers. `Pane` is for what lies behind an element with a
+/// `backdrop-filter`, which fades to `fade`, and `Glass` for the mask that cuts it and for what is left then: to Skia the mask is the coverage of a picture.
+/// `Copied` is for a layer that hides what lies beneath. It takes the place of the pixels, and at its edges both are weighed in one go.
 @derive(Copy, Eq)
-enum Rounding { Old, New, Under, Upon }
+enum Rounding { Old, New, Copied, Pane { fade: f32 }, Glass }
 
 /// How opaque a row of source is on its way to the pixels: `v` over all of it, or a byte per pixel in `mask`.
 struct Fade { v: u32, mask: [u8], at: u64 }
@@ -97,18 +99,18 @@ fn in_floats(b: Blend) -> bool { b == .ColorDodge || b == .ColorBurn || b == .So
 @inline(always) @overflow(wrap) fn mode16(b: Blend, s: simd<u16, 16>, d: simd<u16, 16>, sa: simd<u16, 16>, da: simd<u16, 16>, is_: simd<u16, 16>, id: simd<u16, 16>) -> simd<u16, 16> {
     match b {
         .Over => lo16(s + div255(d * is_), w16(255))
-        .DstOver => d + div255(s * id)
+        .DstOver => d + near255(s * id)
         .Copy => s
-        .SrcIn => rounded(s * da)
-        .DstIn => rounded(d * sa)
-        .SrcOut => rounded(s * id)
-        .DstOut => rounded(d * is_)
+        .SrcIn => near255(s * da)
+        .DstIn => near255(d * sa)
+        .SrcOut => near255(s * id)
+        .DstOut => near255(d * is_)
         .SrcAtop => div255(s * da + d * is_)
         .DstAtop => div255(d * sa + s * id)
         .Xor => div255(s * id + d * is_)
         .Plus => lo16(s + d, w16(255))
         .Multiply => div255(s * id + d * is_ + s * d)
-        .Screen => s + d - rounded(s * d)
+        .Screen => s + d - near255(s * d)
         .Darken => s + d - div255(hi16(s * da, d * sa))
         .Lighten => s + d - div255(lo16(s * da, d * sa))
         .Difference => s + d - w16(2) * div255(lo16(s * da, d * sa))
@@ -249,14 +251,76 @@ fn float_row(b: Blend, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade)
     }
 }
 
+/// The ground behind an element under its mask (`DstIn`), and what is left of it onto the ground itself.
+@overflow(wrap) fn glass_row(cuts: bool, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade) {
+    let i: u64 = 0
+    while i < n {
+        let c = f.load(i)
+        if n - i < 8 { c = c & first(n - i) }
+        let (p, q) = (px_load(s, sat + i * 4), px_load(d, at + i * 4))
+        if cuts {
+            let k = w16(255) - div255((w16(255) - alphas(p.ag)) * c)
+            q = Px { rb: div255(q.rb * k), ag: div255(q.ag * k) }
+        } else {
+            p = Px { rb: div255(p.rb * c), ag: div255(p.ag * c) }
+            let k = w16(255) - alphas(p.ag)
+            q = Px { rb: lo16(p.rb + near255(q.rb * k), w16(255)), ag: lo16(p.ag + near255(q.ag * k), w16(255)) }
+        }
+        px_store(q, mut d, at + i * 4)
+        i += 8
+    }
+}
+
+/// The ground behind an element onto the ground itself. Its edges are cut before that, in a picture of their own: with the older rounding, or in floats together with `fade`.
+@overflow(wrap) fn pane_row(fade: f32, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade) {
+    let i: u64 = 0
+    while i < n {
+        let c = f.load(i)
+        if n - i < 8 { c = c & first(n - i) }
+        let v = std.simd.u32x8.load(s, sat + i * 4)
+        let p = if fade < 1.0 {
+            let (q, by, k) = (Px8.of(v), f8(fade), lane8(as32(c)))
+            split(Px8 { r: q.r * by * k, g: q.g * by * k, b: q.b * by * k, a: q.a * by * k }.bytes())
+        } else {
+            let (q, k) = (split(v), c + w16(1))
+            Px { rb: (q.rb * k) >> w16(8), ag: (q.ag * k) >> w16(8) }
+        }
+        px_store(mode8(.Over, false, p, px_load(d, at + i * 4)), mut d, at + i * 4)
+        i += 8
+    }
+}
+
+/// An opaque layer in the place of what lies beneath. Its last pixels may be see-through, and those are mixed as ever.
+@overflow(wrap) fn copied_row(mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade) {
+    let i: u64 = 0
+    while i < n {
+        let c = f.load(i)
+        if n - i < 8 { c = c & first(n - i) }
+        let (p, q) = (px_load(s, sat + i * 4), px_load(d, at + i * 4))
+        let rest = w16(255) - c
+        let on = std.simd.u16x16.select(alphas(p.ag) == w16(255), w16(65535), w16(0))
+        let v = mode8(.Over, false, Px { rb: div255(p.rb * c), ag: div255(p.ag * c) }, q)
+        px_store(Px { rb: (div255(p.rb * c + q.rb * rest) & on) | (v.rb & ~on), ag: (div255(p.ag * c + q.ag * rest) & on) | (v.ag & ~on) }, mut d, at + i * 4)
+        i += 8
+    }
+}
+
 /// Puts `n` source pixels down with a blend mode.
 fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64, f: Fade) {
+    if how == .Glass && (b == .Over || b == .DstIn) {
+        glass_row(b == .DstIn, mut d, at, s, sat, n, f)
+        return
+    }
+    if b == .Over && how is .Pane { fade } {
+        pane_row(fade, mut d, at, s, sat, n, f)
+        return
+    }
     if b == .Over && how == .Old {
         old_row(mut d, at, s, sat, n, f)
         return
     }
-    if (how == .Under || how == .Upon) && f.v == 255 && (b == .Over || b == .DstIn) {
-        masked_row(b, how, mut d, at, s, sat, n)
+    if b == .Over && how == .Copied {
+        copied_row(mut d, at, s, sat, n, f)
         return
     }
     if in_floats(b) {
@@ -271,25 +335,6 @@ fn blend_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n
         .DstIn => mode_row(.DstIn, mut d, at, s, sat, n, f)
         .Plus => mode_row(.Plus, mut d, at, s, sat, n, f)
         _ => mode_row(b, mut d, at, s, sat, n, f)
-    }
-}
-
-/// A mask over a filtered backdrop keeps the last level of a product, and one over the content above loses it. What the first leaves of the ground goes to the nearest.
-@overflow(wrap) fn masked_row(b: Blend, how: Rounding, mut d: [u8], at: u64, s: [u8], sat: u64, n: u64) {
-    let (more, up) = if how == .Under { (w16(0), w16(255)) } else { (w16(1), w16(0)) }
-    let i: u64 = 0
-    while i < n {
-        let (p, q) = (px_load(s, sat + i * 4), px_load(d, at + i * 4))
-        let on = if n - i < 8 { first(n - i) } else { w16(65535) }
-        if b == .Over {
-            p = p.only(on)
-            let k = w16(255) - alphas(p.ag)
-            px_store(Px { rb: p.rb + rounded(q.rb * k), ag: p.ag + rounded(q.ag * k) }, mut d, at + i * 4)
-        } else {
-            let k = std.simd.u16x16.select(on == w16(0), w16(255), alphas(p.ag)) + more
-            px_store(Px { rb: (q.rb * k + up) >> w16(8), ag: (q.ag * k + up) >> w16(8) }, mut d, at + i * 4)
-        }
-        i += 8
     }
 }
 
@@ -312,18 +357,19 @@ fn round_row(mut d: [u8], sums: [u8], far: u64, n: u64) {
     let i: u64 = 0
     while i < n {
         let most = w16(65025)
-        px_store(Px { rb: rounded(lo16(std.simd.u16x16.load(sums, i * 4), most)), ag: rounded(lo16(std.simd.u16x16.load(sums, i * 4 + far), most)) }, mut d, i * 4)
+        px_store(Px { rb: near255(lo16(std.simd.u16x16.load(sums, i * 4), most)), ag: near255(lo16(std.simd.u16x16.load(sums, i * 4 + far), most)) }, mut d, i * 4)
         i += 8
     }
 }
 
-fn test_blend(b: Blend, s: u32, d: u32, cov: u32) -> u32 {
+fn test_blend(b: Blend, s: u32, d: u32, cov: u32) -> u32 { test_round(b, .New, s, d, cov) }
+fn test_round(b: Blend, how: Rounding, s: u32, d: u32, cov: u32) -> u32 {
     let sv: Vec<u8> = Vec.filled<u8>(32 + PAD, 0)
     let dv: Vec<u8> = Vec.filled<u8>(32 + PAD, 0)
     std.bytes.store_u32_le(mut sv.items, 8, s)
     std.bytes.store_u32_le(mut dv.items, 8, d)
     let to = dv.view_of_mut()
-    blend_row(b, .New, mut to, 0, sv, 0, 5, Fade { v: cov, mask: [], at: 0 })
+    blend_row(b, how, mut to, 0, sv, 0, 5, Fade { v: cov, mask: [], at: 0 })
     std.bytes.load_u32_le(dv, 8)
 }
 
@@ -351,23 +397,6 @@ test "sums of faint layers are rounded once" {
         for i in 0..44u64 { assert out[i] == all }
         for i in 44..48u64 { assert out[i] == 0 }
     }
-}
-/// Five of eight pixels of a mask over a color, and then of the result over the ground. The other three stay as they are.
-fn test_masked(how: Rounding, color: u32, mask: u32, ground: u32) -> (u32, u32) {
-    let (m, c, g) = (Vec.filled<u8>(32, 0), Vec.filled<u8>(32, 0), Vec.filled<u8>(32, 0))
-    for i in 0..8u64 { std.bytes.store_u32_le(mut m.items, i * 4, mask); std.bytes.store_u32_le(mut c.items, i * 4, color); std.bytes.store_u32_le(mut g.items, i * 4, ground) }
-    let (over, under) = (c.view_of_mut(), g.view_of_mut())
-    blend_row(.DstIn, how, mut over, 0, m, 0, 5, Fade { v: 255, mask: [], at: 0 })
-    blend_row(.Over, if how == .Under { .Under } else { .Old }, mut under, 0, c, 0, 5, Fade { v: 255, mask: [], at: 0 })
-    assert std.bytes.load_u32_le(c, 28) == color && std.bytes.load_u32_le(g, 28) == ground
-    (std.bytes.load_u32_le(c, 16), std.bytes.load_u32_le(g, 16))
-}
-test "a mask over a filtered backdrop has a rounding of its own" {
-    // Chrome turns 17 into 238 and shows that through a mask of 102 and of 200. A mask of 1 changes nothing on a middle grey.
-    assert test_masked(.Under, 0xffeeeeee, 0x66000000, 0xff111111).1 == 0xff696969 && test_masked(.Under, 0xffeeeeee, 0xc8000000, 0xff111111).1 == 0xffbebebe
-    assert test_masked(.Under, 0xff7f7f7f, 0x01000000, 0xff808080).1 == 0xff808080
-    // The content above loses what does not fill a level.
-    assert test_masked(.Upon, 0xff2a2a2a, 0x66000000, 0xff000000).0 == 0x66101010 && test_masked(.Under, 0xff2a2a2a, 0x66000000, 0xff000000).0 == 0x66111111
 }
 test "a faded layer is added up before it is rounded" {
     let sv: Vec<u8> = Vec.filled<u8>(32, 255)
@@ -447,6 +476,32 @@ test "no coverage leaves the pixel alone in every mode" {
     for b in [Blend.Over, Blend.Multiply, Blend.Copy, Blend.DstIn, Blend.Plus, Blend.Hue, Blend.Overlay, Blend.Exclusion] {
         assert test_blend(b, 0x80402010, 0xff917305, 0) == 0xff917305
     }
+}
+test "a color that cuts out leaves what it does not cover, to the nearest" {
+    assert test_blend(.DstOut, 0xff336699, 0xff917305, 255) == 0
+    assert test_blend(.DstOut, 0xff336699, 0xff917305, 77) == 0xb2655003
+}
+test "glass under a mask, and the ground around it" {
+    // Whole coverage puts the glass down as it is, none leaves the ground.
+    assert test_round(.Over, .Glass, 0xff336699, 0xff917305, 255) == 0xff336699
+    assert test_round(.Over, .Glass, 0xff336699, 0xff917305, 0) == 0xff917305
+    assert test_round(.DstIn, .Glass, 0xff000000, 0xff917305, 128) == 0xff917305
+    assert test_round(.DstIn, .Glass, 0x80000000, 0xff917305, 255) == 0x80493a03
+}
+test "the edge of glass is cut on its own, and the glass lies on the ground as everything else" {
+    let (whole, faint) = (Rounding.Pane { fade: 1.0 }, Rounding.Pane { fade: 0.6 })
+    // 102 * 245 / 256 is 97.6, which makes 97 and 11 of white. 255 * 0.6 * 201 / 255 is 120.6, which makes 121 of 255.
+    assert test_round(.Over, whole, 0xff666666, 0xffffffff, 244) == 0xff6c6c6c
+    assert test_round(.Over, faint, 0xff000000, 0xffffffff, 201) == 0xff868686
+    for v in [0u32, 0x99336699, 0xff336699] { assert test_round(.Over, whole, v, 0xff917305, 255) == test_round(.Over, .New, v, 0xff917305, 255) }
+    for how in [whole, faint] { assert test_round(.Over, how, 0xff336699, 0xff917305, 0) == 0xff917305 }
+    assert test_round(.Over, faint, 0xffff0000, 0xff000000, 255) == 0xff990000
+}
+test "the edge of a layer that is copied is weighed in one go" {
+    // As Chrome has it at a hundredth of a pixel: 48 * 2 + 232 * 253 is 58792, and with 255 more that makes 230 of 256.
+    assert test_round(.Over, .Copied, 0xffb0d0e8, 0xff3c3430, 253) == 0xffafcee6 && test_round(.Over, .New, 0xffb0d0e8, 0xff3c3430, 253) == 0xffafcfe7
+    assert test_round(.Over, .Copied, 0xffb0d0e8, 0xff3c3430, 255) == 0xffb0d0e8 && test_round(.Over, .Copied, 0xffb0d0e8, 0xff3c3430, 0) == 0xff3c3430
+    for cov in [0u32, 77, 255] { assert test_round(.Over, .Copied, 0x80402010, 0xff3c3430, cov) == test_round(.Over, .New, 0x80402010, 0xff3c3430, cov) }
 }
 test "cutting out goes to the nearest, copying clear pixels goes down" {
     for cov in [0u32, 255] { assert test_blend(.DstOut, 0xff336699, 0xc0917305, cov) == test_blend(.Copy, 0, 0xc0917305, cov) }

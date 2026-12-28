@@ -1,0 +1,508 @@
+namespace kilat.dom
+
+// Where the letters of an SVG <text> stand.
+//
+// Chrome 158 sets the whole <text> as one line first. Its letters kern over <tspan>, colors and `dx`. Only another font, an `x` or `y` and the ends of a <textPath> keep them apart.
+// Then it cuts the line into runs, each as wide as its letters rounded up to 1/64 of a pixel, and moves them: by `dx` and `dy`, by `textLength`, to `x` and `y`, by `text-anchor`, and onto the path.
+
+/// One stretch of SVG text in a single style, placed.
+pub struct Run {
+    pub style: u32, pub list: Vec<G>, pub faces: u32
+    /// What it says, for scripts that ask about single letters, and whether that is read from right to left.
+    pub text: str, pub back: bool
+    /// Where its baseline starts, how far it goes, and the degrees it is turned by around that start.
+    pub x: f32, pub y: f32, pub w: f32, pub turn: f32
+    /// Letters are squeezed by this much, from the start of the run (`textLength`).
+    pub squeeze: f32
+    /// The element whose style this is.
+    pub node: u32
+    /// Ascent and descent of the font, in whole pixels like Chrome's, and how far the letters are pushed down: by `drop` when they are drawn, of which scripts never hear about `sunk`.
+    pub up: f32, pub down: f32, pub drop: f32, pub sunk: f32
+    /// It lies past an end of its path and does not show.
+    pub hidden: bool
+    /// The number of its first letter in the whole text.
+    pub first: u64
+}
+/// The space a run is drawn in, and where its baseline starts there.
+pub fn Run.space(r: Run, m: kilat.geom.Mat) -> (kilat.geom.Mat, f32, f32) {
+    if r.turn != 0.0 {
+        let (sn, cs) = sin_cos(r.turn)
+        return (kilat.geom.Mat.mul(m, kilat.geom.Mat { a: cs * r.squeeze, b: sn * r.squeeze, c: -sn, d: cs, e: r.x, f: r.y }), 0.0, 0.0)
+    }
+    if r.squeeze != 1.0 { return (kilat.geom.Mat.mul(m, kilat.geom.Mat { a: r.squeeze, e: r.x * (1.0 - r.squeeze) }), r.x, r.y) }
+    (m, r.x, r.y)
+}
+priv fn sin_cos(degrees: f32) -> (f32, f32) { let a = degrees.to_f64() * 0.017453292519943295; (std.f64.sin(a).to_f32(), std.f64.cos(a).to_f32()) }
+/// Puts a run so that the point (`dx`, `dy`) before its start, seen in its own turned space, lies on (`x`, `y`).
+priv fn Run.put(mut r: Run, x: f32, y: f32, dx: f32, dy: f32) {
+    if r.turn == 0.0 { r.x = x + dx; r.y = y + dy; return }
+    let (sn, cs) = sin_cos(r.turn)
+    r.x = x + cs * dx - sn * dy
+    r.y = y + sn * dx + cs * dy
+}
+
+
+/// The text of a <text> while it is read. Its letters are counted over all of it.
+struct Reading {
+    text: str, letters: Vec<Letter>, parts: Vec<NodeText>, lists: Vec<Lists>
+    /// What each <textPath> holds, and each element with a `textLength`, the inner ones first.
+    ways: Vec<Held>, fits: Vec<Held>
+    /// A blank came before, so the next one falls away. `keep` stands for `xml:space="preserve"`.
+    blank: bool, keep: bool
+    /// How far `baseline-shift` moved the letters down, also those of the elements inside.
+    lift: f32
+    /// 1 before the first letter of a <textPath>, 2 inside it, 3 before the first letter after it.
+    way: u8
+    view: (f32, f32)
+}
+/// A letter: the byte it begins at, and what the lists of its elements say about it. `told` has a bit for each that says something: 1 `x`, 2 `y`, 4 `dx`, 8 `dy`, 16 `rotate`. 32: it follows a <textPath>.
+@derive(Copy)
+struct Letter { at: u64, told: u8, x: f32, y: f32, dx: f32, dy: f32, turn: f32 }
+/// The lists of one element. Their first entries are for letter `from`.
+struct Lists { from: u64, x: Vec<f32>, y: Vec<f32>, dx: Vec<f32>, dy: Vec<f32>, turns: Vec<f32> }
+/// The letters `from..to` are inside this element.
+@derive(Copy)
+struct Held { node: u32, from: u64, to: u64, squeeze: bool = false }
+/// The text of one node: its bytes, the number of its first letter, and what it is written with.
+@derive(Copy)
+struct NodeText { from: u64, to: u64, first: u64, node: u32, style: u32, faces: u32, up: f32, down: f32, lift: f32, drop: f32, sunk: f32, way: bool }
+/// Bytes of one node that lie together. `apart`: their letters do not join those before.
+@derive(Copy)
+struct TextCut { part: u64, from: u64, to: u64, first: u64, apart: bool, shaped: u32 }
+
+/// Shapes and places the text of every <text> element, with `shown` also as each <use> shows it. Runs once per frame, before painting.
+pub fn Painter.place_text(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, shown: bool) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    o.runs.clear()
+    let above = o.chain.clone()
+    o.chain = ""
+    for n in 0..d.nodes.len() {
+        if !d.nodes[n].svg || d.nodes[n].tag != "text" || c.of[n] == NONE { continue }
+        if !c.pool[c.of[n].to_u64()].shown { continue }
+        o.place_one(d, c, mut f, files, n.to_u32())
+    }
+    // Under a <use> the letters may have another font or size.
+    if shown {
+        for key in c.uses.keys() {
+            let .Some(all) = c.uses.get_view(key) else { continue }
+            for n in all.keys() {
+                if d.nodes[n.to_u64()].tag != "text" { continue }
+                o.chain = key.clone()
+                if !c.pool[o.sid(c, n).to_u64()].shown { continue }
+                o.place_one(d, c, mut f, files, n)
+            }
+        }
+    }
+    o.chain = above
+    o.sync(f)
+}
+/// Places the letters of these <text> elements only.
+pub fn Painter.place_some(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, list: Vec<u32>, fresh: bool) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    if fresh { o.runs.clear() }
+    let above = o.chain.clone()
+    o.chain = ""
+    for n in list { if c.of[n.to_u64()] != NONE { if c.pool[c.of[n.to_u64()].to_u64()].shown { o.place_one(d, c, mut f, files, n) } } }
+    o.chain = above
+    o.sync(f)
+}
+/// The name the letters of a <text> are kept under.
+pub fn Painter.text_key(o: Painter, n: u32) -> str { "${o.chain}$n" }
+priv fn Painter.place_one(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    let w = Reading { text: "", letters: [], parts: [], lists: [], ways: [], fits: [], blank: true, keep: false, lift: 0.0, way: 0, view: o.room_of(d, c, n) }
+    o.read(d, c, mut f, files, n, mut w)
+    // A blank at the very end does not count.
+    let end = w.text.len()
+    if w.blank && end > 0 { end -= 1; w.letters.truncate(w.letters.len() - 1) }
+    let runs: Vec<Run> = []
+    if w.letters.len() > 0 {
+        let (of, row) = w.cut_runs(c, mut f, files, end, c.pool[o.sid(c, n).to_u64()].inh.rtl, mut runs)
+        o.set_runs(d, c, w, of, row, mut runs)
+    }
+    o.runs.insert(o.text_key(n), runs)
+}
+
+/// Reads the text of an element, and what is said about its letters.
+priv fn Painter.read(mut o: Painter, d: Doc, c: Cascade, mut f: Fonts, files: Files, n: u32, mut w: Reading) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    if c.of[n.to_u64()] == NONE { return }
+    let sid = o.sid(c, n)
+    let st = c.pool[sid.to_u64()]
+    if !st.shown { return }
+    let t = st.inh
+    let tag = d.nodes[n.to_u64()].tag.clone()
+    let (lift, keep, first) = (w.lift, w.keep, w.letters.len())
+    if tag == "text" { let up = d.nodes[n.to_u64()].parent; while up != NONE && d.nodes[up.to_u64()].svg { if d.has(up, "xml:space") { w.keep = d.attr(up, "xml:space") == "preserve"; break }; up = d.nodes[up.to_u64()].parent } }
+    if d.has(n, "xml:space") { w.keep = d.attr(n, "xml:space") == "preserve" }
+    let faces = f.pick(files, c.sheet, t)
+    let high = f.height(faces, t.size)
+    let (up, down) = (high.0, high.1)
+    // `sub` and `super` go by half the height of the element's own font.
+    w.lift += match st.rise { 1 => (up + down) / 2.0, 2 => -(up + down) / 2.0, 3 => std.f32.trunc(-st.rise_by.of(t.size) * 64.0) / 64.0, _ => 0.0 }
+    // `alignment-baseline` counts instead of `dominant-baseline`, and only for the letters of its own element.
+    let sunk = base_shift(f, faces, t, t.baseline, up, down)
+    let drop = if st.sits == 0 { sunk } else { base_shift(f, faces, t, st.sits, up, down) }
+    let listed = (tag == "text" || tag == "tspan") && (d.has(n, "x") || d.has(n, "y") || d.has(n, "dx") || d.has(n, "dy") || d.has(n, "rotate"))
+    if listed { w.lists.push(Lists { from: first, x: coords(d.attr(n, "x"), t.size, w.view.0), y: coords(d.attr(n, "y"), t.size, w.view.1), dx: coords(d.attr(n, "dx"), t.size, w.view.0), dy: coords(d.attr(n, "dy"), t.size, w.view.1), turns: numbers(d.attr(n, "rotate")) }) }
+    let on_path = tag == "textPath" || tag == "textpath"
+    if on_path { w.way = 1 }
+    let k = d.nodes[n.to_u64()].first
+    while k != NONE {
+        let id = k
+        k = d.nodes[id.to_u64()].next
+        if d.nodes[id.to_u64()].kind == .Element { o.read(d, c, mut f, files, id, mut w); continue }
+        if d.nodes[id.to_u64()].kind != .Text { continue }
+        let text = w.joined(d.nodes[id.to_u64()].text, t.collapse && !w.keep)
+        if text.len() == 0 { continue }
+        text = change_case(text, t.case)
+        let p = NodeText { from: w.text.len(), to: w.text.len() + text.len(), first: w.letters.len(), node: n, style: sid, faces, up, down, lift: w.lift, drop, sunk, way: w.way == 1 || w.way == 2 }
+        let i: u64 = 0
+        while i < text.len() { let at = p.from + i; let _ = next_char(text, mut i); w.letter(at) }
+        w.parts.push(p)
+        w.text.push(text)
+    }
+    if on_path { w.way = 3; if w.letters.len() > first { w.ways.push(Held { node: n, from: first, to: w.letters.len() }) } }
+    if listed { w.lists.truncate(w.lists.len() - 1) }
+    if w.letters.len() > first && d.attr(n, "textLength") != "" { w.fits.push(Held { node: n, from: first, to: w.letters.len(), squeeze: d.attr(n, "lengthAdjust") == "spacingAndGlyphs" }) }
+    w.lift = lift
+    w.keep = keep
+}
+/// The text of a node with its blanks joined, also with one that came before.
+priv fn Reading.joined(mut w: Reading, raw: str, collapse: bool) -> str {
+    let out: str = ""
+    let part: u64 = 0
+    for j in 0..raw.len() {
+        let b = raw.byte(j)
+        if b != ' ' && b != '\n' && b != '\t' && b != '\r' { w.blank = false; continue }
+        out.push(raw[part..j])
+        part = j + 1
+        if !collapse { out.push(" "); w.blank = false } else { if !w.blank { out.push(" ") }; w.blank = true }
+    }
+    out.push(raw[part..])
+    out
+}
+/// Counts one more letter. Of the lists that reach it, the innermost says where it stands.
+priv fn Reading.letter(mut w: Reading, at: u64) {
+    let i = w.letters.len()
+    let l = Letter { at, told: if i == 0 { 3 } else { 0 }, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, turn: 0.0 }
+    for q in w.lists {
+        let k = i - q.from
+        if k < q.x.len() { l.x = q.x[k]; l.told = l.told | 1 }
+        if k < q.y.len() { l.y = q.y[k]; l.told = l.told | 2 }
+        if k < q.dx.len() { l.dx = q.dx[k]; l.told = l.told | 4 }
+        if k < q.dy.len() { l.dy = q.dy[k]; l.told = l.told | 8 }
+        if q.turns.len() > 0 { l.turn = q.turns[std.num.min(k, q.turns.len() - 1)]; l.told = l.told | 16 }
+    }
+    // On a path `x` counts along it and `y` says nothing. Its first letter always has a place of its own.
+    if w.way == 1 || w.way == 2 { l.told = (l.told & 253) | (if w.way == 1 { 1 } else { 0 }); w.way = 2 }
+    if w.way == 3 { l.told = l.told | 32; w.way = 0 }
+    w.letters.push(l)
+}
+
+/// Shapes the text and cuts it into runs in the order it is read. Gives the part each comes from, and the runs from left to right. They stand in one line then.
+priv fn Reading.cut_runs(w: Reading, c: Cascade, mut f: Fonts, files: Files, end: u64, rtl: bool, mut runs: Vec<Run>) -> (Vec<u64>, Vec<u64>) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    let of: Vec<u64> = []
+    let count = w.letters.len()
+    // What has a place of its own is a text of its own when it comes to directions.
+    let mixed = rtl || has_rtl(w.text)
+    let levels: Vec<u8> = []
+    if mixed {
+        let from: u64 = 0
+        for i in 1..count + 1 {
+            if i < count && w.letters[i].told & 3 == 0 { continue }
+            let to = if i < count { w.letters[i].at } else { w.text.len() }
+            let v = bidi_levels(w.text[from..to].clone(), rtl, false)
+            for q in 0..to - from { levels.push(v[q]) }
+            from = to
+        }
+    }
+    let cuts: Vec<TextCut> = []
+    for q in 0..w.parts.len() {
+        let p = w.parts[q]
+        let one = TextCut { part: q, from: p.from, to: p.to, first: p.first, apart: p.first < count && w.letters[p.first].told & 35 != 0, shaped: 0 }
+        let i = p.first + 1
+        while i < count && w.letters[i].at < p.to {
+            if w.letters[i].told & 35 != 0 { cuts.push(TextCut { to: w.letters[i].at, ..one }); one = TextCut { from: w.letters[i].at, first: i, apart: true, ..one } }
+            i += 1
+        }
+        cuts.push(one)
+    }
+    let a: u64 = 0
+    while a < cuts.len() {
+        let p = w.parts[cuts[a].part]
+        let t = c.pool[p.style.to_u64()].inh
+        let z = a + 1
+        while z < cuts.len() && !cuts[z].apart && w.parts[cuts[z].part].faces == p.faces && same_letters(c.pool[w.parts[cuts[z].part].style.to_u64()].inh, t) { z += 1 }
+        let (from, to) = (cuts[a].from, cuts[z - 1].to)
+        let whole = if mixed { f.shape_levels(files, p.faces, t, w.text[from..to].clone(), levels.slice(from, to)) } else { f.shape(files, p.faces, t, w.text[from..to].clone()) }
+        for q in a..z { cuts[q].shaped = if z == a + 1 { whole } else { f.slice(whole, cuts[q].from - from, cuts[q].to - from) } }
+        a = z
+    }
+    let heights: Vec<u8> = []
+    for b in cuts {
+        let p = w.parts[b.part]
+        let list: view Vec<G> = f.shaped[b.shaped.to_u64()].list
+        let n = list.len()
+        while n > 0 && b.from + list[n - 1].at.to_u64() >= end { n -= 1 }
+        let (g, i) = (0u64, b.first)
+        while g < n {
+            let (from, head) = (g, i)
+            let (start, level) = (w.letters[head].at, if mixed { levels[b.from + list[g].at.to_u64()] } else { 0u8 })
+            let (next, go) = (start, true)
+            while go {
+                let (one, here) = (i, list[g].at)
+                while g < n && list[g].at == here { g += 1 }
+                next = if g < n { b.from + list[g].at.to_u64() } else { std.num.min(b.to, end) }
+                while i < count && w.letters[i].at < next { i += 1 }
+                // Letters go on their own on a path, turned, or spread by `textLength`, and up to the next one with something said about it.
+                go = g < n && !p.way && w.letters[one].told & 16 == 0 && w.letters[i].told == 0 && !w.is_spread(one) && (!mixed || levels[next] == level)
+            }
+            let own: Vec<G> = []
+            let wide: f32 = 0.0
+            let back = level % 2 == 1
+            for k in from..g { let q = list[if back { g - 1 - (k - from) } else { k }]; wide += q.adv; own.push(G { at: (b.from + q.at.to_u64() - start).to_u32(), ..q }) }
+            runs.push(Run { style: p.style, list: own, faces: p.faces, text: w.text[start..next].clone(), back, x: 0.0, y: 0.0, w: std.f32.ceil(wide * 64.0) / 64.0, turn: w.letters[head].turn, squeeze: 1.0, node: p.node, up: p.up, down: p.down, drop: p.drop, sunk: p.sunk, hidden: false, first: head })
+            of.push(b.part)
+            heights.push(level)
+        }
+    }
+    let pen: f32 = 0.0
+    let row: Vec<u64> = []
+    a = 0
+    while a < runs.len() {
+        let z = w.chunk(runs, a, 3)
+        for k in by_sight(heights.slice(a, z)) { row.push(a + k); runs[a + k].x = pen; pen += runs[a + k].w }
+        a = z
+    }
+    (of, row)
+}
+/// The end of the chunk that begins with run `a`: the next run about which the lists say one of `what`.
+priv fn Reading.chunk(w: Reading, runs: Vec<Run>, a: u64, what: u8) -> u64 { let z = a + 1; while z < runs.len() && w.letters[runs[z].first].told & what == 0 { z += 1 }; z }
+/// Whether a `textLength` moves letter `i` away from its neighbours. One that squeezes the letters leaves them together.
+priv fn Reading.is_spread(w: Reading, i: u64) -> bool { for h in w.fits { if !h.squeeze && i >= h.from && i < h.to { return true } }; false }
+
+/// Moves the runs of a line to their places.
+priv fn Painter.set_runs(mut o: Painter, d: Doc, c: Cascade, w: Reading, of: Vec<u64>, row: Vec<u64>, mut runs: Vec<Run>) {
+    let (sx, sy) = (0.0f32, 0.0f32)
+    let i: u64 = 0
+    for k in 0..runs.len() {
+        while i <= runs[k].first { sx += w.letters[i].dx; sy += w.letters[i].dy; i += 1 }
+        runs[k].x += sx
+        runs[k].y = w.parts[of[k]].lift + sy
+    }
+    w.fit(d, c, row, mut runs)
+    let (mx, my) = (0.0f32, 0.0f32)
+    for k in 0..runs.len() {
+        let l = w.letters[runs[k].first]
+        if l.told & 1 != 0 { mx = l.x + l.dx - runs[k].x }
+        if l.told & 2 != 0 { my = l.y + l.dy + w.parts[of[k]].lift - runs[k].y }
+        for h in w.ways { if h.from == runs[k].first { my = 0.0 } }
+        runs[k].x += mx
+        runs[k].y += my
+    }
+    // `text-anchor` goes by the outermost letters of a chunk, not by its first and last. What follows a path is a chunk of its own here.
+    let a: u64 = 0
+    while a < runs.len() {
+        let z = w.chunk(runs, a, 35)
+        let (lo, hi) = (runs[a].x, runs[a].x + runs[a].w)
+        for k in a + 1..z { lo = least(lo, runs[k].x); hi = most(hi, runs[k].x + runs[k].w) }
+        let t: view Inh = c.pool[runs[a].style.to_u64()].inh
+        let by = runs[a].x - (match t.anchor { 1 => (lo + hi) / 2.0, 2 => if t.rtl { lo } else { hi }, _ => if t.rtl { hi } else { lo } })
+        if by != 0.0 { for k in a..z { runs[k].x += by } }
+        a = z
+    }
+    let k: u64 = 0
+    for h in w.ways {
+        while k < runs.len() && runs[k].first < h.from { runs[k].y += runs[k].drop; k += 1 }
+        let over = (0.0f32, 0.0f32)
+        // Only a <path> carries text in Chrome, no circle and no line.
+        let p = o.find(d, d.link(h.node))
+        let way: Option<kilat.gfx.Course> = .None
+        let v = View { w: w.view.0, h: w.view.1, base: kilat.geom.Mat.id() }
+        if p != NONE && d.nodes[p.to_u64()].tag == "path" && c.of[p.to_u64()] != NONE { if shape_path(d, c, p, v) is .Some(q) { let t = kilat.gfx.course(map_path(q, o.local(d, c, p, v))); if t.long > 0.0 { way = .Some(t) } } }
+        let from: f32 = 0.0
+        let back = d.attr(h.node, "side").trim() == "right"
+        if way is .Some(t) {
+            let told = if d.has(p, "pathLength") { number(d.attr(p, "pathLength")) } else { 0.0 }
+            if told <= 0.0 { told = t.long }
+            from = len_or(d.attr(h.node, "startOffset").trim(), Units { em: c.pool[o.sid(c, h.node).to_u64()].inh.size, rem: 16.0 }, Len {}).of(told) * t.long / told
+            let q = beside(t, t.long, back)
+            over = (q.0, q.1)
+        }
+        while k < runs.len() && runs[k].first < h.to {
+            let (w, y) = (runs[k].w, runs[k].y + runs[k].drop)
+            let mid = runs[k].x + w / 2.0 + from
+            runs[k].hidden = true
+            if way is .Some(t) {
+                if mid >= 0.0 && mid <= t.long {
+                    let (px, py, a) = beside(t, mid, back)
+                    runs[k].hidden = false
+                    runs[k].turn += a * 57.29578
+                    runs[k].put(px, py, -w / 2.0, y)
+                } else { runs[k].turn = 0.0; runs[k].x = -w / 2.0; runs[k].y = 0.0 }
+            }
+            k += 1
+        }
+        // What follows a path begins at its end.
+        if k < runs.len() {
+            let (x, y) = (over.0 - runs[k].x, over.1 - runs[k].y)
+            for q in k..runs.len() { if w.letters[runs[q].first].told & 3 != 0 { break }; runs[q].x += x; runs[q].y += y }
+        }
+    }
+    while k < runs.len() { runs[k].y += runs[k].drop; k += 1 }
+}
+/// Spreads or squeezes the runs of elements with a `textLength`. Gaps grow from left to right, whichever way the text is read.
+priv fn Reading.fit(w: Reading, d: Doc, c: Cascade, row: Vec<u64>, mut runs: Vec<Run>) {
+    let done = Vec.filled<bool>(runs.len(), false)
+    // The first runs of the elements inside that were fitted already. Each counts as one letter then.
+    let inner: Vec<u64> = []
+    for h in w.fits {
+        let i: u64 = 0
+        while i < runs.len() && runs[i].first < h.from { i += 1 }
+        let j = i
+        while j < runs.len() && runs[j].first < h.to { j += 1 }
+        if i >= j { continue }
+        let want = len_or(d.attr(h.node, "textLength").trim(), Units { em: c.pool[c.of[h.node.to_u64()].to_u64()].inh.size, rem: 16.0 }, Len {}).of(w.view.0)
+        if want < 0.0 { continue }
+        let (lo, hi) = (runs[i].x, runs[i].x + runs[i].w)
+        for k in i + 1..j { lo = least(lo, runs[k].x); hi = most(hi, runs[k].x + runs[k].w) }
+        let moved: f32 = 0.0
+        if h.squeeze {
+            if hi <= lo { continue }
+            let q = want / (hi - lo)
+            for k in i..j {
+                runs[k].x = lo + (runs[k].x - lo) * q
+                if !done[k] { runs[k].squeeze = q; runs[k].w *= q }
+                done[k] = true
+            }
+            moved = want - (hi - lo)
+        } else {
+            let count: u64 = 0
+            for k in i..j { if !done[k] || inner.contains(k) { count += 1 } }
+            let gap = if count > 1 { (want - (hi - lo)) / (count - 1).to_f32() } else { 0.0 }
+            for k in row {
+                if k < i || k >= j { continue }
+                runs[k].x += moved
+                if !done[k] || inner.contains(k) { moved += gap }
+                done[k] = true
+            }
+        }
+        for k in j..runs.len() { if w.letters[runs[k].first].told & 3 != 0 { break }; runs[k].x += moved }
+        inner.retain { k => k < i || k >= j }
+        for k in row { if k >= i && k < j { inner.push(k); break } }
+    }
+}
+/// The place and the direction at a distance along a path, or along the same path from its end.
+priv fn beside(t: kilat.gfx.Course, at: f32, back: bool) -> (f32, f32, f32) { if back { let q = t.at(t.long - at); (q.0, q.1, q.2 + 3.1415927) } else { t.at(at) } }
+priv fn coords(s: str, em: f32, whole: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for p in words(s.replace(",", " ")) { out.push(len_or(p, Units { em, rem: 16.0 }, Len {}).of(whole)) }
+    out
+}
+/// The size percentages refer to, for text that is placed before it is painted.
+priv fn Painter.room_of(o: Painter, d: Doc, c: Cascade, n: u32) -> (f32, f32) {
+    let at = d.nodes[n.to_u64()].parent
+    while at != NONE && d.nodes[at.to_u64()].tag != "svg" { at = d.nodes[at.to_u64()].parent }
+    if at == NONE { return (0.0, 0.0) }
+    let b = view_box(d.attr(at, "viewBox"))
+    if b.len() == 4 { return (b[2], b[3]) }
+    if o.rooms.lookup(at) is .Some(r) { return r }
+    if c.of[at.to_u64()] == NONE { return (300.0, 150.0) }
+    let st = c.pool[c.of[at.to_u64()].to_u64()]
+    (if st.w.is_auto() { 300.0 } else { st.w.of(300.0) }, if st.h.is_auto() { 150.0 } else { st.h.of(150.0) })
+}
+/// How far down letters go so that this line of their font lies on the line they stand on. Chrome reckons with whole pixels for the height of the font.
+priv fn base_shift(f: Fonts, list: u32, t: Inh, base: u8, up: f32, down: f32) -> f32 {
+    if base == 0 { return 0.0 }
+    let l = f.lists[list.to_u64()]
+    if l.len() == 0 { return 0.0 }
+    std.f32.round((match base { 1 => f.faces[l[0].to_u64()].metrics.x_height * t.size / 2.0, 2 => (up - down) / 2.0, 3 => up * 0.8, 4 => -down, 5 => up / 2.0, 6 => up, _ => 0.0 }) * 64.0) / 64.0
+}
+
+/// The box Chrome gives a run, in the run's own space: its font's height along its line, and whatever ink stands out of that. The ink of each letter counts in whole pixels.
+pub fn Painter.run_box(o: Painter, r: Run, t: Inh, x: f32, y: f32) -> Hull {
+    let h = Hull { x0: x, y0: y - r.up, x1: x + r.w / r.squeeze, y1: y + r.down }
+    let pen = x
+    for g in r.list {
+        if g.ink != NONE {
+            let k = set_size(t.size * g.part) / o.units[g.face.to_u64()]
+            let q = o.ink_boxes[g.ink.to_u64()]
+            if !q.empty() { h = h.join(Hull { x0: q.x0 * k, y0: q.y0 * k, x1: q.x1 * k, y1: q.y1 * k }.whole().slide(pen + g.dx, y + g.dy)) }
+        }
+        pen += g.adv
+    }
+    h
+}
+/// The box around the letters that an element inside a <text>, or the <text> itself, holds.
+pub fn Painter.letters_area(mut o: Painter, d: Doc, c: Cascade, n: u32) -> Area {
+    let a = Area {}
+    let top = d.text_around(n)
+    if top == NONE { return a }
+    for r in (o.runs.lookup(o.text_key(top)) ?? []) {
+        if top != n && !d.inside(n, r.node) { continue }
+        let (q, x, y) = r.space(kilat.geom.Mat.id())
+        let h = o.run_box(r, c.pool[r.style.to_u64()].inh, x, y)
+        a.join(Area { l: h.x0, t: h.y0, r: h.x1, b: h.y1 }, q)
+    }
+    a
+}
+/// The <text> an element is or stands in, or NONE.
+pub fn Doc.text_around(d: Doc, n: u32) -> u32 { let top = n; while top != NONE && d.nodes[top.to_u64()].tag != "text" { top = d.nodes[top.to_u64()].parent }; top }
+
+/// For each UTF-16 unit of a <text> or of a part of it: where its baseline starts, how far it goes, the height over and under it, its turn in degrees, the number of its run, and where it starts and ends in that.
+pub fn Painter.letters(mut o: Painter, d: Doc, c: Cascade, n: u32) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let top = d.text_around(n)
+    if top == NONE { return out }
+    let runs = o.runs.lookup(o.text_key(top)) ?? []
+    for q in 0..runs.len() {
+        let r = runs[q]
+        if !d.inside(n, r.node) { continue }
+        let (sn, cs) = sin_cos(r.turn)
+        let all: f32 = 0.0
+        for g in r.list { all += g.adv }
+        let (k, pen) = (0u64, 0.0f32)
+        let last = r.list.len()
+        while k < last {
+            // The glyphs lie as they are seen, the letters are asked for as they are read.
+            let from = if k == 0 { 0 } else { r.list[if r.back { last - 1 - k } else { k }].at }
+            let was = pen
+            let here = r.list[if r.back { last - 1 - k } else { k }].at
+            while k < last && r.list[if r.back { last - 1 - k } else { k }].at == here { pen += r.list[if r.back { last - 1 - k } else { k }].adv; k += 1 }
+            let to = if k < last { r.list[if r.back { last - 1 - k } else { k }].at.to_u64() } else { r.text.len() }
+            // Letters that share a glyph share its width. A mark belongs to the letter before it.
+            let units: Vec<(u64, u64)> = []
+            let (i, count, tied) = (from.to_u64(), 0u64, false)
+            while i < to {
+                let ch = next_char(r.text, mut i)
+                let on = count > 0 && (tied || kilat.font.is_mark(ch) || ch == 0x200d || (ch >= 0xfe00 && ch <= 0xfe0f) || (ch >= 0x1f3fb && ch <= 0x1f3ff))
+                tied = ch == 0x200d
+                if !on { count += 1 }
+                units.push((count - 1, if ch > 0xffff { 2 } else { 1 }))
+            }
+            for u in units {
+                let step = (pen - was) / count.to_f32()
+                let (a, z) = (was + step * u.0.to_f32(), was + step * (u.0 + 1).to_f32())
+                let (lo, hi) = if r.back { (all - z, all - a) } else { (a, z) }
+                lo = std.f32.floor(lo * 64.0) / 64.0 * r.squeeze
+                hi = std.f32.ceil(hi * 64.0) / 64.0 * r.squeeze
+                let x = if r.back { hi } else { lo }
+                let one: [f32; 9] = if r.hidden { [0.0, 0.0, 0.0, r.up, r.down, 0.0, q.to_f32(), lo, hi] }
+                    else { [r.x + cs * x + sn * r.sunk, r.y + sn * x - cs * r.sunk, if r.back { lo - hi } else { hi - lo }, r.up - r.sunk, r.down + r.sunk, r.turn, q.to_f32(), lo, hi] }
+                for _ in 0..u.1 { for v in one { out.push(v.to_f64()) } }
+            }
+        }
+    }
+    out
+}
+/// The letters of a <text> as one path, for clipping.
+pub fn Painter.text_path(mut o: Painter, d: Doc, c: Cascade, n: u32) -> kilat.geom.Path {
+    let all = kilat.geom.Path.new()
+    for r in (o.runs.lookup(o.text_key(n)) ?? []) {
+        if r.hidden { continue }
+        let (q, pen, y) = r.space(kilat.geom.Mat.id())
+        let size = c.pool[r.style.to_u64()].inh.size
+        for g in r.list {
+            if g.ink != NONE { let k = set_size(size * g.part) / o.units[g.face.to_u64()]; join_path(mut all, map_path(o.shapes[g.ink.to_u64()], kilat.geom.Mat.mul(q, kilat.geom.Mat { a: k, d: k, e: pen + g.dx, f: y + g.dy }))) }
+            pen += g.adv
+        }
+    }
+    all
+}

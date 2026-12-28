@@ -1,0 +1,103 @@
+namespace kilat.geom
+
+// Sine, cosine, tangent and the angle of a point in 32 bits, with the last bit that Chrome gets. On Linux it asks the C library of the system, and glibc 2.39 reckons sine and cosine
+// as Arm's optimized routines do and the other two as fdlibm by Sun Microsystems. That last bit decides whether an arc of two pieces counts as convex, and so how its edge is drawn.
+
+/// The sine of an angle.
+pub fn sin32(v: f32) -> f32 { wave(v, 0) }
+/// The cosine of an angle.
+pub fn cos32(v: f32) -> f32 { wave(v, 1) }
+priv fn wave(v: f32, ahead: i32) -> f32 {
+    let (x, size) = (v.to_f64(), std.f32.abs(v))
+    if size >= 120.0 { return (if ahead == 1 { std.f64.cos(x) } else { std.f64.sin(x) }).to_f32() }
+    if size < 0.00024414063 { return if ahead == 1 { 1.0 } else { v } }
+    // The nearest quarter turn, and what is left to it.
+    let n: i32 = 0
+    if size >= 0.7853982 {
+        n = ((x * 10680707.430881744).to_i32() + 0x800000) >> 24
+        x -= n.to_f64() * 1.5707963267948966
+    }
+    let x2 = x * x
+    if (n + ahead) & 1 == 0 {
+        let x = if (n + 1) & 2 != 0 { 0.0 - x } else { x }
+        let x3 = x * x2
+        return (x3 * x2 * (0.008332178146138854 - x2 * 0.00019517298981385725) + (x - x3 * 0.16666654943701084)).to_f32()
+    }
+    let x4 = x2 * x2
+    let c = x4 * x2 * (x2 * 0.000024390450703564542 - 0.001388676379437604) + (x4 * 0.041666623324344516 + (1.0 - x2 * 0.49999999725108224))
+    (if n & 2 != 0 { 0.0 - c } else { c }).to_f32()
+}
+
+/// The tangent of an angle of at most three eighths of a turn.
+pub fn tan32(v: f32) -> f32 {
+    if std.f32.abs(v) <= 0.7853981 { return slope(v, 0.0, false) }
+    let s: f32 = if v < 0.0 { -1.0 } else { 1.0 }
+    let z = v - s * 1.5707855
+    let x = z - s * 0.000010804334
+    slope(x, z - x - s * 0.000010804334, true)
+}
+/// The tangent of `x + y`, or what one divided by it is with the other sign.
+priv fn slope(x: f32, y: f32, over: bool) -> f32 {
+    let s: f32 = if x < 0.0 { -1.0 } else { 1.0 }
+    let v: f32 = if over { -1.0 } else { 1.0 }
+    let big = std.f32.abs(x) >= 0.6743355
+    let (x, y) = if big { (0.7853981 - s * x + (0.000000037748947 - s * y), 0.0f32) } else { (x, y) }
+    if big && std.f32.abs(x) < 0.00012207031 { return s * v * (1.0 - 2.0 * v * x) }
+    let z = x * x
+    let w = z * z
+    let odd = 0.13333334 + w * (0.021869488 + w * (0.003592079 + w * (0.00058804126 + w * (0.000078179444 - w * 0.000018558638))))
+    let even = z * (0.053968254 + w * (0.00886324 + w * (0.0014562095 + w * (0.00024646314 + w * (0.00007140725 + w * 0.000025907306)))))
+    let c = z * x
+    let r = y + z * (c * (odd + even) + y) + 0.33333334 * c
+    let t = x + r
+    if big { return s * (v - 2.0 * (x - (t * t / (t + v) - r))) }
+    if !over { return t }
+    // One divided by it, with the digits that a division loses.
+    let short = front(t)
+    let a = -1.0 / t
+    let b = front(a)
+    b + a * (1.0 + b * short + b * (r - (short - x)))
+}
+/// A number without its last twelve bits.
+priv fn front(v: f32) -> f32 { std.f32.from_bits(std.f32.to_bits(v) & 0xfffff000) }
+
+/// The angle of the point `x`, `y` as seen from the middle.
+pub fn angle32(y: f32, x: f32) -> f32 {
+    let half: f32 = 3.1415927
+    if y == 0.0 { return if x < 0.0 { half } else { 0.0 } }
+    let a = if x == 0.0 { half / 2.0 } else { bow(std.f32.abs(y / x)) }
+    if x < 0.0 { a = half - (a + 0.00000008742278) }
+    if y < 0.0 { 0.0 - a } else { a }
+}
+/// The angle whose tangent is `v`, for one that is not negative.
+priv fn bow(v: f32) -> f32 {
+    if v < 0.0000000018626451 { return v }
+    let (x, at, rest): (f32, f32, f32) = if v < 0.4375 { (v, 0.0, 0.0) }
+        else if v < 0.6875 { ((2.0 * v - 1.0) / (2.0 + v), 0.4636476, 0.0000000050121582) }
+        else if v < 1.1875 { ((v - 1.0) / (v + 1.0), 0.7853981, 0.000000037748947) }
+        else if v < 2.4375 { ((v - 1.5) / (1.0 + 1.5 * v), 0.9827937, 0.000000034473217) }
+        else { (-1.0 / v, 1.5707963, 0.000000075497894) }
+    let z = x * x
+    let w = z * z
+    let odd = z * (0.33333334 + w * (0.14285715 + w * (0.09090887 + w * (0.06661073 + w * (0.04976878 + w * 0.01628582)))))
+    let even = 0.0 - w * (0.2 + w * (0.111111104 + w * (0.07691876 + w * (0.058335703 + w * 0.03653157))))
+    if v < 0.4375 { x - x * (odd + even) } else { at - (x * (odd + even) - rest - x) }
+}
+
+@overflow(wrap)
+priv fn sum_of(sum: u32, v: f32) -> u32 { sum * 31 + std.f32.to_bits(v) }
+test "sines, tangents and angles have the last bit of the C library" {
+    // The sums come from a program in C on glibc 2.39.
+    let (s, c, t, a) = (0u32, 0u32, 0u32, 0u32)
+    for i in 0..12000u64 {
+        let x = i.to_f32() * 0.001 - 6.0
+        s = sum_of(s, sin32(x))
+        c = sum_of(c, cos32(x))
+        if std.f32.abs(x) < 1.5 { t = sum_of(t, tan32(x)) }
+    }
+    for i in 0..120u64 { for j in 0..120u64 { a = sum_of(a, angle32(i.to_f32() * 0.017 - 1.0, j.to_f32() * 0.017 - 1.0)) } }
+    assert s == 3694962188
+    assert c == 2767892973
+    assert t == 4075630263
+    assert a == 444415238
+}

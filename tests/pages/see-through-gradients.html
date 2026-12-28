@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- See-through gradients over plain colors, gradients and canvases. The opacity of a color in the old notation is a byte.
+     What lies over a canvas is laid down by the compositor, which rounds in another way than painting does. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#000}
+#r{position:relative;width:960px;height:600px;overflow:hidden;background:#000}
+.c{position:absolute;width:180px;height:112px;overflow:hidden}
+.c>*{position:absolute;inset:0;width:100%;height:100%}
+.warm{background:radial-gradient(circle,#4a3020 0%,#24160c 68%,#080504 100%)}
+.flat{background:#7d6248}
+.ramp{background:linear-gradient(#fff,#000)}
+</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="600"></div><script>
+const grounds = ['<div class="warm"></div>', '<div class="flat"></div>', '<div class="ramp"></div>', '<canvas width="180" height="112"></canvas>', '<div class="flat"></div><canvas class="hole" width="180" height="112"></canvas>']
+const over = ['radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.7) 100%)', 'radial-gradient(ellipse at center,rgba(0,0,0,0) 0%,rgba(0,0,0,.7) 100%)', 'linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5))', 'linear-gradient(rgba(255,255,255,.1),rgba(255,255,255,.7))', 'rgba(0,0,0,.35)']
+const r = document.getElementById('r')
+r.innerHTML = grounds.map((g, y) => over.map((v, x) => `<div class="c" style="left:${8 + x * 190}px;top:${8 + y * 118}px">${g}<div style="background:${v}"></div></div>`).join('')).join('')
+for (const c of r.querySelectorAll('canvas')) {
+  const g = c.getContext('2d'), hole = c.className == 'hole'
+  for (let y = 0; y < 112; y += 8) for (let x = 0; x < 180; x += 8) { g.fillStyle = `rgba(${x},${y * 2},${255 - x},${hole ? (x + y) / 292 : 1})`; g.fillRect(x, y, 8, 8) }
+}
+</script></body></html>

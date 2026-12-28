@@ -227,7 +227,7 @@ class Calls {
     else if (ArrayBuffer.isView(source) || source instanceof ArrayBuffer) { kind = ARRAY; bytes = bytesOf(source, from); size = bytes.length; }
     else if (source && (source.data || !this._state.multiply && (source = bareOf(source) || source).data)) { kind = IMAGE_DATA; bytes = bytesOf(source.data); size = bytes.length; sw = source.width; sh = source.height; }
     else if (source?.getContext && !(source.width && source.height)) kind = IMAGE_DATA;
-    else if (source) { kind = PICTURE; source._ctx?._flush?.(); node = source._id; }
+    else if (source) { kind = PICTURE; if (source._drawing) source = source._drawing(); if (!source) return; source._ctx?._flush?.(); node = source._id; }
     const p = this._call(OP.upload, 17 + (bytes ? bytes.length + 3 >> 2 : 0)), I = this._i;
     I[p] = sub; I[p + 1] = dims; I[p + 2] = target; I[p + 3] = level; I[p + 4] = internal; I[p + 5] = x; I[p + 6] = y; I[p + 7] = z; I[p + 8] = w; I[p + 9] = h; I[p + 10] = d; I[p + 11] = format; I[p + 12] = type; I[p + 13] = kind; I[p + 14] = size; I[p + 15] = sw; I[p + 16] = sh;
     if (bytes) this._b.set(bytes, (p + 17) * 4);

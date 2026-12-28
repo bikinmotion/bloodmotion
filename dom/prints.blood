@@ -117,15 +117,15 @@ pub fn Page.draw_print(mut p: Page, mut s: kilat.gfx.Scene, pen: Pen, key: u32, 
 /// A step with one more map around it.
 priv fn under(q: kilat.gfx.Op, m: kilat.geom.Mat) -> kilat.gfx.Op {
     match q {
-        .Fill { path, even_odd, mat, paint, blend, boxed } => .Fill { path: path.clone(), even_odd, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone(), blend, boxed }
-        .Line { path, stroke, mat, paint, blend, boxed } => .Line { path: path.clone(), stroke: stroke.clone(), mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone(), blend, boxed }
+        .Fill { path, even_odd, mat, paint, blend, box } => .Fill { path: path.clone(), even_odd, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone(), blend, box }
+        .Line { path, stroke, mat, paint, blend, box } => .Line { path: path.clone(), stroke: stroke.clone(), mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone(), blend, box }
         .Box { rect, mat, paint } => .Box { rect, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone() }
         .Ring { outer, inner, mat, paint } => .Ring { outer, inner, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone() }
         .Text { glyphs, scale, mat, paint } => .Text { glyphs: glyphs.clone(), scale, mat: kilat.geom.Mat.mul(m, mat), paint: paint.clone() }
-        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard } => .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat: kilat.geom.Mat.mul(m, mat), blend, hard }
+        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard, copied, open } => .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat: kilat.geom.Mat.mul(m, mat), blend, hard, copied, open }
         .Shadow { rect, hole, sigma, inset, color, mat } => .Shadow { rect, hole, sigma, inset, color, mat: kilat.geom.Mat.mul(m, mat) }
         .Clip { path, even_odd, mat, crisp } => .Clip { path: path.clone(), even_odd, mat: kilat.geom.Mat.mul(m, mat), crisp }
-        .ClipBox { rect, mat, drawn } => .ClipBox { rect, mat: kilat.geom.Mat.mul(m, mat), drawn }
+        .ClipBox { rect, mat, edge, joins } => .ClipBox { rect, mat: kilat.geom.Mat.mul(m, mat), edge, joins }
         .Push { layer } => .Push(kilat.gfx.Layer { mat: kilat.geom.Mat.mul(m, layer.mat), ..layer.clone() })
         .Pop => .Pop
     }

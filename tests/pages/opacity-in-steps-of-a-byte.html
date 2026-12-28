@@ -1,0 +1,13 @@
+<!-- How see-through things are rounded. A layer that the compositor lays down has its opacity cut to a byte, one that is painted has it rounded, and each blend mode fades the pixels first. Sixteen opacities from left to right, in rows by what is faded and how. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:960px;height:920px;overflow:hidden;background:#30343c}
+.r{position:absolute;left:0;width:960px;height:50px}.r>div{position:absolute;top:4px;width:50px;height:42px;color:#ffe9c0;font:18px/42px sans-serif}
+.box{background:#e8d0b0}.run{background:linear-gradient(90deg,#e8d0b0,#2050c0)}.r i{position:absolute;left:8px;top:8px;width:30px;height:20px;background:#2050c0}.thin{background:rgba(232,208,176,.6)}.thin i{background:rgba(32,80,192,.5)}
+.laid>div{will-change:transform}.half>div{transform:translate3d(.5px,.25px,0)}.grey>div{filter:saturate(.4)}.inner i{opacity:.6}.deep i{will-change:transform}
+.screen>div{mix-blend-mode:screen}.multiply>div{mix-blend-mode:multiply}.difference>div{mix-blend-mode:difference}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="920"></div><script>
+const O = [.05, .1, .15, .2, .3, .33, .35, .4, .5, .6, .66, .7, .8, .85, .9, 1], root = document.getElementById('root');
+const rows = ['|box', '|run', 'laid|box', 'laid|run', 'laid|thin', 'laid|text', 'half|text', 'laid grey|box', 'laid inner|box', 'laid inner deep|box', 'screen|box', 'laid screen|box', 'laid screen|thin', 'multiply|box', 'laid multiply|thin', 'difference|thin', 'laid difference|box'];
+rows.forEach((row, y) => { const [how, what] = row.split('|'), r = document.createElement('div'); r.className = 'r ' + how; r.style.top = 2 + y * 54 + 'px';
+  O.forEach((o, x) => { const d = document.createElement('div'); d.className = what; d.style.left = 5 + x * 59 + 'px'; d.style.opacity = o; d.innerHTML = what === 'text' ? 'Rag8' : what === 'run' ? '' : '<i></i>'; r.append(d); }); root.append(r); });
+window.__timelines = {};
+</script></body></html>

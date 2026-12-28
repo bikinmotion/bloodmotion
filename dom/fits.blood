@@ -17,60 +17,49 @@ pub struct Fits {
 }
 fn Fits.new() -> Fits { Fits { hinters: [], of: Map.new(), ids: Map.new(), paths: Map.new(), lined: Map.new() } }
 
-/// Skia keeps the map of a text in steps of 1/1024. So a quarter turn that comes from a sine is one.
-priv fn step(v: f32) -> f32 { std.f32.floor(v * 1024.0 + 0.5) / 1024.0 }
-priv fn is_straight(m: kilat.geom.Mat) -> bool { (step(m.b) == 0.0 && step(m.c) == 0.0) || (step(m.a) == 0.0 && step(m.d) == 0.0) }
-/// Takes what a sine or a cosine left of nothing out of a map.
-fn squared(m: kilat.geom.Mat) -> kilat.geom.Mat {
-    let tiny: f32 = 0.000001
-    kilat.geom.Mat { a: if std.f32.abs(m.a) < tiny { 0.0 } else { m.a }, b: if std.f32.abs(m.b) < tiny { 0.0 } else { m.b }, c: if std.f32.abs(m.c) < tiny { 0.0 } else { m.c }, d: if std.f32.abs(m.d) < tiny { 0.0 } else { m.d }, ..m }
+priv fn is_straight(kept: kilat.geom.Mat) -> bool { (kept.b == 0.0 && kept.c == 0.0) || (kept.a == 0.0 && kept.d == 0.0) }
+/// How much the map that Skia keeps for a text stretches it up and down. 0 when it leaves nothing.
+priv fn tall_of(kept: kilat.geom.Mat) -> f32 {
+    let wide = std.f32.hypot(kept.a, kept.b)
+    if wide == 0.0 { 0.0 } else { std.f32.abs(kept.a * kept.d - kept.b * kept.c) / wide }
 }
-/// How much a map stretches a text up and down: as it is, and as Skia keeps it. 0 when it leaves nothing.
-priv fn tall_of(m: kilat.geom.Mat) -> (f32, f32) {
-    let own = std.f32.hypot(m.a, m.b)
-    let q = kilat.geom.Mat { a: step(m.a), b: step(m.b), c: step(m.c), d: step(m.d) }
-    let kept = std.f32.hypot(q.a, q.b)
-    if own == 0.0 || kept == 0.0 { return (0.0, 0.0) }
-    (std.f32.abs(m.a * m.d - m.b * m.c) / own, std.f32.abs(q.a * q.d - q.b * q.c) / kept)
+/// Skia draws letters of more than 256 pixels as shapes. It would do so with those in perspective too, but what stands in perspective is a layer, and on that they lie straight.
+priv fn is_mask(size: f32, m: kilat.geom.Mat) -> bool { std.f32.hypot(m.a, m.b) * size <= 256.0 && std.f32.hypot(m.c, m.d) * size <= 256.0 }
+/// The map of one letter of a text, at `x`, `y`, for what is drawn as a shape here and as a letter there.
+fn letter_map(size: f32, m: kilat.geom.Mat, x: f32, y: f32) -> kilat.geom.Mat {
+    let own = kilat.geom.Mat.mul(m, kilat.geom.Mat.shift(x, y))
+    if kilat.geom.Mat.affine(m) && is_mask(size, m) { kilat.gfx.text_map(own) } else { own }
 }
-/// Skia draws letters of more than 256 pixels, and those in perspective, as shapes.
-priv fn is_mask(size: f32, m: kilat.geom.Mat) -> bool { kilat.geom.Mat.affine(m) && std.f32.hypot(m.a, m.b) * size <= 256.0 && std.f32.hypot(m.c, m.d) * size <= 256.0 }
 
 /// The size for which letters of a face are hinted, in 1/64 of a pixel, and what takes such an outline to the space of `mat`. Nothing for letters that keep their shape.
 fn fit_of(fc: Face, rough: bool, full: f32, mat: kilat.geom.Mat) -> Option<(i32, f32)> {
     let size = kept_size(full) * fc.zoom
     // Slanted and turned ones do, unless they are turned by a right angle, and those that are drawn as shapes.
-    if !rough || fc.hint_from == NONE || fc.fake_slant || size < fc.hint_from.to_f32() || !is_mask(size, mat) || !is_straight(mat) { return .None }
-    let (tall, kept) = tall_of(mat)
-    let px = (size * kept * 64.0).to_i32()
-    if px <= 0 || tall <= 0.0 { return .None }
+    if !rough || fc.hint_from == NONE || fc.fake_slant || size < fc.hint_from.to_f32() || !is_mask(size, mat) || !is_straight(kilat.gfx.text_map(mat)) { return .None }
+    let tall = tall_of(kilat.gfx.text_map(mat))
+    let px = (size * tall * 64.0).to_i32()
+    if px <= 0 { return .None }
     .Some((px, px.to_f32() / 64.0 / tall / (fc.units * fc.zoom)))
 }
 
-/// The same for letters that keep their shape: the size below 0.
-fn plain_of(fc: Face, full: f32, mat: kilat.geom.Mat) -> Option<(i32, f32)> {
-    let size = kept_size(full) * fc.zoom
-    if !is_mask(size, mat) { return .None }
-    let (tall, kept) = tall_of(mat)
-    let px = (size * kept * 64.0).to_i32()
-    if px <= 0 || tall <= 0.0 { return .None }
-    .Some((0 - px, px.to_f32() / 64.0 / tall / (fc.units * fc.zoom)))
-}
+/// Stands for the size of letters that are drawn as shapes. Skia takes their outlines at 64 pixels and stretches them, so that they lie on 1/64 of a pixel of that size.
+priv const LARGE: i32 = 0
+priv const LARGE_PX: i32 = 64
+/// The outline `id` for text of `size`: a shape where Skia draws one.
+fn Painter.large(mut o: Painter, f: Fonts, fc: Face, id: u32, size: f32, mat: kilat.geom.Mat) -> u32 { if is_mask(kept_size(size) * fc.zoom, mat) { id } else { o.fitted(f, id, LARGE) } }
 
-/// The rasterizer id of the outline `id` hinted for a size, only brought to a size when that is below 0, or as it is for 0.
+/// The rasterizer id of the outline `id` hinted for a size in 1/64 of a pixel, or that of its shape for `LARGE`.
 fn Painter.fitted(mut o: Painter, f: Fonts, id: u32, size: i32) -> u32 {
     let key = (id.to_u64() << 32) | (size.to_i64() & 0xFFFFFFFF).to_u64()
     if o.fits.ids.lookup(key) is .Some(v) { return v }
     let (face, glyph) = f.owners[o.inks.find_index({ v => v == id }) ?? 0]
     let fc = f.faces[face.to_u64()]
     let font = f.files[fc.file.to_u64()]
-    if size <= 0 {
-        let p = kilat.geom.Path.new()
-        if size < 0 && font.plain(fc.inst, glyph, 0 - size, mut p) {
-            let k = fc.units * fc.zoom * 64.0 / (0 - size).to_f32()
-            for i in 0..p.pts.len() { p.pts[i] = p.pts[i] * k }
-        } else { p = f.paths[o.inks.find_index({ v => v == id }) ?? 0].clone() }
-        let made = o.raster.add_letter(p.clone(), 1)
+    if size == LARGE {
+        let p = o.cut_to(f, id, LARGE_PX * 64)
+        let k = fc.units * fc.zoom / LARGE_PX.to_f32()
+        for i in 0..p.pts.len() { p.pts[i] = p.pts[i] * k }
+        let made = o.raster.add_letter(p.clone(), kilat.geom.Cut {}, kilat.gfx.SHAPE)
         o.fits.paths.insert(made, p)
         o.fits.ids.insert(key, made)
         return made
@@ -81,11 +70,13 @@ fn Painter.fitted(mut o: Painter, f: Fonts, id: u32, size: i32) -> u32 {
     font.hinted(mut o.fits.hinters[at], glyph, size, mut p)
     let k = fc.units * fc.zoom * 64.0 / size.to_f32()
     for i in 0..p.pts.len() { p.pts[i] = p.pts[i] * k }
-    let made = o.raster.add_letter(p.clone(), 1)
+    let made = o.raster.add_letter(p.clone(), kilat.geom.Cut {}, kilat.gfx.LETTER)
     o.fits.paths.insert(made, p)
     o.fits.ids.insert(key, made)
     made
 }
+/// A letter that keeps its shape, at a size in 1/64 of a pixel, in pixels.
+priv fn Painter.cut_to(o: Painter, f: Fonts, id: u32, size: i32) -> kilat.geom.Path { let i = o.inks.find_index({ v => v == id }) ?? 0; f.cuts[i].at(f.paths[i], size) }
 
 /// How a letter is stroked before it is filled as every other letter: `full` ones keep their inside.
 priv struct Edge { stroke: kilat.gfx.Stroke, full: bool, slant: bool }
@@ -93,28 +84,45 @@ priv struct Edge { stroke: kilat.gfx.Stroke, full: bool, slant: bool }
 /// Skia makes the edge of a letter a shape of its own, on the letter's outline at its size in pixels, and that shape goes the way of all letters. `scale` takes the
 /// outline to the space of `mat`. The new outline is one of 1000 units for text of `size`.
 priv fn Painter.lined(mut o: Painter, f: Fonts, id: u32, scale: f32, size: f32, e: Edge, mat: kilat.geom.Mat) -> u32 {
-    let (tall, _) = tall_of(mat)
+    let tall = tall_of(kilat.gfx.text_map(mat))
     if tall <= 0.0 { return id }
     let s: view kilat.gfx.Stroke = e.stroke
     let key: str = "$id $scale $size $tall ${s.width} ${s.miter} ${match s.join { .Miter => "m", .Round => "r", .Bevel => "b" }} ${e.full} ${e.slant}"
     if o.fits.lined.lookup(key) is .Some(v) { return v }
     let p = kilat.geom.Path.new()
-    if o.fits.paths.get_view(id) is .Some(v) { p = v.to_owned() } else { p = f.paths[o.inks.find_index({ v => v == id }) ?? 0].clone() }
-    for k in 0..p.pts.len() { p.pts[k] = std.f32.round(p.pts[k] * scale * tall * 64.0) / 64.0 / tall }
+    if o.fits.paths.get_view(id) is .Some(v) {
+        p = v.to_owned()
+        for k in 0..p.pts.len() { p.pts[k] = std.f32.round(p.pts[k] * scale * tall * 64.0) / 64.0 / tall }
+    } else {
+        let units = f.cuts[o.inks.find_index({ v => v == id }) ?? 0].units.to_f32()
+        p = o.cut_to(f, id, kilat.gfx.whole_size(scale * tall * units))
+        for k in 0..p.pts.len() { p.pts[k] = p.pts[k] / tall }
+    }
     if e.slant { for k in 0..p.pts.len() { if k % 2 == 0 { p.pts[k] -= p.pts[k + 1] * 0.25 } } }
     let out = kilat.gfx.stroke_path(p, e.stroke, 1.0)
     if e.full { out.add(if turns_left(p) { backwards(p) } else { p.clone() }) }
     for k in 0..out.pts.len() { out.pts[k] = out.pts[k] * 1000.0 / size }
-    let made = o.raster.add_letter(out, 2)
+    let made = o.raster.add_letter(out, kilat.geom.Cut {}, kilat.gfx.FREE)
     o.fits.lined.insert(key, made)
     made
 }
-/// Which way the outside of a letter goes round. The fonts with quadratic curves have it one way, those with cubic ones the other.
+/// Which way the outside of a letter goes round. The fonts with quadratic curves have it one way, those with cubic ones the other. As in Skia, the part that reaches down the furthest decides.
 priv fn turns_left(p: kilat.geom.Path) -> bool {
-    let sum: f32 = 0.0
-    let (n, k) = (p.pts.len(), 0u64)
-    while k + 3 < n { sum += p.pts[k] * p.pts[k + 3] - p.pts[k + 2] * p.pts[k + 1]; k += 2 }
-    sum < 0.0
+    let (low, left) = (-1000000000.0f32, false)
+    let (i, k) = (0u64, 0u64)
+    while i < p.verbs.len() {
+        let from = k
+        i += 1; k += 2
+        while i < p.verbs.len() && p.verbs[i] != kilat.geom.MOVE { k += points_in(p.verbs[i]) * 2; i += 1 }
+        let (sum, deep) = (0.0f32, -1000000000.0f32)
+        for q in from / 2..k / 2 {
+            let (a, b) = (q * 2, if q * 2 + 2 < k { q * 2 + 2 } else { from })
+            sum += p.pts[a] * p.pts[b + 1] - p.pts[b] * p.pts[a + 1]
+            deep = most(deep, p.pts[a + 1])
+        }
+        if deep >= low && sum != 0.0 { low = deep; left = sum < 0.0 }
+    }
+    left
 }
 priv fn points_in(verb: u8) -> u64 { if verb == kilat.geom.LINE { 1 } else if verb == kilat.geom.QUAD { 2 } else if verb == kilat.geom.CUBIC { 3 } else { 0 } }
 /// The same path from its end to its start.
@@ -148,4 +156,16 @@ fn Painter.edges(mut o: Painter, f: Fonts, list: Vec<kilat.gfx.Glyph>, scale: f3
     for g in list { let outline = o.lined(f, g.outline, scale, size, e, mat); glyphs.push(kilat.gfx.Glyph { outline, x: g.x, y: g.y }) }
     o.ops.push(.Text { glyphs, scale: size / 1000.0, mat, paint: paint.clone() })
     true
+}
+
+fn test_ring(mut p: kilat.geom.Path, y: f32, back: bool) {
+    p.move_to(0.0, y)
+    if back { p.line_to(0.0, y + 4.0); p.line_to(4.0, y + 4.0); p.line_to(4.0, y) } else { p.line_to(4.0, y); p.line_to(4.0, y + 4.0); p.line_to(0.0, y + 4.0) }
+    p.close()
+}
+test "the part of a letter that reaches down the furthest says which way it goes round" {
+    let (p, q) = (kilat.geom.Path.new(), kilat.geom.Path.new())
+    test_ring(mut p, 0.0, false); test_ring(mut p, 10.0, true)
+    test_ring(mut q, 10.0, false); test_ring(mut q, 0.0, true)
+    assert turns_left(p) && !turns_left(q)
 }

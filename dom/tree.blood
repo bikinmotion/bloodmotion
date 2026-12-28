@@ -243,7 +243,7 @@ pub fn Doc.clone_node(mut d: Doc, n: u32, deep: bool) -> u32 {
     c
 }
 
-priv fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 12 }
+pub fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 12 }
 priv fn is_alpha(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
 priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
 

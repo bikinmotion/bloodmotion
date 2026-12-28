@@ -366,37 +366,62 @@ pub fn Layout.is_item(l: Layout, s: Vec<Style>, b: u32) -> bool {
     let k = s[l.boxes[up.to_u64()].style.to_u64()].inner
     k == .Flex || k == .Grid
 }
-pub fn Layout.joins_top(l: Layout, s: Vec<Style>, b: u32) -> bool {
-    let x = l.boxes[b.to_u64()]
-    let st = s[x.style.to_u64()]
-    x.kind == .Block && st.inner == .Flow && st.columns == 0 && st.column_w == 0.0 && !st.clip_x && !st.clip_y && !x.out && st.float == 0 && st.container == 0 && st.tight == 0 && st.trim == 0 && !st.inline && edges(x, 0) == 0.0 && (!x.inline_ctx || l.outer_across(s, b, true) != NONE) && !l.is_item(s, b) && b != l.root
+/// Margins that touch each other: the largest of those above zero, and the one furthest below. What they come to is both together.
+@derive(Copy)
+pub struct Meet { up: f32 = 0.0, down: f32 = 0.0 }
+fn Meet.and(a: Meet, b: Meet) -> Meet { Meet { up: most(a.up, b.up), down: least(a.down, b.down) } }
+fn Meet.gap(a: Meet) -> f32 { a.up + a.down }
+/// The margin of a box on one side, against the width `cw` around it.
+priv fn Layout.margin_of(l: Layout, s: Vec<Style>, b: u32, side: u64, cw: f32) -> Meet {
+    let m = s[l.boxes[b.to_u64()].style.to_u64()].margin[side]
+    let v = if m.is_auto() { 0.0f32 } else { lu(m.of(if is_open(cw) { 0.0 } else { cw })) }
+    Meet { up: most(v, 0.0), down: least(v, 0.0) }
 }
+/// Is this a block in the flow with neither border nor padding on that side? Then its margin there can touch those of what it holds.
+priv fn Layout.lets(l: Layout, s: Vec<Style>, b: u32, side: u64) -> bool {
+    let x = l.boxes[b.to_u64()]
+    let st: view Style = s[x.style.to_u64()]
+    x.kind == .Block && st.inner == .Flow && st.columns == 0 && st.column_w == 0.0 && !st.clip_x && !st.clip_y && !x.out && st.float == 0 && st.container == 0 && st.tight == 0 && st.trim == 0 && !st.inline
+        && st.padding[side] == (Len {}) && (st.line[side] == 0 || st.border[side] == 0.0) && x.over == 0.0 && !l.is_item(s, b) && b != l.root
+}
+pub fn Layout.joins_top(l: Layout, s: Vec<Style>, b: u32) -> bool { l.lets(s, b, 0) && (!l.boxes[b.to_u64()].inline_ctx || l.outer_across(s, b, true) != NONE) }
 pub fn Layout.joins_bottom(l: Layout, s: Vec<Style>, b: u32) -> bool {
     let x = l.boxes[b.to_u64()]
-    let st = s[x.style.to_u64()]
-    x.kind == .Block && st.inner == .Flow && st.columns == 0 && st.column_w == 0.0 && !st.clip_x && !st.clip_y && !x.out && st.float == 0 && st.container == 0 && st.tight == 0 && st.trim == 0 && !st.inline && edges(x, 2) == 0.0 && (!x.inline_ctx || l.outer_across(s, b, false) != NONE) && st.h.is_auto() && !l.is_item(s, b) && b != l.root
+    l.lets(s, b, 2) && (!x.inline_ctx || l.outer_across(s, b, false) != NONE) && s[x.style.to_u64()].h.is_auto()
 }
-pub fn join(a: f32, b: f32) -> f32 { if a >= 0.0 && b >= 0.0 { most(a, b) } else if a < 0.0 && b < 0.0 { least(a, b) } else { a + b } }
-
-/// The margin above a box, joined with that of its first child when nothing stands between them.
-pub fn Layout.top_margin(mut l: Layout, s: Vec<Style>, b: u32, cw: f32) -> f32 {
-    l.edge(s, b, cw)
-    let own = l.boxes[b.to_u64()].margin[0]
+/// Does nothing in a block keep what stands above it from what stands below? Then all their margins touch, its own too.
+pub fn Layout.is_hollow(l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> bool {
+    if !l.lets(s, b, 0) || !l.lets(s, b, 2) { return false }
+    let x = l.boxes[b.to_u64()]
+    let st: view Style = s[x.style.to_u64()]
+    if !(st.h.is_auto() || st.h == (Len {})) || !(st.min_h.is_auto() || st.min_h == (Len {})) || st.aspect > 0.0 { return false }
+    if x.inline_ctx { return !x.crossed && l.next_across(s, f, x.items, Spot { item: 0, glyph: 0, w: 0.0 }) == x.items.len() }
+    for k in l.flow_kids(s, b) { if !l.is_hollow(s, f, k) { return false } }
+    true
+}
+/// The margin above a box, with those of its first children when nothing stands between them.
+pub fn Layout.top_margin(l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f32) -> Meet {
+    let own = l.margin_of(s, b, 0, cw)
     if !l.joins_top(s, b) { return own }
     let kids: Vec<u32> = if l.boxes[b.to_u64()].inline_ctx { [l.outer_across(s, b, true)] } else { l.flow_kids(s, b) }
-    if kids.len() == 0 { return own }
-    let m = l.top_margin(s, kids[0], cw)
-    join(own, m)
+    for k in kids {
+        own = own.and(l.top_margin(s, f, k, cw))
+        if s[l.boxes[k.to_u64()].style.to_u64()].clear != 0 || !l.is_hollow(s, f, k) { break }
+        own = own.and(l.bottom_margin(s, f, k, cw))
+    }
+    own
 }
-pub fn Layout.bottom_margin(mut l: Layout, s: Vec<Style>, b: u32, cw: f32) -> f32 {
-    let own = l.boxes[b.to_u64()].margin[2]
+pub fn Layout.bottom_margin(l: Layout, s: Vec<Style>, f: Fonts, b: u32, cw: f32) -> Meet {
+    let own = l.margin_of(s, b, 2, cw)
     if !l.joins_bottom(s, b) { return own }
     let kids: Vec<u32> = if l.boxes[b.to_u64()].inline_ctx { [l.outer_across(s, b, false)] } else { l.flow_kids(s, b) }
-    if kids.len() == 0 { return own }
-    let last = kids[kids.len() - 1]
-    l.edge(s, last, cw)
-    let m = l.bottom_margin(s, last, cw)
-    join(own, m)
+    for i in 0..kids.len() {
+        let k = kids[kids.len() - 1 - i]
+        own = own.and(l.bottom_margin(s, f, k, cw))
+        if !l.is_hollow(s, f, k) { break }
+        own = own.and(l.top_margin(s, f, k, cw))
+    }
+    own
 }
 
 /// Whether a box keeps floats, its own and those around it, on their side of its edge.
@@ -511,14 +536,14 @@ pub fn Layout.below(l: Layout, clear: u8, y: f32) -> f32 {
 }
 
 /// Where an empty line starts in a block `w` wide.
-priv fn line_start(t: Inh, w: f32) -> f32 {
+fn line_start(t: Inh, w: f32) -> f32 {
     match t.align { .Center => lu(w / 2.0), .Left => 0.0, .Right => w, .End => if t.rtl { 0.0 } else { w }, _ => if t.rtl { w } else { 0.0 } }
 }
 pub fn Layout.stack(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f32) -> f32 {
     let i = b.to_u64()
     let (left, top) = (edges(l.boxes[i], 3), edges(l.boxes[i], 0))
     let y: f32 = 0.0
-    let held: f32 = 0.0
+    let held = Meet {}
     let at_top = true
     let open_top = l.joins_top(s, b)
     let up_rtl = s[l.boxes[i].style.to_u64()].inh.rtl
@@ -531,23 +556,24 @@ pub fn Layout.stack(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f
         if l.boxes[n].out {
             l.boxes[n].sx = left + (if kst.in_line { line_start(s[l.boxes[i].style.to_u64()].inh, w) } else if up_rtl { w } else { 0.0 })
             l.boxes[n].from_right = up_rtl
-            l.boxes[n].sy = top + y + (if at_top && open_top { 0.0 } else { held })
+            l.boxes[n].sy = top + y + (if at_top && open_top { 0.0 } else { held.gap() })
             k = l.boxes[n].next
             continue
         }
         if kst.float != 0 {
-            let at = l.set_float(s, f, k, w, cl, cl + w, ct + y + (if at_top && open_top { 0.0 } else { held }))
+            let at = l.set_float(s, f, k, w, cl, cl + w, ct + y + (if at_top && open_top { 0.0 } else { held.gap() }))
             l.boxes[n].x = at.0 - bx0
             l.boxes[n].y = at.1 - by0
             k = l.boxes[n].next
             continue
         }
-        let m = l.top_margin(s, k, w)
-        let gap = if at_top && open_top { 0.0 } else { join(held, m) }
-        if at_top && !open_top { gap = m }
+        held = held.and(l.top_margin(s, f, k, w))
+        let hollow = l.is_hollow(s, f, k)
+        let gap = if at_top && open_top { 0.0 } else { held.gap() }
         y += gap
-        if kst.clear != 0 { let low = l.below(kst.clear, ct + y) - ct; if low > y { y = low; at_top = false } }
-        at_top = false
+        // What had to go below a float has the room above it for itself, and only its own margins go on.
+        if kst.clear != 0 { let low = l.below(kst.clear, ct + y) - ct; if low > y { y = low; hollow = false } }
+        if !hollow { at_top = false }
         let beside = l.floats.len() > 0
         if beside && l.is_wall(s, k) {
             // A box that keeps floats out stands beside them, or below when it does not fit.
@@ -582,15 +608,15 @@ pub fn Layout.stack(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f
         }
         l.boxes[n].y = top + y
         y += l.boxes[n].h
-        held = l.bottom_margin(s, k, w)
-        if l.boxes[n].h == 0.0 && l.flow_kids(s, k).len() == 0 { held = join(gap, held); y -= gap; if y == 0.0 && gap != 0.0 { at_top = open_top } }
+        let under = l.bottom_margin(s, f, k, w)
+        if hollow { y -= gap; held = held.and(under) } else { held = under }
         if !is_open(l.boxes[n].base) {
             if is_open(l.boxes[i].base) { l.boxes[i].base = l.boxes[n].y + l.boxes[n].base }
             l.boxes[i].last_base = l.boxes[n].y + l.boxes[n].last_base
         }
         k = l.boxes[n].next
     }
-    if !l.joins_bottom(s, b) { y += held }
+    if !l.joins_bottom(s, b) && !(at_top && open_top) { y += held.gap() }
     y
 }
 /// The children that make up the height of a block: no floats, nothing out of the flow.

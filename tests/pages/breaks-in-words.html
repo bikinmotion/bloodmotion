@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- Where a word may break, and buttons and list items with nothing in them. -->
+<html><head><meta charset="utf-8"><style>
+@font-face{font-family:J;src:url(jakarta.ttf)}
+*{box-sizing:border-box}
+body{margin:0;background:#fff}
+#r{position:relative;width:960px;height:290px;font:14px/1.3 J;color:#123}
+.c{position:absolute;width:130px;height:88px;border:1px solid #ccc}
+button{font:inherit}
+</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="290"></div><script>
+const cells = [
+  "Supercali<wbr>fragilistic",
+  "aaaaaaaaa<wbr>bbbbbbbbb<wbr>cccccccc",
+  '<span style="white-space:nowrap">Supercali<wbr>fragilistic</span>',
+  "<nobr>Supercali<wbr>fragilistic</nobr>",
+  "one <wbr>two <wbr> three four five",
+  '<span style="display:inline-block">Supercali<wbr>fragilistic</span>',
+  '<div style="display:flex">Supercali<wbr>fragilistic</div>',
+  "https://<wbr>example<wbr>.com/<wbr>path/<wbr>to/<wbr>page",
+  '<div style="text-align:center">Supercali<wbr>fragilistic</div>',
+  '<div style="letter-spacing:3px">Super<wbr>cali<wbr>fragi</div>',
+  '<div style="text-align:justify">one two<wbr>three four five six seven</div>',
+  '<button style="padding:6px"></button><button>ab</button><button style="width:20px;height:20px"></button>x',
+  'x<span style="display:inline-block;padding:4px;background:red"></span>y',
+  '<ul style="margin:0"><li></li><li>two</li><li></li></ul>',
+  '<ol style="margin:0"><li></li><li>two</li></ol>',
+  '<ul style="margin:0"><li><i style="position:absolute">x</i></li><li>two</li></ul>',
+  '<ul style="margin:0"><li style="margin:10px 0"></li><li style="margin:6px 0">two</li></ul>',
+  '<ul style="margin:0"><li><p style="margin:10px 0">a</p></li><li><p style="margin:10px 0">b</p></li></ul>',
+  '<ul style="margin:0"><li><p style="margin:10px 0"></p></li><li>b</li></ul>',
+  '<dl style="margin:0"><dt></dt><dd></dd><dt>a</dt></dl>',
+  "<details open><summary></summary>x</details>"
+]
+document.getElementById('r').innerHTML = cells.map((c, i) => `<div class="c" style="left:${5 + i % 7 * 136}px;top:${5 + Math.floor(i / 7) * 94}px">${c}</div>`).join('')
+</script></body></html>

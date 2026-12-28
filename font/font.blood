@@ -404,8 +404,7 @@ pub fn Font.metrics(f: Font, i: Inst) -> Metrics {
 /// The height of a letter in ems, for fonts that do not state it. Bitmap fonts answer their ascent.
 fn Font.letter_height(f: Font, i: Inst, letter: u32, ascent: f32) -> f32 {
     if !f.t.glyf.has() && !f.t.cff.has() { return ascent }
-    let p = kilat.geom.Path.new()
-    f.draw(i.coords, f.glyph(letter), mut p)
+    let (p, _) = f.draw(i.coords, f.glyph(letter))
     let top: f32 = 0.0
     for k in 0..p.pts.len() / 2 { top = std.f32.min(top, p.pts[k * 2 + 1]) }
     (0.0 - top) / f.units

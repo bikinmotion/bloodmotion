@@ -8,12 +8,13 @@ The product is called bloodmotion. The packages keep their first name, `kilat.*`
 
 | Package | What it does |
 |---|---|
-| `geom` | paths and matrices |
+| `geom` | paths and matrices, and the points of a letter as the font scaler cuts them (`letter`) |
 | `font` | font files, shaping, outlines, system fonts |
-| `gfx` | a list of drawing steps (`scene.blood`) to pixels, following Skia bit for bit where it can. `plan` turns steps into edges and clips, `walk` and `cover` find coverage, `paint` draws in bands on every core, `tile` redraws only what changed, `keep` holds shadows and filtered layers across frames |
+| `gfx` | a list of drawing steps (`scene.blood`) to pixels, following Skia bit for bit where it can. `plan` turns steps into edges and clips, `walk` and `cover` find coverage, `box` that of upright boxes and their borders, `paint` draws in bands on every core, `tile` redraws only what changed, `keep` holds shadows and filtered layers across frames |
 | `js` | JavaScriptCore as a coroutine: a script runs until it asks the host something |
 | `gl` | WebGL (`gl.c`, `webgl.js`) on the driver Chrome uses, which lies in `gl/driver` and is built by `gl/driver.py`. `card.c` sends the same calls to a process that holds a graphics card, `exact/` rewrites the shaders so that a card works them out like that driver, and `trial.c` looks whether it does. WebGPU (`gpu.c`, `webgpu.js`) runs on Dawn, which `dawn.sh` builds, in a process of the same kind |
-| `dom` | HTML, CSS, layout, SVG, canvas and the answers to scripts. `prelude.js` is the browser the page's scripts see and also the HyperFrames player. `layers.blood` copies how Chrome splits a page into composited layers, and `planes.blood` how it sorts and cuts the planes of a 3D scene. `prints.blood` keeps the pictures of elements that a canvas draws. `touch.blood` and the functions of `Page` that change a node (`put`, `write`, `words`, `dress`) are for programs that use a page as their interface, without scripts |
+| `dom` | HTML, CSS, layout, SVG, canvas and the answers to scripts. `prelude.js` is the browser the page's scripts see and also the HyperFrames player. `layers.blood` copies how Chrome splits a page into composited layers, and `planes.blood` how it sorts and cuts the planes of a 3D scene. `letters.blood` places the text of an SVG, `dye.blood` reads colors, `refused.blood` knows which values count for nothing, and `said.blood` writes values for `getComputedStyle`. `prints.blood` keeps the pictures of elements that a canvas draws. `touch.blood` and the functions of `Page` that change a node (`put`, `write`, `words`, `dress`) are for programs that use a page as their interface, without scripts |
+
 | `media` | video frames through FFmpeg. `mp4` reads the head of the usual MP4 files, so that ffprobe only starts for the others |
 | `h264` | the encoder of drafts and the writer of MP4 files. `coder` decides what each block of 16 x 16 pixels is made of, `guess` predicts it from its neighbours or the picture before, `turn` is the transform and the quantiser, `cavlc`, `bits` and `tables` write the numbers down, `head` says what a decoder has to know first, `film` puts the pieces and the sound into a file |
 | `sound` | the sound of a film: `fx` runs the chain and has the filters and level effects, `shape` saturation and bit crushing, `time` delay, chorus, phaser, pitch and reverb, `fold` convolution, `source` WAV files and other sampling rates, `mp3` its decoder, `mix` tracks and buses, `aac` the encoder, which also knows what a decoder makes of its frames, `deliver` true peak guard. `tables` holds the code tables of both formats. Only other file types and tracks with a changed speed still go through ffmpeg |
@@ -70,7 +71,7 @@ A change to `dom/prelude.js`, `hf/` or `gl/webgl.js` has to be turned into Blood
 ## How to change something
 
 1. **Write a small page that shows the gap** and run `tools/page` on it. Chrome is right.
-2. Find out what Chrome does and why. Read the numbers of many cells rather than guess from one picture. A rule found by trying is only a rule once it holds on a page made to break it.
+2. Find out what Chrome does and why. Read the numbers of many cells rather than guess from one picture. A rule found by trying is only a rule once it holds on a page made to break it. When pages cannot tell, read the source: `https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.107/<path>?format=TEXT` gives a file in base64, and `DEPS` there names the revision of Skia. A page has to prove what the source says all the same.
 3. Change the engine. Keep it simple, delete what the change makes needless.
 4. Put the page into `tests/pages` under a name that says what it shows (`tools/pages --chrome <name>` makes the picture), and add its line to `tests/pages.txt`. Keep pages small: under 1000 px a side, one subject. No page or picture may come from a real production.
 5. `tools/check`, `tools/build`, `tools/test`, `tools/pages`, `tools/score`. Nothing may fall. If a number falls for a good reason, say so in the commit message.
@@ -105,7 +106,7 @@ A change that makes things faster also needs the same pictures with and without 
 - **HyperFrames hooks** (`hf-seek`, `__hfLottie` and so on): known when `prelude.js` names them.
 - **Fonts and files**: asked at run time.
 
-By hand are only `dom/chrome.json`, the names Chrome knows (`node tools/names.mjs` makes it anew), and two tables in `audit.js`: `HARMLESS`, properties that never show in a film, and `PLAIN`, values that mean "nothing special".
+By hand are only `dom/chrome.json`, the names Chrome knows, what each property starts with and which ones are handed down (`node tools/names.mjs` makes it anew), and two tables in `audit.js`: `HARMLESS`, properties that never show in a film, and `PLAIN`, values that mean "nothing special".
 
 The report cannot see a feature that the engine takes in and then draws wrong. That is a bug of the engine and needs a page in `tests/pages`. If a page asks for something the engine passes over and has a clean report, that is a bug of the report. Add the case to `tests/export/faults/unsupported.html`, whose findings stand in `tests/export/unsupported.txt`. When your feature works, take its line out of that file.
 
@@ -144,6 +145,8 @@ Blood 0.0.25. Its documentation is at https://github.com/anomalyco/blood, and ea
 
 - **Every frame has to come out as if the page had been played from its first frame**, because HyperFrames plays it. Drawing processes jump, so `stops` in `prelude.js` names the moments a jump may not leave out: where tweens begin, where SVG pivots change, where a page moves its own timelines. And a function that GSAP calls while a tween runs (`onUpdate`) draws what later tweens have moved as the frame before left it, so a jump goes to the frame before first (`calls`). `tools/ways` and `tools/twice` watch over that. Pages of others do things ours never do: the registry showed the last one at the first frame of every process.
 - `frame()` in `prelude.js` does to the timeline what HyperFrames does. When it finds the film's timeline it goes a ten-thousandth of its length ahead and back (`bind`). GSAP is told before that that the screen has been drawn once, or it holds back the first values of a tween and the next one measures the old state. Every seek of HyperFrames ends with a second pass, a thousandth of a second back and forth. Ours leaves that out where no tween begins or ends near the moment (`quiet`), which is almost always.
+- **What a frame does, and in which order**: the timelines, then anime.js, Lottie, frame sources and `hf-seek`, then which clips show, and only then the clock: timers that are due, then all that waits for a frame, GSAP's own clock among them (`beat`). That clock counts from the second frame on. What waits for a frame has two turns at 0 s and one at every later frame. A jump plays the frames between when something lives beside the timelines (`lives`), and else only lets the clock go on (`skip`). Functions in a timeline that start something outside of it are stops too (`stopsOf`). `sets-that-wait-for-the-clock`, `tweens-beside-the-timelines` and `tweens-that-functions-begin` hold this.
+- **HyperFrames draws large blurs ahead.** Before a render, an empty element whose only filter is a `blur()` of 24 px or more, large enough and standing still, gets a small canvas with its picture (`staticBlurPrebake.ts` there, `bakes`, `bake` and `rebake` here). It looks a little different, and a canvas has a layer of its own, so what lies over it is rounded in another way. Only a render does it (`blurs-that-stand-still`).
 - `gfx/look.blood` gives every frame a number for how it looks. Frames with equal numbers are drawn once, and `app/shelf.blood` keeps finished pieces of film under those numbers for the next render. The numbers are the same in every run, so nothing that goes into them may come from an address, a clock or the order of a hash.
 - One process opens the page, goes to the first frame and splits into a copy for each core (`draw_pieces` in `app/draw.blood`, `kjs_split` in `js/jsc.c`). The copies share the memory it left, so a page is opened once. It stays at the first frame. When a copy is done and the others still have much to do, it splits off a new one, which may begin anywhere. A copy has none of the threads of the process it came from. So scripts run without helper threads, and the driver of WebGL gets `BM_GL_ALONE=1` (Mesa's `LP_NUM_THREADS=0` and no shader cache on disk), since a copy would wait forever for a thread it does not have. With a graphics card each copy starts the program again. With at most half as many processes as cores each one opens the page itself and draws with several threads.
 - `app/rota.blood` shares out the frames through a table in shared memory. It has a word for every frame: who has it until when, or how long it took. Every piece has a copy at its first frame, as long as there are enough of them, because a piece is ready no sooner than its encoder and that begins with the first frame. More copies share the pieces evenly. Each goes on until it comes to a frame that somebody has, then jumps ahead to where it saves the most time, or ends. Whoever draws the first frame of a piece of 60 encodes that piece and gets the rest of its frames from the others as files.
@@ -211,7 +214,35 @@ What makes a box hold absolute and fixed ones, or stack by itself, was measured 
 
 A block inside an inline box (`<a><div>`) stands between the lines and is as wide as the block around it. Its margins join with those outside when no line comes between (`Layout.cross` in `dom/lines.blood`).
 
-A mask cuts two things one after the other: first what `backdrop-filter` drew of the ground, then the content. Each is multiplied by the mask and by the opacity (`veil_of` in `gfx/filter.blood`, `masks-over-what-lies-behind`). Chrome's compositor does this, not Skia, and rounds in ways of its own: the ground keeps the last level of a product, the content loses it (`Rounding.Under` and `Rounding.Upon` in `gfx/blend.blood`).
+A mask cuts two things one after the other: first what `backdrop-filter` drew of the ground, then the content. Each is multiplied by the mask and by the opacity (`veil_of` in `gfx/filter.blood`, `masks-over-what-lies-behind`). Before that both are cut to the whole pixels around the border box, unless the mask only names `<mask>` elements (`masks-on-plain-colors`).
+
+## Lines on text
+
+`Painter.deco` in `dom/paint.blood` follows `text_decoration_info.cc`, `text_decoration_offset.cc` and `inline_paint_context.cc` of Blink.
+
+- **Who wears a line.** A `text-decoration` goes on to every box inside, also to blocks, flex and grid items, list items and cells. It stops at floats, placed boxes, inline blocks, readings of `<ruby>` and markers outside (`Layout.lined`, `lines-that-boxes-hand-on`). The outermost line is drawn first.
+- **Which box measures it.** The underline hangs on the box that asks for it, at its true place between the pixels. For a line that comes from a block that is the block around the text line. An overline and a line through text start at the top of the text's own font, and only their thickness and the way down come from the other box (`Layout.gauge`, `lines-on-raised-and-smaller-text`, `lines-on-text-between-pixels`). Vertical text goes by its own font.
+- **Waves** go on from one piece of text to the next, dots and dashes begin anew (`waves-and-dots-over-pieces`).
+- **Where text stands.** The width of every piece is rounded up to 1/64 of a pixel (`lu_up`). The top of a text is rounded together with that of the line, or of the inline box around it when that is a piece of its own: when it draws something, takes room, or holds text that is raised or of another height (`Layout.stands`). A box that only fades or has a filter should be such a piece as well and is not: a page is not laid out anew for these, so a frame would depend on the way there.
+- A link is only blue and underlined with an `href`.
+
+## Pictures and what cuts them
+
+An `<img>` draws only the part of its picture that lies in its content box, and nothing cuts it. So a soft side counts once (`ImagePainter::PaintIntoRect`). Round corners are a clip before that, and there a soft side counts twice. `overflow: visible` takes both away, the corners too. A canvas is drawn whole and cut to its box, and what lies behind an `<img>` is always cut to its border box (`BackgroundShouldAlwaysBeClipped`, `Bleed.Clip`). `pictures-cut-to-their-boxes` has all of them. A clip of the page is an `<img>` in this, since HyperFrames puts one in its place.
+
+A `clip-path` that draws an upright box, with `polygon()` too, is a clip like that of `overflow` (`PathToRRect`) and joins with the one around it (`clip-paths-that-join`).
+
+## Margins that touch, and lines with nothing in them
+
+All margins that touch count together: the largest positive one plus the most negative one (`Meet` in `dom/layout.blood`). A block without border, padding, height and lines, and without a formatting context of its own, lets them through and adds its own. A cleared block that had to go below a float ends that. `margins-through-hollow-blocks` has 35 cases.
+
+Content that has nothing but empty inline boxes, blanks, floats and boxes out of the flow makes no line, also after a `<br>` (`next_across` in `dom/lines.blood`, `inline-boxes-with-nothing-in-them`). A space without width, such as that of `<wbr>`, counts as text.
+
+## What a declaration says
+
+- **Variables** are put in after the cascade, each at the element that sets it (`settle_names` in `dom/cascade.blood`). One that names itself, or a name that nobody set and that has no fallback, has no value, and a declaration that uses it counts as `unset`: the one before it does not come back (`variables-inside-variables`).
+- **A value that makes no sense** leaves the declaration before it in place. `dom/refused.blood` knows such values (`values-that-count-for-nothing`).
+- `getComputedStyle` lists every property that Chrome lists, and says what it starts with where no style names it. `dom/said.blood` finds the words Chrome uses.
 
 ## Rows and columns as wide as what they hold
 
@@ -245,10 +276,16 @@ An SVG file in `<img>`, a background, a mask or `drawImage` is a document of its
 - It is read as strict XML (`dom/xml.blood`). One mistake and there is no picture, as in Chrome. `drawing-files-are-strict` holds 43 kinds.
 - A file may give both lengths, one, or none. As an `<img>` with nothing but a `viewBox` it is as wide as the room it gets. As a background it fits like `contain`. With `preserveAspectRatio="none"` it has no size and no ratio at all, even when it gives one length. `Images.natural` and `Images.sized` say it for both.
 - `:root` is the `<svg>`. Letters in it are hinted, see the known gaps.
+- The picture ends at the whole pixels of the device. An `<img>` that an overflow clip cuts shows only what lies in the whole units around that clip: Blink takes it for a sheet of sprites (`Painter.in_sight`, `drawings-cut-at-whole-pixels`).
+- A canvas is the measure for a file without lengths that is drawn on it (`sizeOf` in `prelude.js`, `drawings-on-canvases`).
 
 ## Fonts by name
 
-HyperFrames sets `text-rendering: geometricPrecision` on every element of a page. That turns hinting off and changes where the baseline is rounded. It does not reach SVG files, frames and canvases (`Inh.rough`). Such letters look different there: `dom/fits.blood` hints them with `font/hint*.blood`, but only those of installed fonts that the page names, not web fonts, not fonts found for a missing character, and not turned or fake italic ones. They get their edges and tones from `Raster.add_letter`, their strokes are filled shapes. Chrome 158 reads fonts with Fontations (`skrifa`), not FreeType: where the two differ, follow `skrifa`.
+HyperFrames sets `text-rendering: geometricPrecision` on every element of a page. That turns hinting off and changes where the baseline is rounded. It does not reach SVG files, frames and canvases (`Inh.rough`). Such letters look different there: `dom/fits.blood` hints them with `font/hint*.blood`, but only those of installed fonts that the page names, not web fonts, not fonts found for a missing character, and not turned or fake italic ones. They get their edges and tones from `Raster.add_letter`, and so do their strokes. Chrome 158 reads fonts with Fontations (`skrifa`), not FreeType: where the two differ, follow `skrifa`.
+
+`skrifa` works in whole numbers. A size is cut to 1/64 px and every point of a letter lands on 1/64 px. Points that a font leaves out lie in the middle of two of these, cut again, and the parts of a composed letter move by an offset that was cut for itself (`Cut` in `geom/letter.blood`, `letters-as-the-font-scaler-cuts-them`). Such a step can move a slanted edge by a quarter of a row. Above 256 px a letter is a shape, made from its outline at 64 px (`huge-letters-made-small`).
+
+SVG text is set as one line first and then cut into runs that move. The head of `dom/letters.blood` says how.
 
 `dressFonts` finds the families a page asks for in the way HyperFrames does: in `font-family`, in the `font` shorthand over any number of lines, and in variables, also where a variable names only a kind of font such as `system-ui`.
 
@@ -260,22 +297,45 @@ HyperFrames sets `text-rendering: geometricPrecision` on every element of a page
 - 3D functions that only move in 2D make a layer when the layer is opaque all over. With a scale, a turn, an effect or real depth they always do. `rotateZ()` alone, or `perspective()` with nothing but 2D functions, make none.
 - Letters on a layer of their own are drawn on whole pixels but cut at the edge of the layer, with its coverage taken twice.
 - Planes of a 3D scene that has a child with `mix-blend-mode` lie flat on one surface: they keep their order in depth, but the perspective inside is gone, and the blend mixes only what is on that surface.
-- An opaque layer starts filled with its own color, one with a gradient or a hole starts empty. That decides what a soft edge mixes with.
-- The size of a layer counts each box with its rect before rounding, except where the only thing a box paints is one background.
+- The size of a layer counts each box with its rect before rounding, except where the only thing a box paints is one color.
+- **How large a layer is filled.** What stands under `will-change: transform`, `scale`, `rotate`, `translate` or `perspective` is filled as large as it shows at first, at least at its own size, and keeps that until it goes away or its size in whole pixels changes (`Painter.hold`, `layers-that-keep-their-scale`). Shown larger it is blurred, in HyperFrames too. Its letters keep the fraction of a pixel of that first moment and move smoothly from then on. Without the hint letters fall on the pixels of every frame (`letters-in-layers-on-the-move`). So a process that jumps looks at every frame since the clip around such an element began (`looksFrom`).
+- **Where the pattern of a gradient begins.** Its steps of 8 x 8 pixels count from the corner of the layer, anew in each tile of 254 pixels, and hard stops are worked out from there as well (`Tiles` in `gfx/grade.blood`, `gradients-in-layers-of-their-own`, `hard-stops-on-half-pixels`). What is painted as a group begins its own pattern at its corner: opacity, a blend, a mask, a filter, and a transform that is nothing but a scale. Moves and turns make no such group, nor does a scale with a `backdrop-filter` inside. In a tile where the group is a single shape the opacity goes into the paint of that shape, which is dithered after it has faded (`Planner.unfold`, `patterns-in-painted-groups`, `groups-that-fade-by-tiles`).
+- Blends with a single product (`source-in`, `destination-in` and so on, masks too) and `screen` round to the nearest, those with a sum of products cut (`mode16` in `gfx/blend.blood`).
+- **A painted group** (`opacity`, a blend) is laid over the page by Skia. It fades and lands in one rounding when it lies inside its clip or the clip is hard. When a soft clip cuts it, it fades first (`Planner.pop`, `groups-that-fade-in-round-clips`).
+
+## How Chrome lays its layers down
+
+The judge has no graphics card, so its compositor is `SoftwareRenderer` (`components/viz/service/display/software_renderer.cc`), which draws every layer with Skia, one after the other. What it is given comes from `cc/` and from `compositing/` in Blink. `Painter.lay_all` in `dom/layers.blood` follows these files, and their names stand there next to the rules.
+
+- **Who has a layer.** Canvases and glass always, and so has all that lies over them (`Painter.layers`). A canvas with no ground, border or shadow paints nothing besides itself, not even a place to click (`turned-boxes-between-canvases`). Clips have none: HyperFrames puts an `<img>` in the place of a `<video>` (`titles-over-clips`). For a layer the opacity is cut to a byte, where it is painted it is rounded to one (`Layer.fade`, `opacity-in-steps-of-a-byte`, `canvases-that-fade`).
+- **Who has a surface**, a picture that several layers are drawn on before it is laid down: what has a filter, glass, a blend or `will-change: filter`, and a card that lies flat in a 3D scene. What only fades has one when it holds two layers or more, and `will-change: opacity` alone has none. A group with a blend or glass inside keeps its own (`Sorter.scopes`). A clip has one when it stands askew to what is around it.
+- **Fading once or twice.** A single layer on whole pixels fades and lands in one rounding, and a layer of one color takes the opacity into that color. A surface, a layer between the pixels (also one whose letters were moved onto them), and a WebGL canvas, which is turned over on the way, fade first and land after that (`layers-that-fade-alone-or-together`, `webgl-canvases-that-fade`).
+- **Page sizes with a hair.** Where `2 / n` times `n / 2` is not 1 in 32 bits, nothing lies on whole pixels for Chrome, and everything fades twice (`leaves_hair`). That holds for 440, 460, 880, 920 and 940, but for none of the usual sizes of a film. A test page should have another size, unless it is about this.
+- **Opaque layers are copied**, soft edges and all, while others are mixed with the ground. They start out in their color, which shows where their last pixels are only partly covered. A layer is opaque when its opaque part covers all of it and one plain color covers half of it. Gradients and pictures alone never count, whatever they hold (`Lay.hides`, `Sorter.tint`, `which-layers-are-opaque`).
+- **Sides.** What is only moved and sized ends on whole pixels, the nearest ones, though what is in it is mixed (`crisp_sides`, `layers-that-are-only-scaled`, `layers-a-hair-off-the-pixels`). What is turned, skewed, or nearer or further in perspective has soft sides, and those are soft once (`sides-of-turned-layers`, `cards-over-a-layer`).
+- **Surfaces** begin on whole pixels, unless something turns them or depth makes them larger or smaller (`Sorter.nearer`). Their bitmaps are whole multiples of 64 pixels wide and high. What is left over is empty, and mixes into the last pixels on the right and below when the surface is laid down askew. One with a filter has a picture of just its size (`spare`, `groups-of-many-sizes-turned`). A canvas has a clip of its own, so it does the same.
+- **Digits.** Maps that only move and size are counted in 32 bits, step by step, and in 64 as soon as something turns (`lin_inside`, `own_corner`). Sizes are rounded up without mercy: 100 pixels at 1.2 are 120.0000076 and make 121, but 60 make 72 (`Room.spans`, `Sorter.cast`, `glass-that-is-scaled`).
+- **Pictures and layers between the pixels** are mixed with weights of 16 bits, as Skia's `bilerp_clamp_8888` does (`Walk.Keen` in `gfx/picture.blood`). Pictures that repeat, or that end in nothing, go another way there and have weights of 8 bits here.
+- **Glass** (`backdrop-filter`) covers whole pixels, wherever its box lies, and its round corners are cut in a picture that begins at such a pixel (`glass-between-pixels`). It takes the ground as far as the box and the surface reach, whatever clips lie around it, and mirrors it only there. It fades in floats and lands as `glass_row` says: `what-shows-through-glass` has all 256 grays. The `filter` of the element goes over the ground too. Turned glass takes the ground of the upright box around it, with empty pixels on the right and below before the ground is mirrored, and is laid down like any surface (`glass-that-is-turned`). Scaled, its box is counted in 32 bits and rounded out, and what a blur sees is cut to that box once more in the space of the filter (`glass_plate` in `gfx/filter.blood`, `glass-that-is-scaled`).
 
 ## How Skia cuts the edges of boxes, circles and clips
 
-The same upright box gets other soft edges, depending on where it comes from. `round-clips-at-fractions` and `boxes-at-fractions` hold these rules. In the first every pixel is Chrome's, in the second 200 of 338,400 are one level off. The numbers in the unit tests of `gfx/cover.blood` and `gfx/walk.blood` are Chrome's own.
+The same upright box gets other soft edges, depending on where it comes from (`Edging` in `gfx/box.blood`). `round-clips-at-fractions`, `boxes-at-fractions`, `sides-of-boxes-between-pixels` and `clips-between-pixels` hold these rules. The numbers in the unit tests of `gfx/box.blood` and `gfx/walk.blood` are Chrome's own.
 
-- **A box drawn as a box** (a CSS box, `<rect>`, `fillRect`): its sides go to the nearest 256th of a pixel. A corner gets the product of its two shares, cut down. A box that stays within one row or column loses one part (`Sides` in `gfx/cover.blood`).
-- **The stroke of a box** with sharp corners (a CSS border of one width, `<rect stroke>`, `strokeRect`) is a box with a hole. Its sides are cut down to 256ths. Where both edges of a line thinner than a pixel fall into one pixel, the line moves to the outer side of that pixel (`frame_form` in `gfx/plan.blood`).
-- **A path** goes by quarters of a row. But an upright box, also the outline of a short straight line, gives each pixel its exact share when it fits into a mask (at most 32 pixels wide and 1024 in all) and three columns or more of it show.
-- **A clip** goes by quarters of a row, whatever its shape. An upright box cuts hard on whole pixels when all of its sides lie within an eighth of one and no clip around it is soft.
-- Next to nothing (less than 8 of 255) counts as nothing, and nearly all (more than 247) as all: in the small boxes above, and in rows that are not whole for clips and for paths too large for a mask. A small path that adds up in a mask keeps such values.
+- **A box drawn as a box** (`Drawn`: a CSS box, a picture, `<rect>`, `fillRect`): its sides go to the nearest 256th of a pixel. A corner gets the product of its two shares, cut down. A box that stays within one row or column loses one part.
+- **The stroke of a box** with sharp corners (a CSS border of one width, `<rect stroke>`, `strokeRect`) is a box with a hole. Its sides are cut down to 256ths. Where both edges of a line thinner than a pixel fall into one pixel, the line moves to the outer side of that pixel (`framed`, `scan_frame`). Four borders alike are one stroke, fewer see-through ones of one color one path, and opaque ones boxes side by side (`Painter.borders`).
+- **A path** goes by quarters of a row and 256ths of a column (`Walked`). But an upright box, also the outline of a short straight line or a letter that is a single bar, gives each pixel its exact share when it fits into a mask (at most 32 pixels wide and 1024 in all) and three columns or more of it show (`Small`).
+- **A clip** goes by quarters of a row, whatever its shape. An upright box cuts hard on whole pixels when all of its sides lie within an eighth of one and no clip around it is soft (`clip_box`). Clips that follow each other in one transform, with nothing drawn between them, are one clip and not two (`Planner.joined`). One that is not convex adds up its whole rows as well (`forceRLE`), where a filled shape draws them at once (`round-clips-that-are-turned`).
+- **A round border** of one width is a line along its middle when its corners allow that, else the space between two shapes (`stroked_ring`, `round-borders-of-all-widths`). How wide a line under one pixel counts comes from a quick length, the longer part and half of the shorter one (`quick_length` in `gfx/hair.blood`). The sides of a round border in two tones are whole bars that are cut to the ring, and their tones are cut to bytes (`Painter.round_fill`, `whole_level`, `round-borders-in-two-tones`).
+- **A round box with a ground and a border one can see through** is painted on a layer that is cut to its outer edge, so its corners are weighed twice (`cards-with-see-through-borders`).
+- Next to nothing (less than 8 of 255) counts as nothing, and nearly all (more than 247) as all: in the small boxes above, and wherever a clip or a path too large for a mask adds up a row. A small path that adds up in a mask keeps such values.
+- **Convex shapes** are walked another way than others. Skia asks the points of the shape on the screen, and once more those that lie in the tile (`Planner.bulges`). An upright scale keeps the answer of the page only for shapes with upright sides.
+- **Arcs** of SVG paths are conics of a third of a turn at most, reckoned in 32 bits (`arc_to` in `dom/path.blood`). Their last bit decides where a side turns, so `geom/libm.blood` has the sines, tangents and angles of the C library that Chrome calls (`arcs-of-paths`). `getTotalLength` and `getPointAtLength` go by cubics, `pathLength` by the length of what is drawn.
+- **Dashes** are measured at the size of the page and laid at the size of the screen. So a line that waits out of sight shows a dot at its end when it is shown larger (`lines-that-wait-to-be-drawn`). A straight upright line whose marks and gaps are equally long and whole is a row of boxes (`marks_of`), everything else is one path.
 - **Curves.** Where a side turns in the middle of a row, its edge runs on to the end of that row, up to an eighth of a pixel out of the shape's box. Clips and small shapes are held inside the box, large ones are not (`held` in `gfx/walk.blood`). The box is that of the path's own points. The parts an arc is cut into can end a hair outside.
-- **Clips that only this engine makes** are no clips to Skia: the edge of a composited layer or of a wavy line. They have the edges of a box that is drawn (`drawn` of a `ClipBox`). The same goes for a side of a border without a slant, which Blink draws as a box (`boxed`).
+- **Clips that only this engine makes** are no clips to Skia: the edge of a composited layer. They have the edges of a box that is drawn (`edge` of a `ClipBox`). The same goes for a side of a border without a slant, which Blink draws as a box (`box` of a `Fill`).
 
-What is left comes from Chrome's tiles. It reckons in the coordinates of the tile, which begins at a multiple of 254 pixels, so the last bit of a side or a curve can be another one there. The 200 pixels are such sides. Of a circle two pixels can be 8 levels apart, which was so for 3 of 44.
+What is left comes from Chrome's tiles. It reckons in the coordinates of the tile, which begins at a multiple of 254 pixels, so the last bit of a side or a curve can be another one there. Of a circle two pixels can be 8 levels apart, which was so for 3 of 44.
 
 A side of a `border-image` that repeats is no row of pictures in Blink. It draws one piece with its gap into a tile of whole pixels, cuts that hard, and repeats the tile with smooth sampling (`dom/nine.blood`).
 
@@ -300,11 +360,11 @@ What goes into a filter is a picture with an end, and a filter that moves it by 
 
 ## Colors
 
-`read_color`, `read_ink`, `read_wide` and `is_old` in `dom/value.blood` do what Chrome 158 has in `css_color_function_parser.cc`, `css_parser_fast_paths.cc` and `interpolable_color.cc` (`colors-as-written`, `colors-between-keys`).
+`dom/dye.blood` keeps the space a color is written in (`Dye`). `read_dye`, `read_color`, `read_ink` and `halfway` do what Chrome 158 has in `css_color_function_parser.cc`, `css_parser_fast_paths.cc` and `interpolable_color.cc` (`colors-as-written`, `colors-between-keys`).
 
 - A stylesheet keeps the numbers of a color as they are written. Only `rgb()` with commas makes one byte of its alpha: `.5` is 128 of 255. Hex colors are bytes anyway.
-- A color that a script gives to a canvas goes a quicker way, if it is `rgb()` or `hsl()` with plain numbers. There the alpha of both and the channels of `rgb()` become bytes, but not when the alpha stands in percent.
-- `getComputedStyle` and `fillStyle` go by the byte: two digits, or three where two would name another byte.
+- A color that a script gives to a canvas or to the style of an element goes a quicker way (`FastParseColorInternal`), if it is `rgb()` or `hsl()` with plain numbers. There the alpha of both and the channels of `rgb()` become bytes, but not when the alpha stands in percent. Ours does so for canvases only. In a style it makes half a level at most, and only for `rgb(1 2 3 / .4)` and `hsl()`: GSAP writes commas.
+- `getComputedStyle` and `fillStyle` tell colors of the old kinds by the byte: two digits of alpha, or three where two would name another byte. All others are told in their own space.
 - Two colors of the old kinds (names, hex, `rgb()`, `hsl()`, `hwb()`) mix in sRGB, all others in Oklab, between keys and in gradients that name no space. `none` and `rgb(from ...)` make a color a new one. Colors beyond sRGB are mixed as they are and cut at the end.
 - `currentcolor` in a key is the color of the element itself, and in the property `color` that of the element above. Where an animation moves `color`, all that is mixed from `currentcolor` on that element moves with it (`Cascade.set_again`).
 - A shadow whose color is made from `currentcolor`, as in `color-mix(in srgb, currentcolor 60%, transparent)`, is not mixed between two keys. It changes halfway, also in `drop-shadow()`. The word alone is mixed (`interpolable_shadow.cc`).
@@ -316,9 +376,9 @@ The browser of the judge is the one HyperFrames picks for itself: Chrome 158.0.8
 HyperFrames with several workers deals out the frames in turns, so each of them jumps over the frames of the others. A page whose GSAP pivots are measured when a tween begins then has another pivot in every worker, and its film shakes. The film of one worker is the right one, and ours is like that with any number of processes.
 
 
-`tools/score` compares single pictures by SSIM. Our bar is 0.99 for every picture, and 0.9981 is the mean now. SSIM hides small shifts of color and thin lines, so also look at the difference picture. Films with `<video>` are judged against frames from the HyperFrames renderer itself, not from Chrome's own video element.
+`tools/score` compares single pictures by SSIM. Our bar is 0.99 for every picture, and 0.9994 is the mean now. SSIM hides small shifts of color and thin lines, so also look at the difference picture. Films with `<video>` are judged against frames from the HyperFrames renderer itself, not from Chrome's own video element.
 
-Not copied on purpose: Chrome draws in 256 px tiles, and pixels on the seams of turned layers differ by a step or two. And between two keys with `drop-shadow()`, one with a color of the old kinds and one of the new, Chrome 158 mixes the bare numbers of two spaces: a pink in Oklab on its way to yellow is pure red.
+Not copied on purpose: Chrome draws in tiles of 256 px, and pixels on the seams of turned layers, slanted edges and round corners differ by a step or two. Where a clip or a tile cuts a slanted edge, Skia puts the new corner on a quarter of a pixel, and all of the edge in that tile lies up to 1/8 of a pixel elsewhere, which can make 41 levels. So keep what is slanted on a test page away from 256, 512 and 768. And between two keys with `drop-shadow()`, one with a color of the old kinds and one of the new, Chrome 158 mixes the bare numbers of two spaces: a pink in Oklab on its way to yellow is pure red.
 
 ## Styles that are copies
 
@@ -349,7 +409,7 @@ HyperFrames keeps the scripts of `<body>` back until the page and its fonts are 
 3. the scripts of `<body>` in their order, those of mounted compositions, then modules and deferred files. `document.readyState` is `complete` for all of them. Plain scripts that follow each other become one script, so a function of the second can be called in the first, and `document.currentScript` is the joined element. If the joined text cannot be read, they stay apart
 4. what these scripts asked to do at `DOMContentLoaded` or `load`, in the order they asked
 
-So a picture that stands in the page has been loaded before a script of `<body>` can listen for it, and `onload="…"` in the page cannot call a function that such a script defines. Two things are kinder here than in HyperFrames: `window.onload` set by a script of `<body>` still runs, and a `<video>` of the page knows its length and size, while HyperFrames never loads it (`readyState` 0, `duration` NaN).
+So a picture that stands in the page has been loaded before a script of `<body>` can listen for it, and `onload="…"` in the page cannot call a function that such a script defines. Clips are hidden until the first pass over the film, so `innerText` and `getComputedStyle` tell scripts so while the page opens (`veil`, `what-scripts-see-at-first`). Two things are kinder here than in HyperFrames: `window.onload` set by a script of `<body>` still runs, and a `<video>` of the page knows its length and size, while HyperFrames never loads it (`readyState` 0, `duration` NaN).
 
 `in` on a style object, `CSS.supports` and the report of `check` know Chrome's own list of properties (`dom/chrome.json`). GSAP decides with it whether a name like `textContent` is a style or a field of the element. What Chrome does not know is not read either, such as `-webkit-backdrop-filter` or `line-clamp` without its prefix.
 
@@ -365,15 +425,20 @@ HTML and CSS
 - a margin at the top of a column, which Chrome drops. `view-transition-name` does not make a box stack by itself here
 - `text-wrap: pretty` was measured, not read: 5 of 508 paragraphs break elsewhere (`wrap-pretty`)
 - 3D matrix interpolation in `@keyframes`
-- `none` in a stop of a gradient counts as 0. Chrome takes the channel of the next stop. `getComputedStyle` gives `oklch()`, `color()` and `color-mix()` as `rgba()`
-- `overflow: hidden` inside `overflow: hidden` with nothing drawn between them is one clip in Chrome, and so is an `<svg>` in an `<svg>`. Here each of them cuts, so an edge that both have at a fraction of a pixel is up to 64 levels fainter
+- layers that keep their scale: an element that says `will-change: scale`, `translate` or `rotate` and has a `transform` as well, a child with `scale() translateZ(0)` in such a parent, one that a script takes out and puts back, and lengths over 4000 px
+- groups painted for opacity in a mode that works in floats (`hue`, `soft-light` and so on) are one level off where the opacity is no whole byte. Glass that fades and has a shadow of its own is one level off as well
+- glass that blurs on a page with a hair (940 or 460, not 1920 or 1080): Chrome's takes in one pixel from outside at one end and leaves one clear at the other
+- layers and clips that are turned: the right side of turned glass with a mask is softer in Chrome, and the slanted sides of a skewed layer of one color with something on it are harder
+- slanted sides and curves that reach out of the clip around them, or out of a tile of Chrome. Skia cuts them there before it moves their ends to quarters of a row (`SkEdgeClipper`), so what is left has other soft edges: up to 25 levels on a side that is almost level, 14 on the bends of a wavy underline
+- the color of a soft edge: Skia mixes it in several ways, depending on how it draws the row (`blitV`, `blitAntiH`, `blitAntiH2`, masks of small shapes), and each rounds its own way. Two pixels at the end of a row of an opaque shape weigh `w + (w >> 7)` of 256 there, for example. Here every pixel weighs `w + 1`, so it can be one level off
+- thick dashes under a scale: a gap can lie a pixel further left in Chrome. `overflow-clip-margin` is not read
+- a list item with nothing but its marker and empty blocks has no height
 - Chrome 158: the soft edge of a clip to the content box inside round corners is a little smaller than ours, and dashed or double borders with a `corner-shape` are cut elsewhere (`corner-shapes`)
 - `margin-trim` and `text-decoration-inset`, which are new in Chrome 158
 - a padding in percent on a box as wide as what it holds counts for nothing in that width. `getComputedStyle` calls the `display` of a flex item `inline` when it was that before
 - a font sheet on the web that names its files by relative addresses works here as in a browser. HyperFrames looks for the files in the folder of the page, does not find them, and shows the next font. And of a linked sheet with any `@font-face` it keeps only those rules, while ours keeps all of them
 
 SVG
-- the text box of SVG text uses the wrong ascent for `getBBox`
 - a rotated filter crop
 
 Fonts

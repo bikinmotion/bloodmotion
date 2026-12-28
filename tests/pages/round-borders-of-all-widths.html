@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:1000px;height:500px;overflow:hidden;background:#fff}#root>div{position:absolute;box-sizing:border-box;border:1px solid #000}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="1000" data-height="500"></div><script>
+// A round border of one width is a line drawn along its middle, any other the space between two shapes. Nothing here crosses the edge of one of Chrome's tiles, at 256, 512 and 768.
+const X = [6, 86, 166, 262, 342, 422, 518, 598, 678, 774, 854, 934], Y = [6, 56, 106, 156, 206, 262, 312, 362, 412], root = document.getElementById('root'); let k = 0;
+const put = (w, css) => { const d = document.createElement('div'); d.style.cssText = `left:${X[k % 12]}px;top:${Y[Math.floor(k / 12)]}px;width:60px;height:40px;border-width:${w}px;${css}`; k++; root.append(d); };
+for (const w of [1, 2, 3, 4, 6, 10]) for (const r of [3, 8, 14, 20]) put(w, `border-radius:${r}px`);
+for (const w of [1, 2, 3, 4, 6, 10]) for (const r of [3, 8, 14, 20]) put(w, `border-color:rgba(0,0,0,.5);border-radius:${r}px;transform:translate(.3px,.6px)`);
+for (const a of [-6, 9, 30]) for (const w of [1, 2, 3, 5]) put(w, `border-radius:10px;width:44px;height:24px;transform:rotate(${a}deg)`);
+for (const s of [.8, 1.3, 2]) for (const w of [1, 2, 3, 5]) put(w, `border-radius:6px;width:28px;height:18px;transform:scale(${s})`);
+for (const w of [1, 2, 3, 5]) for (const r of ['8px 2px', '50%', '30px 4px']) put(w, `border-radius:${r}`);
+for (const w of [1, 2, 3, 5]) for (const r of ['12px / 6px', '0 12px 12px 0', '20px 0']) put(w, `border-radius:${r}`);
+for (const a of [-6, 9, 45]) for (const w of [1, 2, 3, '2px 0 0']) put(parseInt(w), `border-width:${w == '2px 0 0' ? w : w + 'px'};width:44px;height:24px;transform:rotate(${a}deg)`);
+window.__timelines = {};
+</script></body></html>

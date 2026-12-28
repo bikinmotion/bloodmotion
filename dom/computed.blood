@@ -2,14 +2,15 @@ namespace kilat.dom
 
 pub fn px_text(v: f32) -> str { "${tidy(v)}px" }
 /// A number the way Chrome prints it: at most six significant digits.
-pub fn tidy(v: f32) -> str {
-    let x = v.to_f64()
+pub fn tidy(v: f32) -> str { six(v.to_f64()) }
+pub fn six(x: f64) -> str {
     if x == 0.0 { return "0" }
     let mag = std.f64.abs(x)
     let digits: f64 = 5.0 - std.f64.floor(std.f64.log10(mag))
     let k = std.f64.pow(10.0, std.f64.clamp(digits, 0.0, 12.0))
     show(std.f64.round(x * k) / k)
 }
+/// Whole bytes. The alpha gets two digits when they are enough to find its byte again, else three.
 pub fn rgb_text(c: kilat.gfx.Color) -> str {
     let (r, g, bl) = (byte_of(c.r), byte_of(c.g), byte_of(c.b))
     if c.a >= 1.0 { return "rgb($r, $g, $bl)" }
@@ -17,6 +18,12 @@ pub fn rgb_text(c: kilat.gfx.Color) -> str {
     let a = byte_of(c.a)
     let few = std.f32.round(a.to_f32() / 2.55) / 100.0
     "rgba($r, $g, $bl, ${tidy(if byte_of(few) == a { few } else { std.f32.round(a.to_f32() / 0.255) / 1000.0 })})"
+}
+/// Names in quotes, unless one is a single plain word.
+priv fn families_text(v: Vec<str>) -> str {
+    let o: str = ""
+    for x in v { if o != "" { o.push(", ") }; o.push(if x.len() > 0 && name_end(x, 0) == x.len() && !is_digit(x.byte(0)) { x.clone() } else { "\"$x\"" }) }
+    if o == "" { "\"Times New Roman\"" } else { o }
 }
 priv fn byte_of(v: f32) -> u32 { std.f32.round(std.f32.clamp(v, 0.0, 1.0) * 255.0).to_u32() }
 pub fn len_text(l: Len) -> str {
@@ -26,19 +33,19 @@ pub fn len_text(l: Len) -> str {
     if l.px == 0.0 { return "${tidy(l.pct)}%" }
     "calc(${tidy(l.pct)}% ${if l.px < 0.0 { "-" } else { "+" }} ${px_text(std.f32.abs(l.px))})"
 }
-priv fn shade_text(v: Shade, now: kilat.gfx.Color, full: bool) -> str {
-    let s: str = "${rgb_text(solid(v.color, now))} ${px_text(v.x)} ${px_text(v.y)} ${px_text(v.blur)}"
-    if full { s.push(" ${px_text(v.spread)}"); if v.inset { s.push(" inset") } }
+priv fn Page.shade_text(mut p: Page, n: u32, which: u8, prop: str, v: Shade, now: kilat.gfx.Color) -> str {
+    let s: str = "${p.hue(n, which, prop, v.color, now)} ${px_text(v.x)} ${px_text(v.y)} ${px_text(v.blur)}"
+    if prop == "box-shadow" { s.push(" ${px_text(v.spread)}"); if v.inset { s.push(" inset") } }
     s
 }
-priv fn fx_text(list: Vec<Fx>, now: kilat.gfx.Color) -> str {
+priv fn Page.fx_text(mut p: Page, n: u32, which: u8, prop: str, list: Vec<Fx>, now: kilat.gfx.Color) -> str {
     if list.len() == 0 { return "none" }
     let out: str = ""
     for x in list {
         if out != "" { out.push(" ") }
         match x {
             .Blur(v) => out.push("blur(${px_text(v)})")
-            .Shadow(v) => out.push("drop-shadow(${shade_text(v, now, false)})")
+            .Shadow(v) => out.push("drop-shadow(${p.shade_text(n, which, prop, v, now)})")
             .Tone { name, k } => out.push(if name == "hue-rotate" { "hue-rotate(${tidy(k)}deg)" } else { "$name(${tidy(k)})" })
             .Url(u) => out.push("url(\"$u\")")
         }
@@ -77,36 +84,100 @@ pub fn mat_text(m: [f64; 16]) -> str {
 }
 priv fn side_of(s: str) -> u64 { if s.contains("top") { 0 } else if s.contains("right") { 1 } else if s.contains("bottom") { 2 } else { 3 } }
 
-/// The declared value of a property on the element or, for inherited ones, on the nearest ancestor that has it.
-pub fn Cascade.raw(mut c: Cascade, d: Doc, n: u32, which: u8, prop: str, inherits: bool) -> Option<str> {
+/// What is declared for a property on the element or, for one that is handed down, on the nearest ancestor that says something of it, and where that stands. A shorthand counts too.
+priv fn Cascade.raw_at(mut c: Cascade, d: Doc, n: u32, which: u8, prop: str, inherits: bool) -> Option<(str, u32)> {
     let at = n
     let w = which
     while at != NONE && d.nodes[at.to_u64()].kind == .Element {
+        let up = inherits
         let list = c.gather(d, at, w)
         let k = list.len()
         while k > 0 {
             k -= 1
-            if list[k].prop == prop {
-                let sid = c.of[at.to_u64()]
-                if list[k].value.contains("var(") && sid != NONE { return substitute(c.vars, c.pool[sid.to_u64()].vars, list[k].value, 0) }
-                return .Some(list[k].value.clone())
-            }
+            let from = if list[k].prop == prop { prop.clone() } else { plain_name(list[k].prop) }
+            if !sets(from, prop) { continue }
+            let v = list[k].value.clone()
+            let sid = c.of[at.to_u64()]
+            // One whose variables lead nowhere is as good as `unset`.
+            if v.contains("var(") && sid != NONE { let .Some(q) = substitute(c.vars, c.pool[sid.to_u64()].vars, v, 0) else { break }; v = q }
+            v = share_of(from, v, prop)
+            match lower(v) { "inherit" => { up = true; break }, "initial" | "" => return .None, "unset" | "revert" | "revert-layer" => break, _ => return .Some((v, at)) }
         }
-        if !inherits { return .None }
+        if !up { return .None }
         if w == REAL { at = d.nodes[at.to_u64()].parent }
         w = REAL
     }
     .None
 }
+pub fn Cascade.raw(mut c: Cascade, d: Doc, n: u32, which: u8, prop: str, inherits: bool) -> Option<str> { if c.raw_at(d, n, which, prop, inherits) is .Some(q) { .Some(q.0.clone()) } else { .None } }
+/// The same in the words of Chrome, or what the property starts with.
+priv fn Page.said(mut p: Page, n: u32, which: u8, prop: str) -> str {
+    let (first, passed) = known_of(prop) ?? ("", false)
+    let .Some((v, at)) = p.cascade.raw_at(p.doc, n, which, prop, passed) else { return first }
+    let sid = if at != n || which == REAL { p.cascade.of[at.to_u64()] } else if which == BEFORE { p.cascade.before[at.to_u64()] } else { p.cascade.after[at.to_u64()] }
+    if sid == NONE { return v }
+    let u = p.cascade.units_at(p.doc, at)
+    u.em = p.cascade.pool[sid.to_u64()].inh.size
+    well_said(prop, v, u, p.cascade.pool[sid.to_u64()].inh.color)
+}
 
-/// `getComputedStyle(node)[prop]`.
-pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+/// A color in the words of Chrome. `c` is the one that is drawn, which is always in sRGB.
+priv fn Page.hue(mut p: Page, n: u32, which: u8, prop: str, c: kilat.gfx.Color, now: kilat.gfx.Color) -> str {
+    if is_current(c) { return p.hue(n, which, "color", now, now) }
+    if p.dye_behind(n, which, prop, c) is .Some(d) { d.text() } else { rgb_text(c) }
+}
+/// The declared color that gives the one that is drawn. While a color moves there is none.
+priv fn Page.dye_behind(mut p: Page, n: u32, which: u8, prop: str, c: kilat.gfx.Color) -> Option<Dye> {
+    let family = if prop.starts_with("border-") { "border" } else if prop != "background-color" && !prop.ends_with("-color") { prop.clone() } else { prop[0..prop.len() - 6].clone() }
+    let passed = (known_of(prop) ?? ("", false)).1
+    let (at, w) = (n, which)
+    while at != NONE && p.doc.nodes[at.to_u64()].kind == .Element {
+        let sid = p.cascade.of[at.to_u64()]
+        let (mine, up, inked): (Vec<Decl>, bool, bool) = ([], passed, false)
+        for x in p.cascade.gather(p.doc, at, w) {
+            let q = plain_name(x.prop)
+            if q != family && !q.starts_with("$family-") { continue }
+            up = x.value == "inherit"
+            if up { mine.clear(); continue }
+            let v = x.value.clone()
+            if v.contains("var(") && sid != NONE { let .Some(s) = substitute(p.cascade.vars, p.cascade.pool[sid.to_u64()].vars, v, 0) else { continue }; v = s }
+            if lower(v).contains("currentcolor") { inked = true }
+            mine.push(Decl { prop: q, value: v, important: false })
+        }
+        if declared(mine, family, c, if inked { p.ink_at(at, w, prop == "color") } else { Dye {} }) is .Some(d) { return .Some(d) }
+        if !up { return .None }
+        if w == REAL { at = p.doc.nodes[at.to_u64()].parent }
+        w = REAL
+    }
+    .None
+}
+/// What `currentcolor` stands for, which for `color` itself is the one of the element around.
+priv fn Page.ink_at(mut p: Page, n: u32, which: u8, outer: bool) -> Dye {
+    let (at, w) = (n, which)
+    if outer { if w == REAL { at = p.doc.nodes[n.to_u64()].parent }; w = REAL }
+    let sid = if at == NONE { NONE } else if w == REAL { p.cascade.of[at.to_u64()] } else if w == BEFORE { p.cascade.before[at.to_u64()] } else { p.cascade.after[at.to_u64()] }
+    if sid == NONE { return Dye {} }
+    let c = p.cascade.pool[sid.to_u64()].inh.color
+    p.dye_behind(at, w, "color", c) ?? dye_of(c)
+}
+
+/// `getComputedStyle(node)[prop]`. Without a name it tells the names of all custom properties that hold something there.
+pub fn Page.computed(mut p: Page, n: u32, which: u8, name: str) -> str needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     p.style()
+    let prop = plain_name(name)
     let at = n.to_u64()
     let sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }
-    if sid == NONE { return if prop == "display" { "none" } else { "" } }
+    if sid == NONE { return if prop == "display" && p.doc.inside(p.doc.html, n) { "none" } else { "" } }
     // A layout may size containers and with them make the styles anew.
     if p.needs_boxes(n, which, prop) { p.layout(); sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }; if sid == NONE { return "" } }
+    if prop.starts_with("--") { return find_var(p.cascade.vars, p.cascade.pool[sid.to_u64()].vars, prop) ?? "" }
+    if prop == "" {
+        let (names, k): (Vec<str>, u32) = ([], p.cascade.pool[sid.to_u64()].vars)
+        while k != NONE { for name in p.cascade.vars[k.to_u64()].map.keys() { if !names.contains(name) && find_var(p.cascade.vars, k, name) is .Some(_) { names.push(name.clone()) } }; k = p.cascade.vars[k.to_u64()].up }
+        names.sort()
+        return std.text.join(names, " ")
+    }
+    if flow_name(p.cascade.pool[sid.to_u64()].inh, prop) is .Some(side) { return p.computed(n, which, side) }
     let st = p.cascade.pool[sid.to_u64()].clone()
     let t = st.inh.clone()
     let now = t.color
@@ -115,7 +186,10 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
     let bx = if has_box { p.lay.boxes[b.to_u64()].clone() } else { Bx { node: n, style: sid, kind: .Block } }
     let svg = p.doc.nodes[at].svg && p.doc.nodes[at].tag != "svg"
     match prop {
-        "display" => if !st.shown { "none" } else if st.contents { "contents" } else { match st.inner { .Flex => if st.inline { "inline-flex" } else { "flex" }, .Grid => if st.inline { "inline-grid" } else { "grid" }, _ => if st.inline { p.cascade.raw(p.doc, n, which, prop, false) ?? "inline" } else if st.marker { "list-item" } else { "block" } } }
+        "display" => if !st.shown { "none" } else if st.contents { "contents" } else if svg { p.cascade.raw(p.doc, n, which, prop, false) ?? (if p.doc.nodes[at].tag == "text" || p.doc.nodes[at].tag == "foreignObject" { "block" } else { "inline" }) } else { match st.inner { .Flex => if st.inline { "inline-flex" } else { "flex" }, .Grid => if st.inline { "inline-grid" } else { "grid" }, _ => {
+            let said = p.cascade.raw(p.doc, n, which, prop, false) ?? "inline"
+            if st.inline { said } else if st.marker { "list-item" } else { match said { "inline-table" => "table", "flow-root" | "table" | "table-row" | "table-cell" | "table-caption" | "table-row-group" | "table-header-group" | "table-footer-group" => said, _ => "block" } }
+        } } }
         "visibility" => if t.visible { "visible" } else { "hidden" }
         "position" => if st.staged > 1 { "static" } else { match st.place { .Static => "static", .Relative => "relative", .Absolute => "absolute", .Fixed => "fixed", .Sticky => "sticky" } }
         "opacity" => tidy(st.opacity)
@@ -144,42 +218,34 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "border-width" => { let v: Vec<str> = []; for k in 0..4u64 { v.push(px_text(if st.line[k] == 0 { 0.0 } else { st.border[k] })) }; four_text(v) }
         "border-top-style" | "border-right-style" | "border-bottom-style" | "border-left-style" => line_name(st.line[side_of(prop)])
         "border-style" => four_text([line_name(st.line[0]), line_name(st.line[1]), line_name(st.line[2]), line_name(st.line[3])])
-        "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" => rgb_text(solid(st.edge[side_of(prop)], now))
-        "border-color" => four_text([rgb_text(solid(st.edge[0], now)), rgb_text(solid(st.edge[1], now)), rgb_text(solid(st.edge[2], now)), rgb_text(solid(st.edge[3], now))])
+        "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" => p.hue(n, which, prop, st.edge[side_of(prop)], now)
+        "border-color" => four_text([p.hue(n, which, prop, st.edge[0], now), p.hue(n, which, prop, st.edge[1], now), p.hue(n, which, prop, st.edge[2], now), p.hue(n, which, prop, st.edge[3], now)])
         "border-radius" => if st.radius.len() < 8 { "0px" } else { four_text([len_text(st.radius[0]), len_text(st.radius[2]), len_text(st.radius[4]), len_text(st.radius[6])]) }
         "border-top-left-radius" => radius_text(st, 0)
         "border-top-right-radius" => radius_text(st, 1)
         "border-bottom-right-radius" => radius_text(st, 2)
         "border-bottom-left-radius" => radius_text(st, 3)
-        "color" => rgb_text(now)
-        "background-color" => rgb_text(solid(st.bg, now))
-        "outline-color" => rgb_text(solid(st.outline_c, now))
-        "text-decoration-color" => rgb_text(solid(st.deco_c, now))
-        "-webkit-text-stroke-color" => rgb_text(solid(t.stroke_c, now))
-        "-webkit-text-fill-color" => rgb_text(solid(t.fill_c, now))
+        "color" => p.hue(n, which, prop, now, now)
+        "background-color" => p.hue(n, which, prop, st.bg, now)
+        "outline-color" => p.hue(n, which, prop, st.outline_c, now)
+        "text-decoration-color" => p.hue(n, which, prop, st.deco_c, now)
+        "-webkit-text-stroke-color" => p.hue(n, which, prop, t.stroke_c, now)
+        "-webkit-text-fill-color" => p.hue(n, which, prop, t.fill_c, now)
         "-webkit-text-stroke-width" => px_text(t.stroke_w)
-        "stop-color" => rgb_text(solid(st.stop_c, now))
-        "flood-color" => rgb_text(solid(st.flood_c, now))
+        "stop-color" => p.hue(n, which, prop, st.stop_c, now)
+        "flood-color" => p.hue(n, which, prop, st.flood_c, now)
         "stop-opacity" => tidy(st.stop_a)
-        "fill" => ink_text(t.fill, now)
-        "stroke" => ink_text(t.stroke, now)
+        "fill" => p.ink_text(n, which, prop, t.fill, now)
+        "stroke" => p.ink_text(n, which, prop, t.stroke, now)
         "fill-opacity" => tidy(t.fill_opacity)
         "stroke-opacity" => tidy(t.stroke_opacity)
         "stroke-width" => len_text(t.stroke_width)
         "stroke-dashoffset" => len_text(t.dash_offset)
         "stroke-dasharray" => { if t.dash.len() == 0 { return "none" }; let o: str = ""; for x in t.dash { if o != "" { o.push(", ") }; o.push(len_text(x)) }; o }
         "stroke-miterlimit" => tidy(t.miter)
-        "font-family" => families_text(t)
-        "font" => {
-            let o = p.computed(n, which, "font-style")
-            if o == "normal" { o = "" } else { o.push(" ") }
-            if t.weight != 400.0 { o.push("${tidy(t.weight)} ") }
-            o.push(px_text(t.size))
-            if t.line_kind != 0 { o.push(" / ${p.computed(n, which, "line-height")}") }
-            "$o ${families_text(t)}"
-        }
         "font-size" => px_text(t.size)
         "font-weight" => tidy(t.weight)
+        "font-family" => families_text(t.families)
         "font-style" => if t.italic { "italic" } else { "normal" }
         "line-height" => if t.line_kind == 0 { "normal" } else { px_text(line_px(t, 1.2)) }
         "letter-spacing" => if t.letter == 0.0 { "normal" } else { px_text(t.letter) }
@@ -191,7 +257,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
             mat_text(own_transform(only, 0.0, 0.0, w, h))
         }
         "transform-origin" => {
-            let (w, h) = if has_box { (bx.w, bx.h) } else { (0.0f32, 0.0f32) }
+            let (w, h) = if has_box && bx.kind != .Inline { (bx.w, bx.h) } else { (0.0f32, 0.0f32) }
             if svg && !st.origin_set { return "0px 0px" }
             // In a drawing a share counts from the picture, or from the shape itself with `fill-box`.
             if svg {
@@ -203,21 +269,17 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
             if st.origin_z != 0.0 { o.push(" ${px_text(st.origin_z)}") }
             o
         }
-        "overflow-x" | "overflow-y" => overflow_text(mut p, n, which, st, prop == "overflow-x")
-        "overflow" => { let (x, y) = (overflow_text(mut p, n, which, st, true), overflow_text(mut p, n, which, st, false)); if x == y { x } else { "$x $y" } }
+        "overflow-x" | "overflow-y" => overflow_text(mut p, n, which, prop == "overflow-x")
+        "overflow" => { let (x, y) = (overflow_text(mut p, n, which, true), overflow_text(mut p, n, which, false)); if x == y { x } else { "$x $y" } }
         "outline-style" => line_name(st.outline_line)
         "outline-width" => px_text(st.outline_w)
         "outline-offset" => px_text(st.outline_gap)
-        "background-image" => {
-            if p.cascade.raw(p.doc, n, which, prop, false) is .Some(v) { return v }
-            pictures_text(p.cascade.raw(p.doc, n, which, "background", false) ?? "none")
-        }
         "perspective" => if st.depth > 0.0 { px_text(st.depth) } else { "none" }
         "perspective-origin" => "${px_text(st.depth_x.of(bx.w))} ${px_text(st.depth_y.of(bx.h))}"
-        "filter" => fx_text(st.filter, now)
-        "backdrop-filter" => fx_text(st.backdrop, now)
+        "filter" => p.fx_text(n, which, prop, st.filter, now)
+        "backdrop-filter" => p.fx_text(n, which, prop, st.backdrop, now)
         "clip-path" => shape_text(st.clip)
-        "box-shadow" | "text-shadow" => { let l = if prop == "box-shadow" { st.shadows.clone() } else { t.shadows.clone() }; if l.len() == 0 { return "none" }; let o: str = ""; for x in l { if o != "" { o.push(", ") }; o.push(shade_text(x, now, prop == "box-shadow")) }; o }
+        "box-shadow" | "text-shadow" => { let l = if prop == "box-shadow" { st.shadows.clone() } else { t.shadows.clone() }; if l.len() == 0 { return "none" }; let o: str = ""; for x in l { if o != "" { o.push(", ") }; o.push(p.shade_text(n, which, prop, x, now)) }; o }
         "x" => len_text(st.x)
         "y" => len_text(st.y)
         "cx" => len_text(st.cx)
@@ -233,10 +295,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "animation-direction" => { let v: Vec<str> = []; for x in st.anims.ways { v.push(match x { 1 => "reverse", 2 => "alternate", 3 => "alternate-reverse", _ => "normal" }) }; if v.len() == 0 { "normal" } else { listed(v) } }
         "animation-fill-mode" => { let v: Vec<str> = []; for x in st.anims.fills { v.push(match x { 1 => "forwards", 2 => "backwards", 3 => "both", _ => "none" }) }; if v.len() == 0 { "none" } else { listed(v) } }
         "animation-play-state" => { let v: Vec<str> = []; for x in st.anims.stops { v.push(if x { "paused" } else { "running" }) }; if v.len() == 0 { "running" } else { listed(v) } }
-        "column-gap" | "row-gap" => {
-            let set = p.cascade.raw(p.doc, n, which, prop, false) is .Some(_) || p.cascade.raw(p.doc, n, which, "gap", false) is .Some(_) || p.cascade.raw(p.doc, n, which, "grid-gap", false) is .Some(_)
-            if !set { "normal" } else { len_text(if prop == "row-gap" { st.gap_y } else { st.gap_x }) }
-        }
+        "column-gap" | "row-gap" => { let v = p.cascade.raw(p.doc, n, which, prop, false) ?? "normal"; if v == "normal" { v } else { len_text(if prop == "row-gap" { st.gap_y } else { st.gap_x }) } }
         "gap" => { let (y, x) = (p.computed(n, which, "row-gap"), p.computed(n, which, "column-gap")); if x == y { x } else { "$y $x" } }
         "flex-grow" => tidy(st.grow)
         "flex-shrink" => tidy(st.shrink)
@@ -244,7 +303,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "flex" => "${tidy(st.grow)} ${tidy(st.shrink)} ${p.computed(n, which, "flex-basis")}"
         "grid-template-columns" | "grid-template-rows" => {
             let rule = if prop == "grid-template-columns" { bx.rule_x.clone() } else { bx.rule_y.clone() }
-            if !has_box || st.inner != .Grid || rule.len() == 0 { return p.cascade.raw(p.doc, n, which, prop, false) ?? "none" }
+            if !has_box || st.inner != .Grid || rule.len() == 0 { return p.said(n, which, prop) }
             let o: str = ""
             for x in rule { if o != "" { o.push(" ") }; o.push(px_text(x.1 - x.0)) }
             o
@@ -253,53 +312,68 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "border" | "border-top" | "border-right" | "border-bottom" | "border-left" => {
             let k = if prop == "border" { 0u64 } else { side_of(prop) }
             if prop == "border" { for q in 1..4u64 { if st.line[q] != st.line[0] || st.border[q] != st.border[0] || st.edge[q] != st.edge[0] { return "" } } }
-            "${px_text(if st.line[k] == 0 { 0.0 } else { st.border[k] })} ${line_name(st.line[k])} ${rgb_text(solid(st.edge[k], now))}"
+            "${px_text(if st.line[k] == 0 { 0.0 } else { st.border[k] })} ${line_name(st.line[k])} ${p.hue(n, which, prop, st.edge[k], now)}"
         }
-        "outline" => "${rgb_text(solid(st.outline_c, now))} ${line_name(st.outline_line)} ${px_text(st.outline_w)}"
-        "background-position" => spots_text(st.backs.at)
+        "outline" => "${p.hue(n, which, prop, st.outline_c, now)} ${line_name(st.outline_line)} ${px_text(st.outline_w)}"
+        "background-position" => { let v = spots_text(st.backs.at); if v == "0px 0px" && p.cascade.raw(p.doc, n, which, prop, false) is .None { "0% 0%" } else { v } }
         "background-position-x" | "background-position-y" => { let o: str = ""; for x in st.backs.at { if o != "" { o.push(", ") }; o.push(len_text(if prop == "background-position-x" { x.0 } else { x.1 })) }; if o == "" { "0%" } else { o } }
-        "mask-position" | "-webkit-mask-position" => spots_text(st.mask.at)
+        "mask-position" => spots_text(st.mask.at)
+        "-webkit-mask-position-x" | "-webkit-mask-position-y" => { let v: Vec<str> = []; for x in st.mask.at { v.push(len_text(if prop.ends_with("x") { x.0 } else { x.1 })) }; if v.len() == 0 { "0%" } else { listed(v) } }
         "background-size" => sizes_text(st.backs.sizes)
-        "mask-size" | "-webkit-mask-size" => sizes_text(st.mask.sizes)
+        "mask-size" => sizes_text(st.mask.sizes)
+        "background-repeat" | "background-origin" | "background-clip" | "background-blend-mode" | "mask-repeat" | "mask-origin" | "mask-clip" | "mask-composite" | "mask-mode" => {
+            let v = backs_text(if prop.starts_with("mask") { st.mask } else { st.backs }, prop[(if prop.starts_with("mask") { 5u64 } else { 11 })..].clone())
+            if v == "" { p.said(n, which, prop) } else { v }
+        }
         "background" => {
-            let o: str = rgb_text(solid(st.bg, now))
+            let o: str = p.hue(n, which, prop, st.bg, now)
             for i in 0..std.num.max(st.backs.images.len(), 1) {
                 let img: str = if i < st.backs.images.len() { listed_at(p.computed(n, which, "background-image"), i, "none") } else { "none" }
                 if i > 0 { o.push(",") }
-                let (spot, size) = (listed_at(spots_text(st.backs.at), i, "0% 0%"), listed_at(sizes_text(st.backs.sizes), i, "auto"))
+                let (spot, size) = (listed_at(p.computed(n, which, "background-position"), i, "0% 0%"), listed_at(sizes_text(st.backs.sizes), i, "auto"))
                 let rep = if i < st.backs.repeats.len() { st.backs.repeats[i] } else { (0u8, 0u8) }
                 o.push(" $img ${repeat_text(rep)} scroll $spot / $size padding-box border-box")
             }
             o
         }
         "text-indent" => len_text(t.indent)
-        "caret-color" => rgb_text(now)
-        "text-decoration-line" => { let v = p.cascade.raw(p.doc, n, which, prop, false) ?? p.cascade.raw(p.doc, n, which, "text-decoration", false) ?? "none"; let o: str = ""; for w in pieces(v) { if w == "underline" || w == "overline" || w == "line-through" { if o != "" { o.push(" ") }; o.push(w) } }; if o == "" { "none" } else { o } }
-        "-webkit-mask-image" | "mask-image" => {
-            let v = p.cascade.raw(p.doc, n, which, "mask-image", false) ?? p.cascade.raw(p.doc, n, which, "-webkit-mask-image", false) ?? p.cascade.raw(p.doc, n, which, "mask", false) ?? p.cascade.raw(p.doc, n, which, "-webkit-mask", false) ?? "none"
-            pictures_text(v)
+        "caret-color" => p.hue(n, which, "color", now, now)
+        "text-decoration-line" => { let o: Vec<str> = []; for k in 0..3u64 { if st.deco >> k.to_u8() & 1 == 1 { o.push((["underline", "overline", "line-through"])[k].clone()) } }; if o.len() == 0 { "none" } else { std.text.join(o, " ") } }
+        "text-decoration-style" => match st.deco_line { 1 => "double", 2 => "dotted", 3 => "dashed", 4 => "wavy", _ => "solid" }
+        "text-decoration-thickness" => if st.deco_w.kind == FROM_FONT { "from-font" } else { len_text(st.deco_w) }
+        "text-decoration" => {
+            let o = p.computed(n, which, "text-decoration-line")
+            for (k, first) in [("thickness", "auto"), ("style", "solid")] { let v = p.computed(n, which, "text-decoration-$k"); if v != first { o.push(" $v") } }
+            if !is_current(st.deco_c) { o.push(" ${p.hue(n, which, prop, st.deco_c, now)}") }
+            o
         }
+        "text-emphasis-color" => p.hue(n, which, prop, t.sign_c, now)
         "object-position" => "${len_text(st.fit_x)} ${len_text(st.fit_y)}"
-        "aspect-ratio" => { let v = p.cascade.raw(p.doc, n, which, prop, false) ?? "auto"; if is_plain_number(v.trim()) { "${v.trim()} / 1" } else { v } }
-        "inline-size" => p.computed(n, which, "width")
-        "block-size" => p.computed(n, which, "height")
-        "margin-inline-start" => p.computed(n, which, if t.rtl { "margin-right" } else { "margin-left" })
-        "margin-inline-end" => p.computed(n, which, if t.rtl { "margin-left" } else { "margin-right" })
-        "padding-inline-start" => p.computed(n, which, if t.rtl { "padding-right" } else { "padding-left" })
-        "padding-inline-end" => p.computed(n, which, if t.rtl { "padding-left" } else { "padding-right" })
-        "inset-inline-start" => p.computed(n, which, if t.rtl { "right" } else { "left" })
-        "inset-inline-end" => p.computed(n, which, if t.rtl { "left" } else { "right" })
-        "margin-block-start" => p.computed(n, which, "margin-top")
-        "margin-block-end" => p.computed(n, which, "margin-bottom")
-        "padding-block-start" => p.computed(n, which, "padding-top")
-        "padding-block-end" => p.computed(n, which, "padding-bottom")
-        "inset-block-start" => p.computed(n, which, "top")
-        "inset-block-end" => p.computed(n, which, "bottom")
+        "aspect-ratio" => { let v = p.said(n, which, prop); if v != "" && is_plain_number(v) { "$v / 1" } else { v } }
         "margin-inline" | "margin-block" | "padding-inline" | "padding-block" | "inset-inline" | "inset-block" => { let (a, z) = (p.computed(n, which, "$prop-start"), p.computed(n, which, "$prop-end")); if a == z { a } else { "$a $z" } }
         "column-count" => if st.columns == 0 { "auto" } else { "${st.columns}" }
         "column-width" => if st.column_w == 0.0 { "auto" } else { px_text(st.column_w) }
         "column-rule-width" => px_text(st.rule_w)
-        "column-rule-color" => rgb_text(solid(st.rule_c, now))
+        "column-rule-color" => p.hue(n, which, prop, st.rule_c, now)
+        "column-rule-style" => line_name(st.rule_line)
+        "font-stretch" => "${tidy(t.stretch)}%"
+        "font-feature-settings" => { let v: Vec<str> = []; for x in t.features { v.push("\"${x.0}\"${if x.1 == 1 { "" } else { " ${x.1}" }}") }; v.sort(); if v.len() == 0 { "normal" } else { listed(v) } }
+        "font-variation-settings" => { let v: Vec<str> = []; for x in t.variations { v.push("\"${x.0}\" ${tidy(x.1)}") }; v.sort(); if v.len() == 0 { "normal" } else { listed(v) } }
+        "font" => {
+            let o: str = if t.italic { "italic " } else { "" }
+            if t.weight != 400.0 { o.push("${tidy(t.weight)} ") }
+            "$o${px_text(t.size)}${if t.line_kind == 0 { "" } else { " / ${px_text(line_px(t, 1.2))}" }} ${families_text(t.families)}"
+        }
+        "grid-template-areas" => { let v: Vec<str> = []; for row in st.areas { v.push("\"${std.text.join(row, " ")}\"") }; if v.len() == 0 { "none" } else { std.text.join(v, " ") } }
+        "corner-top-left-shape" | "corner-top-right-shape" | "corner-bottom-right-shape" | "corner-bottom-left-shape" => {
+            let e = st.curve[(if prop.starts_with("corner-top") { 0u64 } else { 2 }) + (if prop.contains("-right-") == prop.starts_with("corner-top") { 1 } else { 0 })]
+            "superellipse(${if e > 1e6 { "infinity" } else if e <= 0.0 { "-infinity" } else { tidy(std.f32.log2(e)) }})"
+        }
+        "translate" => if st.move_.len() == 0 { "none" } else { match st.move_[0] { .Move { x, y, z } => if z != 0.0 { "${len_text(x)} ${len_text(y)} ${px_text(z)}" } else if y.px != 0.0 || y.pct != 0.0 { "${len_text(x)} ${len_text(y)}" } else { len_text(x) }, _ => "none" } }
+        "scale" => if st.scale.len() == 0 { "none" } else { match st.scale[0] { .Scale { x, y, z } => if z != 1.0 { "${tidy(x)} ${tidy(y)} ${tidy(z)}" } else if y != x { "${tidy(x)} ${tidy(y)}" } else { tidy(x) }, _ => "none" } }
+        "rotate" => if st.turn.len() == 0 { "none" } else { match st.turn[0] { .Turn { x, y, z, deg } => if x == 0.0 && y == 0.0 { "${tidy(deg)}deg" } else if y == 0.0 && z == 0.0 { "x ${tidy(deg)}deg" } else if x == 0.0 && z == 0.0 { "y ${tidy(deg)}deg" } else { "${tidy(x)} ${tidy(y)} ${tidy(z)} ${tidy(deg)}deg" }, _ => "none" } }
+        "font-variant" => { let o: str = ""; for k in ["ligatures", "caps", "numeric"] { let v = variants_text(t, "font-variant-$k"); if v != "normal" { if o != "" { o.push(" ") }; o.push(v) } }; if o == "" { "normal" } else { o } }
+        "font-variant-ligatures" | "font-variant-caps" | "font-variant-numeric" => variants_text(t, prop)
         "min-width" | "min-height" => {
             let l = if prop == "min-width" { st.min_w } else { st.min_h }
             if !l.is_auto() { return len_text(l) }
@@ -308,22 +382,28 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
             let hold = if up == NONE || p.cascade.of[up.to_u64()] == NONE { Inner.Flow } else { p.cascade.pool[p.cascade.of[up.to_u64()].to_u64()].inner }
             if hold == .Flex || hold == .Grid { "auto" } else { "0px" }
         }
-        _ => {
-            if p.cascade.raw(p.doc, n, which, prop, is_passed(prop)) is .Some(v) {
-                // A lone length in other units reads in pixels.
-                if v.len() > 2 && !is_passed(prop) && is_scaled(v) { let u = p.cascade.units_at(p.doc, n); u.em = t.size; if read_len(v, u) is .Some(l) { return len_text(l) } }
-                return v
-            }
-            first_value(prop)
-        }
+        _ => p.said(n, which, prop)
     }
 }
-/// Whether a value is one number with a unit that goes by the font or the page.
-priv fn is_scaled(s: str) -> bool {
-    let i: u64 = 0
-    while i < s.len() && (is_digit(s.byte(i)) || s.byte(i) == '.' || s.byte(i) == '-') { i += 1 }
-    if i == 0 { return false }
-    match s[i..].clone() { "em" | "rem" | "vw" | "vh" | "vmin" | "vmax" | "pt" | "cqw" | "cqh" => true, _ => false }
+/// The words of one part of `font-variant`, in the order of Chrome.
+priv fn variants_text(t: Inh, prop: str) -> str {
+    let o: str = ""
+    let left = t.variants.clone()
+    let all = match prop {
+        "font-variant-ligatures" => "none common-ligatures no-common-ligatures discretionary-ligatures historical-ligatures contextual no-contextual"
+        "font-variant-caps" => "all-small-caps small-caps unicase"
+        _ => "lining-nums oldstyle-nums proportional-nums tabular-nums diagonal-fractions stacked-fractions ordinal slashed-zero"
+    }
+    for w in words(all) {
+        let tags = variant_tags(w)
+        let has = true
+        for x in tags { if !left.contains(x) { has = false } }
+        if !has { continue }
+        left.retain { x => !tags.contains(x) }
+        if o != "" { o.push(" ") }
+        o.push(w)
+    }
+    if o == "" { "normal" } else { o }
 }
 priv fn spots_text(v: Vec<(Len, Len)>) -> str { let o: str = ""; for x in v { if o != "" { o.push(", ") }; o.push(if from_far(x.0) || from_far(x.1) { "${spot_side(x.0, "left", "right")} ${spot_side(x.1, "top", "bottom")}" } else { "${len_text(x.0)} ${len_text(x.1)}" }) }; if o == "" { "0% 0%" } else { o } }
 priv fn from_far(l: Len) -> bool { l.pct == 100.0 && l.px != 0.0 && l.op == 0 }
@@ -339,7 +419,7 @@ priv fn sizes_text(v: Vec<Size>) -> str {
 /// One of a list with commas, or `other` past its end.
 priv fn listed_at(s: str, i: u64, other: str) -> str { let v = split(s, ','); if i < v.len() { v[i].trim() } else { other.clone() } }
 /// The pictures in the layers of a `background` or a `mask`.
-priv fn pictures_text(v: str) -> str {
+pub fn pictures_text(v: str) -> str {
     let o: str = ""
     for one in split(v, ',') {
         let img: str = "none"
@@ -355,24 +435,45 @@ priv fn repeat_text(r: (u8, u8)) -> str {
 }
 priv fn listed(v: Vec<str>) -> str { let o: str = ""; for x in v { if o != "" { o.push(", ") }; o.push(x) }; o }
 priv fn seconds_text(v: Vec<f64>) -> str { let o: str = ""; for x in v { if o != "" { o.push(", ") }; o.push("${tidy(x.to_f32())}s") }; if o == "" { "0s" } else { o } }
-/// One axis of `overflow`: `visible` turns into `auto` beside an axis that scrolls or hides.
-priv fn overflow_text(mut p: Page, n: u32, which: u8, st: Style, across: bool) -> str {
-    let (mine, other) = if across { (st.clip_x, st.clip_y) } else { (st.clip_y, st.clip_x) }
-    if !mine && !other { return "visible" }
-    let own = p.cascade.raw(p.doc, n, which, if across { "overflow-x" } else { "overflow-y" }, false) ?? ""
-    if own != "" && own != "visible" { return own }
-    if !mine { return "auto" }
-    let both = p.cascade.raw(p.doc, n, which, "overflow", false) ?? "hidden"
-    let w: Vec<str> = []
-    for x in both.trim().split(" ") { if x != "" { w.push(x.clone()) } }
-    if w.len() > 1 && !across { w[1].clone() } else if w.len() > 0 { w[0].clone() } else { "hidden" }
+/// One axis of `overflow`: `visible` turns into `auto`, and `clip` into `hidden`, beside an axis that scrolls or hides.
+priv fn overflow_text(mut p: Page, n: u32, which: u8, across: bool) -> str {
+    let own = p.cascade.raw(p.doc, n, which, if across { "overflow-x" } else { "overflow-y" }, false) ?? "visible"
+    let other = p.cascade.raw(p.doc, n, which, if across { "overflow-y" } else { "overflow-x" }, false) ?? "visible"
+    if other == "visible" || other == "clip" { own } else if own == "visible" { "auto" } else if own == "clip" { "hidden" } else { own }
+}
+/// One part of the layers of a background or a mask, or nothing when none says it.
+priv fn backs_text(b: Backs, part: str) -> str {
+    let v: Vec<str> = []
+    let edges = ["border-box", "padding-box", "content-box", "text", "view-box"]
+    match part {
+        "repeat" => for x in b.repeats { v.push(repeat_text(x)) }
+        "origin" => for x in b.origins { v.push(edges[x.to_u64()].clone()) }
+        "clip" => for x in b.clips { v.push(edges[x.to_u64()].clone()) }
+        "composite" => for x in b.joins { v.push(match x { 1 => "subtract", 2 => "intersect", 3 => "exclude", _ => "add" }) }
+        "mode" => for x in b.modes { v.push(match x { 1 => "alpha", 2 => "luminance", _ => "match-source" }) }
+        _ => for x in b.blends { v.push(blend_name(x)) }
+    }
+    listed(v)
+}
+priv fn blend_name(b: kilat.gfx.Blend) -> str {
+    match b {
+        .Multiply => "multiply", .Screen => "screen", .Overlay => "overlay", .Darken => "darken", .Lighten => "lighten", .ColorDodge => "color-dodge", .ColorBurn => "color-burn", .HardLight => "hard-light", .SoftLight => "soft-light"
+        .Difference => "difference", .Exclusion => "exclusion", .Hue => "hue", .Saturation => "saturation", .Color => "color", .Luminosity => "luminosity", .Plus => "plus-lighter", _ => "normal"
+    }
 }
 priv fn radius_text(st: Style, k: u64) -> str {
     if st.radius.len() < 8 { return "0px" }
     let (a, b) = (len_text(st.radius[k * 2]), len_text(st.radius[k * 2 + 1]))
     if a == b { a } else { "$a $b" }
 }
-priv fn ink_text(i: Ink, now: kilat.gfx.Color) -> str { match i { .None => "none", .Color(c) => rgb_text(solid(c, now)), .Url(u, q) => { let s = "url(\"$u\")"; if q is .Some(c) { s.push(" "); s.push(rgb_text(solid(c, now))) }; s }, .Context { stroke } => if stroke { "context-stroke" } else { "context-fill" } } }
+priv fn Page.ink_text(mut p: Page, n: u32, which: u8, prop: str, i: Ink, now: kilat.gfx.Color) -> str {
+    match i {
+        .None => "none"
+        .Color(c) => p.hue(n, which, prop, c, now)
+        .Url(u, q) => if q is .Some(c) { "url(\"$u\") ${p.hue(n, which, prop, c, now)}" } else { "url(\"$u\")" }
+        .Context { stroke } => if stroke { "context-stroke" } else { "context-fill" }
+    }
+}
 priv fn line_name(k: u8) -> str { match k { 0 => "none", 1 => "solid", 2 => "dashed", 3 => "dotted", 4 => "double", 5 => "groove", 6 => "ridge", 7 => "inset", _ => "outset" } }
 /// Whether an answer waits for a layout. GSAP asks how an element is turned and about which point before every tween, mostly of what is hidden or has lengths
 /// in pixels, and something has changed each time.
@@ -393,60 +494,7 @@ pub fn Page.needs_boxes(p: Page, n: u32, which: u8, prop: str) -> bool {
     if prop == "transform-origin" { return !(svg && !st.origin_set) && (has_share(st.origin_x) || has_share(st.origin_y)) }
     true
 }
-/// The families in the words of a sheet: quotes only where a name is more than one word.
-priv fn families_text(t: Inh) -> str {
-    let o: str = ""
-    for f in t.families {
-        if o != "" { o.push(", ") }
-        o.push(if is_word(f) && !f.contains(" ") { f.clone() } else { "\"$f\"" })
-    }
-    if o == "" { "\"Times New Roman\"" } else { o }
-}
 priv fn has_share(l: Len) -> bool { !l.fixed() || l.pct != 0.0 || l.op != 0 }
 priv fn needs_layout(p: str) -> bool {
     match p { "width" | "height" | "top" | "right" | "bottom" | "left" | "transform" | "transform-origin" | "perspective-origin" | "margin" | "padding" | "inset" | "inline-size" | "block-size" | "grid-template-columns" | "grid-template-rows" => true, _ => p.starts_with("inset-") || p.starts_with("margin-") || p.starts_with("padding-") }
-}
-priv fn is_passed(p: str) -> bool {
-    p.starts_with("--") || p.starts_with("font") || p.starts_with("text-align") || p.starts_with("text-transform") || p.starts_with("white-space") || p.starts_with("list-style") || p == "direction" || p == "cursor" || p == "pointer-events" || p == "paint-order" || p.starts_with("stroke-line") || p == "text-anchor"
-}
-/// Starting values of properties a page may ask for without setting them.
-priv fn first_value(p: str) -> str {
-    match p {
-        "background-position" | "mask-position" => "0% 0%"
-        "background-size" | "mask-size" | "inset" | "flex-basis" | "columns" | "aspect-ratio" | "cursor" | "pointer-events" | "will-change" | "isolation" => "auto"
-        "offset-path" | "contain" | "marker-start" | "marker-mid" | "marker-end" | "mask-image" | "translate" | "rotate" | "scale" | "animation-name" | "animation" | "float" | "clear" | "text-transform" | "mask" | "mix-blend-mode-" | "grid-template-columns" | "grid-template-rows" | "background" => "none"
-        "background-repeat" => "repeat"
-        "text-decoration-thickness" | "text-underline-offset" | "grid-area" | "grid-column-start" | "grid-column-end" | "grid-row-start" | "grid-row-end" | "grid-column" | "grid-row" | "scroll-behavior" | "accent-color" | "justify-self" | "align-self" => "auto"
-        "border-image" | "text-decoration" | "text-decoration-line" | "-webkit-line-clamp" | "-webkit-mask-image" | "-webkit-mask" => "none"
-        "vertical-align" => "baseline"
-        "border-collapse" => "separate"
-        "list-style-type" => "disc"
-        "zoom" => "1"
-        "tab-size" => "8"
-        "hyphens" => "manual"
-        "text-overflow" => "clip"
-        "align-content" | "place-items" | "justify-items" => "normal"
-        "flex-direction" => "row"
-        "flex-wrap" => "nowrap"
-        "flex-flow" => "row nowrap"
-        "font-stretch" => "100%"
-        "border-spacing" | "offset-distance" => "0px"
-        "offset-rotate" => "auto 0deg"
-        "transition-duration" | "transition-delay" => "0s"
-        "corner-shape" => "round"
-        "backface-visibility" => "visible"
-        "mix-blend-mode" | "white-space" | "align-items" | "justify-content" | "font-variation-settings" | "font-feature-settings" | "content" => "normal"
-        "text-align" => "start"
-        "direction" => "ltr"
-        "box-sizing" => "content-box"
-        "flex-grow" | "order" => "0"
-        "flex-shrink" => "1"
-        "transform-style" => "flat"
-        "stroke-linecap" => "butt"
-        "stroke-linejoin" => "miter"
-        "object-fit" => "fill"
-        "text-indent" => "0px"
-        "d" => "none"
-        _ => ""
-    }
 }

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- An SVG file is cut at whole pixels, and one that is larger than the clip around it is drawn only as far as that reaches.
+     Every column lies a 16th of a pixel further to the right and a 32nd further down. -->
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#fff}
+#r{position:relative;width:960px;height:480px;background:#fff}
+.b{position:absolute;width:40px;height:20px}
+.b *{position:absolute}
+.o{overflow:hidden}
+img{left:-5px;top:-5px;width:60px;height:40px}
+</style></head><body><div id="r" data-composition-id="c" data-start="0" data-duration="1" data-width="960" data-height="480"></div><script>
+const r = document.getElementById('r'); let s = ''
+const file = (head, body) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" ${head}>${body}</svg>`)}`
+const plain = file('width="60" height="40"', '<rect width="60" height="40"/>'), over = file('width="60" height="40"', '<rect x="-10" y="-10" width="80" height="60"/>')
+const cells = [
+  ['', `<img style="left:0;top:0;width:40px;height:20px" src="${over}">`],
+  ['', `<img style="left:0;top:0;width:40px;height:20px" src="${file('viewBox="0 0 24 14"', '<rect x="-3" y="-3" width="30" height="20"/>')}">`],
+  ['o', `<img src="${over}">`],
+  ['o', `<img style="left:5px" src="${plain}">`],
+  ['o" style="border-radius:5px', `<img src="${plain}">`],
+  ['', `<b style="inset:0;background:url(&quot;${over}&quot;) 0 0/40px 20px no-repeat"></b>`],
+  ['', `<b style="inset:0;background:url(&quot;${plain}&quot;) 0 0/100% 100%"></b>`],
+  ['o', `<b style="left:-5px;top:-5px;width:60px;height:40px;background:url(&quot;${plain}&quot;)"></b>`],
+  ['o', `<b style="left:-4px;top:-4px;width:50px;height:30px"><img src="${plain}"></b>`],
+  ['o', `<b style="left:-4px;top:-4px;width:50px;height:30px;transform:translate(.25px,.25px)"><img src="${plain}"></b>`],
+  ['o', `<div class="o" style="left:-5px;top:4px;width:60px;height:12px"><img src="${plain}"></div>`],
+]
+cells.forEach(([k, q], y) => { for (let x = 0; x < 16; x++) s += `<div class="b" style="left:${x * 60 + 6}px;top:${y * 40 + 6}px;transform:translate(${x / 16}px,${x / 32}px)"><div class="b ${k}">${q}</div></div>` })
+r.innerHTML = s
+</script></body></html>

@@ -1,0 +1,22 @@
+<!-- at 0.4 played -->
+<!-- The letters of an element that says its transform will change are drawn once, where they lie between the pixels at first, and moved smoothly from then on. All boxes end .45 of a pixel below or beside whole ones. Those that began there, that were gone in between or have another size since then are sharp, and what has no letters is drawn from its corner. The picture is frame 12 of a render of HyperFrames. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>body{margin:0}#root{position:relative;width:900px;height:330px;overflow:hidden;background:#fff}
+.p,.c{position:absolute;width:120px;height:36px;transform-origin:0 0}.c{left:0;top:0;font:16px/18px sans-serif;color:#123}
+.c i{position:absolute;left:3px;top:20px;width:110px;height:15px;background:repeating-linear-gradient(0deg,#d33 0 1px,#fff 1px 3px)}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="0.6" data-width="900" data-height="330"></div>
+<script>
+// Where a box is in frame k: y and x its own way, Y and X that of the box around it, s its scale, r how far it is turned. The rest are styles.
+const T = 'transform', late = (a, b, more) => k => ({ y: k < 3 ? a : b, willChange: T, ...more }), held = (a, b, more) => k => ({ Y: k < 3 ? a : b, willChange: T, ...more }), away = k => k > 2 && k < 6;
+const C = {
+  whole: late(0, .45), third: late(.3, .45), back: late(.45, 0), same: late(.45, .45), held: held(0, .45), heldSame: held(.45, .45),
+  around: held(0, .45, { willChange: 'auto', W: T }), sideways: k => ({ x: k < 3 ? 0 : .45, willChange: T }), both: k => ({ x: k < 3 ? .2 : .45, Y: k < 3 ? .7 : 5.3, willChange: T }), bare: late(.3, .45, { t: '' }), scale: held(0, .45, { willChange: 'scale' }), translate: held(0, .45, { willChange: 'translate' }),
+  opacity: late(0, .45, { willChange: 'opacity' }), deep: late(0, .45, { willChange: 'auto', z: ' translateZ(0)' }), larger: late(0, .45, { s: 1.2 }), smaller: late(.3, .45, { s: .8 }), grew: k => ({ y: k < 3 ? .3 : .45, s: k < 3 ? .8 : 1, willChange: T }), shrank: k => ({ y: k < 3 ? .3 : .45, s: k < 3 ? 1 : .8, willChange: T }),
+  turned: k => ({ y: k < 3 ? .3 : .45, r: k < 3 ? 0 : 3, willChange: T }), straight: k => ({ y: k < 3 ? .3 : .45, r: k < 3 ? 3 : 0, willChange: T }), gone: k => ({ y: k < 3 ? .3 : .45, willChange: T, visibility: away(k) ? 'hidden' : 'visible' }), wider: k => ({ y: k < 3 ? .3 : .45, willChange: T, width: k < 6 ? '100px' : '120px' }), words: k => ({ y: k < 3 ? .3 : .45, willChange: T, t: k < 6 ? '' : 'Rg8 a hill' }), other: k => ({ y: k < 3 ? .3 : .45, willChange: T, t: k < 6 ? 'Hop' : 'Rg8 a hill' }),
+  mute: k => ({ y: k < 3 ? .3 : .45, willChange: T, t: k < 6 ? 'Rg8 a hill' : '' }), pale: late(0, .45, { opacity: .5 }), saysLate: k => ({ y: .1 + k / 10, willChange: k < 6 ? 'auto' : T }), saysNoMore: k => ({ y: k < 3 ? .3 : .45, willChange: k < 8 ? T : 'auto' }), runs: k => ({ y: k * .37, willChange: T }), slides: k => ({ X: k * .37, willChange: T }),
+};
+const root = document.getElementById('root'), els = Object.keys(C).map((n, i) => { const p = document.createElement('div'), e = document.createElement('div'); p.className = 'p'; e.className = 'c'; e.innerHTML = 'Rg8 a hill<i></i>'; p.style.left = 10 + i % 6 * 148 + 'px'; p.style.top = 10 + Math.floor(i / 6) * 62 + 'px'; p.append(e); root.append(p); return [p, e, C[n]]; });
+const show = k => { for (const [p, e, f] of els) { const { x = 0, y = 0, X = 0, Y = 0, s = 1, r = 0, z = '', t, W = 'auto', ...more } = f(k); if (t !== undefined) e.firstChild.data = t; p.style.willChange = W; p.style.transform = `translate(${X}px, ${Y}px)`; Object.assign(e.style, more, { transform: `translate(${x}px, ${y}px) rotate(${r}deg) scale(${s})${z}` }); } };
+show(0);
+const tl = gsap.timeline({ paused: true }); tl.to({ v: 0 }, { v: 1, duration: .6, ease: 'none', onUpdate: () => show(Math.round(tl.time() * 30)) }, 0);
+window.__timelines = { main: tl };
+</script></body></html>

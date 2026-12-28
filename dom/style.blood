@@ -38,6 +38,8 @@ pub struct Inh {
     pub tab_px: bool = false
     /// `text-underline-position: under`.
     pub low_line: bool = false
+    /// `text-underline-position: from-font`.
+    pub font_line: bool = false
     /// `text-box-edge`: 0 text, 1 cap, 2 ex over the line, and 1 the baseline under it.
     pub edge_up: u8 = 0
     pub edge_down: u8 = 0
@@ -85,7 +87,9 @@ pub struct Inh {
     pub space_x: f32 = 0.0
     pub space_y: f32 = 0.0
     pub caption_low: bool = false
+    /// `font-feature-settings`, and what `font-variant` stands for.
     pub features: Vec<(str, u32)> = []
+    pub variants: Vec<(str, u32)> = []
     pub variations: Vec<(str, f32)> = []
     /// `font-size-adjust`: how high an x must be, in ems, or 0.
     pub x_high: f32 = 0.0
@@ -108,7 +112,7 @@ pub struct Inh {
     pub clip_odd: bool = false
     /// 0 start, 1 middle, 2 end.
     pub anchor: u8 = 0
-    /// 0 alphabetic, 1 middle, 2 central, 3 hanging, 4 text-after-edge.
+    /// `dominant-baseline`, a line of the font as `line_of_font` counts them.
     pub baseline: u8 = 0
     pub filter_srgb: bool = false
     pub pixelated: bool = false
@@ -139,7 +143,8 @@ pub struct Backs {
     pub blends: Vec<kilat.gfx.Blend> = []
     /// Mask only: 0 add, 1 subtract, 2 intersect, 3 exclude.
     pub joins: Vec<u8> = []
-    pub luma: bool = false
+    /// Mask only: 0 as the source wants it, 1 by its alpha, 2 by its brightness.
+    pub modes: Vec<u8> = []
     /// The pictures are a mask, which goes over everything.
     pub over: bool = false
 }
@@ -246,6 +251,8 @@ pub struct Style {
     /// `text-box-trim`: 1 cuts the first line, 2 the last, 3 both.
     pub trim: u8 = 0
     pub clip_y: bool = false
+    /// `overflow: visible` stands on it. Only pictures ask: Chrome's own sheet cuts them.
+    pub shows: bool = false
     pub row: bool = true
     pub backward: bool = false
     /// 0 one line, 1 wrap, 2 wrap-reverse.
@@ -264,6 +271,8 @@ pub struct Style {
     pub arrow: bool = false
     /// It holds boxes with copies of what it hands down.
     pub holds: bool = false
+    /// It is a button.
+    pub presses: bool = false
     /// A button, which is no wider than what is in it unless somebody stretches it.
     pub snug: bool = false
     pub grip: bool = false
@@ -318,11 +327,15 @@ pub struct Style {
     pub will_hold: u8 = 0
     /// It names `transform`, or `opacity`, `filter` or a backdrop, which give the element a layer of its own.
     pub will_move: bool = false
+    /// It names one of the properties beside `transform` that change its place. That gives a layer too, but one that keeps a part of a pixel.
+    pub will_ride: bool = false
     /// An animation still moves it.
     pub lively: bool = false
     /// The animation does more than shift the box.
     pub bends: bool = false
     pub will_fade: bool = false
+    /// What it names is a filter or a backdrop, or an animation runs. Those get a surface, and an opacity of 1 does not.
+    pub will_film: bool = false
     /// Where it comes from whether the element is seen: 0 from what is around it, 2 from the element itself, 1 when only a closer look can tell.
     pub sees: u8 = 0
     /// The element takes a value from the one around it that is not handed down by itself, and there is one inside that does so.
@@ -348,6 +361,10 @@ pub struct Style {
     /// 0 baseline, 1 a length up, 2 top, 3 bottom, 4 middle, 5 text-top, 6 text-bottom, 7 sub, 8 super.
     pub valign: u8 = 0
     pub raise: Len = Len {}
+    /// `baseline-shift` in drawings: 1 sub, 2 super, 3 a length up. And `alignment-baseline`, a line of the font as `line_of_font` counts them.
+    pub rise: u8 = 0
+    pub rise_by: Len = Len {}
+    pub sits: u8 = 0
     /// Bits: 1 underline, 2 overline, 4 line-through.
     pub deco: u8 = 0
     pub deco_c: kilat.gfx.Color = kilat.gfx.Color { r: 0.0, g: 0.0, b: 0.0, a: -1.0 }
@@ -392,37 +409,68 @@ pub struct Style {
 }
 
 /// Custom properties set at one element. Lookups go up through `up`.
-pub struct Vars { pub up: u32, pub map: Map<str, str>, pub who: u64 = 0 }
+pub struct Vars {
+    pub up: u32, pub map: Map<str, str>
+    /// The element or pseudo element that set them. Elements inside it that set none hold the same list.
+    pub by: u32 = NONE
+}
+
+/// What a custom property holds that leads nowhere. No page can write this.
+pub const LOST: str = "!"
 
 pub fn find_var(all: Vec<Vars>, at: u32, name: str) -> Option<str> {
     let k = at
     while k != NONE {
-        if all[k.to_u64()].map.get_view(name) is .Some(v) { return .Some(v.to_owned()) }
+        if all[k.to_u64()].map.get_view(name) is .Some(v) { return if v == LOST { .None } else { .Some(v.to_owned()) } }
         k = all[k.to_u64()].up
     }
     .None
 }
 
+/// Where the next `var(` stands from `from` on, outside strings, or the end.
+pub fn next_var(s: str, from: u64) -> u64 {
+    let i = from
+    let quote: u8 = 0
+    while i + 4 < s.len() {
+        let b = s.byte(i)
+        if b == '\\' { i += 2; continue }
+        if quote != 0 { if b == quote { quote = 0 } } else if b == '"' || b == '\'' { quote = b }
+        else if b == 'v' && s[i..].starts_with("var(") && (i == 0 || !in_name(s.byte(i - 1))) { return i }
+        i += 1
+    }
+    s.len()
+}
+priv fn in_name(b: u8) -> bool { is_alpha(b) || is_digit(b) || b == '-' || b == '_' || b >= 128 }
+/// Puts a piece behind another. They stay two words when nothing stood between them: `var(--a)var(--b)`, `var(--a)px`.
+priv fn put_piece(mut out: str, s: str) {
+    if out.len() > 0 && s.len() > 0 {
+        let (a, b) = (out.byte(out.len() - 1), s.byte(0))
+        if (in_name(a) || a == '%' || a == '"' || a == '\'') && (in_name(b) || b == '#' || b == '.' || b == '"' || b == '\'') { out.push(" ") }
+    }
+    out.push(s)
+}
+
 /// Puts variables in place of `var(...)`. None when one is missing and has no fallback.
 pub fn substitute(all: Vec<Vars>, at: u32, text: str, depth: u32) -> Option<str> {
-    if !text.contains("var(") { return .Some(text.clone()) }
+    let a = next_var(text, 0)
+    if a >= text.len() { return .Some(text.clone()) }
     if depth > 16 { return .None }
     let out: str = ""
     let i: u64 = 0
     loop {
-        let a = std.text.find_from(text, "var(", i) ?? text.len()
-        out.push(text[i..a])
+        if i > 0 { put_piece(mut out, text[i..a].clone()) } else { out.push(text[i..a]) }
         if a >= text.len() { return .Some(out) }
         let e = scan(text, a + 4, ')', ')', ')')
         let inside = text[a + 4..e].clone()
         let comma = scan(inside, 0, ',', ',', ',')
-        let name = inside[0..comma].trim()
-        let v = find_var(all, at, name)
-        let raw: str = if v is .Some(t) && t.trim().len() > 0 { t.clone() } else if comma < inside.len() { inside[comma + 1..].trim() } else { return .None }
+        let v = find_var(all, at, inside[0..comma].trim())
+        // An empty value is one too: `--a: ;`. Pages fill lists with such.
+        let raw: str = if v is .Some(t) { t.clone() } else if comma < inside.len() { inside[comma + 1..].trim() } else { return .None }
         let .Some(done) = substitute(all, at, raw, depth + 1) else { return .None }
-        out.push(done)
+        put_piece(mut out, done.trim())
         i = e + 1
         if i >= text.len() { return .Some(out) }
+        a = next_var(text, i)
     }
 }
 
@@ -476,7 +524,8 @@ priv fn read_repeat(a: str, b: str) -> (u8, u8) {
 }
 priv fn repeat_kind(s: str) -> u8 { match s { "no-repeat" => 1, "round" => 2, "space" => 3, _ => 0 } }
 priv fn is_repeat(s: str) -> bool { s == "repeat" || s == "repeat-x" || s == "repeat-y" || s == "no-repeat" || s == "round" || s == "space" }
-priv fn box_kind(s: str) -> u8 { match s { "padding-box" => 1, "content-box" => 2, "text" => 3, _ => 0 } }
+priv fn box_kind(s: str) -> u8 { match s { "padding-box" => 1, "content-box" | "fill-box" => 2, "text" => 3, "view-box" => 4, _ => 0 } }
+priv fn mode_kind(s: str) -> u8 { match s { "alpha" => 1, "luminance" => 2, _ => 0 } }
 priv fn read_size(s: str, u: Units) -> Size {
     if s == "cover" { return Size { fit: 1, w: auto(), h: auto() } }
     if s == "contain" { return Size { fit: 2, w: auto(), h: auto() } }
@@ -497,7 +546,7 @@ pub fn read_backs(s: str, u: Units, mut b: Backs, mask: bool) -> kilat.gfx.Color
         let rep: (u8, u8) = (0, 0)
         let boxes: Vec<u8> = []
         let after = false
-        let join: u8 = 0
+        let (join, mode): (u8, u8) = (0, 0)
         let w = pieces(slashed(one))
         let i: u64 = 0
         while i < w.len() {
@@ -515,9 +564,9 @@ pub fn read_backs(s: str, u: Units, mut b: Backs, mask: bool) -> kilat.gfx.Color
                 if two { i += 1 }
                 continue
             }
-            if x == "border-box" || x == "padding-box" || x == "content-box" || x == "text" { boxes.push(box_kind(x)); continue }
-            if x == "luminance" { b.luma = true; continue }
-            if x == "alpha" || x == "match-source" || x == "scroll" || x == "fixed" || x == "local" || x == "add" || x == "none" { continue }
+            if x == "border-box" || x == "padding-box" || x == "content-box" || x == "text" || (mask && (x == "fill-box" || x == "stroke-box" || x == "view-box")) { boxes.push(box_kind(x)); continue }
+            if x == "luminance" || x == "alpha" || x == "match-source" { mode = mode_kind(x); continue }
+            if x == "scroll" || x == "fixed" || x == "local" || x == "add" || x == "none" { continue }
             if mask && (x == "exclude" || x == "intersect" || x == "subtract") { join = join_kind(x); continue }
             let g = read_image(x, u)
             if g != .None { img = g; continue }
@@ -531,6 +580,7 @@ pub fn read_backs(s: str, u: Units, mut b: Backs, mask: bool) -> kilat.gfx.Color
         b.origins.push(if boxes.len() > 0 { boxes[0] } else if mask { 0 } else { 1 })
         b.clips.push(if boxes.len() > 1 { boxes[1] } else if boxes.len() > 0 { boxes[0] } else { 0 })
         b.joins.push(join)
+        b.modes.push(mode)
     }
     color
 }
@@ -679,7 +729,8 @@ priv fn font_size(s: str, up: f32, u: Units) -> f32 {
     match s {
         "xx-small" => 9.0, "x-small" => 10.0, "small" => 13.0, "medium" => 16.0, "large" => 18.0, "x-large" => 24.0, "xx-large" => 32.0, "xxx-large" => 48.0
         "larger" => up * 1.2, "smaller" => up / 1.2
-        _ => if read_len(s, Units { em: up, ..u }) is .Some(l) { l.of(up) } else { up }
+        // Chrome sets no text larger than this.
+        _ => if read_len(s, Units { em: up, ..u }) is .Some(l) { std.f32.min(l.of(up), 10000.0) } else { up }
     }
 }
 /// Whether a size is a length of its own. What is measured by the parent's is so when that one is.
@@ -696,18 +747,28 @@ pub fn put_pitch(mut t: Inh, up: Inh) {
 }
 priv fn is_pitched(t: Inh) -> bool { t.families.len() == 1 && t.families[0] == "monospace" }
 /// The `font` shorthand. The size goes into `t.size` against the parent's size `up`.
+priv fn wide_word(s: str) -> Option<f32> { match s { "ultra-condensed" => .Some(50.0), "extra-condensed" => .Some(62.5), "condensed" => .Some(75.0), "semi-condensed" => .Some(87.5), "semi-expanded" => .Some(112.5), "expanded" => .Some(125.0), "extra-expanded" => .Some(150.0), "ultra-expanded" => .Some(200.0), _ => .None } }
 priv fn put_font(mut t: Inh, s: str, up: f32, u: Units) {
     let w = pieces(slashed(s))
+    // What it does not name starts again, also what it has no word for.
     t.italic = false
     t.weight = 400.0
     t.line_kind = 0
+    t.stretch = 100.0
+    t.features = []
+    t.variants = []
+    t.variations = []
+    t.x_high = 0.0
+    t.emoji = 0
+    t.kern = true
     let i: u64 = 0
     while i < w.len() {
         let x = w[i].clone()
         i += 1
         if x == "italic" || x == "oblique" { t.italic = true; continue }
-        if x == "small-caps" { t.features.push(("smcp", 1)); continue }
+        if x == "small-caps" { t.variants.push(("smcp", 1)); continue }
         if x == "normal" { continue }
+        if wide_word(x) is .Some(v) { t.stretch = v; continue }
         if x == "bold" || x == "bolder" || x == "lighter" || (i < w.len() && w[i] != "/" && read_dim_bare(x)) { put_weight(mut t, x, 400.0); continue }
         t.size = font_size(x, up, u)
         t.sized = by_length(x, t.sized)
@@ -776,7 +837,7 @@ pub fn apply_early(mut st: Style, prop: str, s: str, up: Inh, u: Units) -> bool 
         "font-weight" => put_weight(mut st.inh, s, up.weight)
         // Chrome slants only from 14 degrees on.
         "font-style" => st.inh.italic = if s.starts_with("oblique ") { num_or(s[8..].clone(), u, 14.0) >= 14.0 } else { s != "normal" }
-        "font-stretch" => st.inh.stretch = match s { "condensed" => 75.0, "expanded" => 125.0, "semi-condensed" => 87.5, "semi-expanded" => 112.5, "extra-condensed" => 62.5, "ultra-condensed" => 50.0, "normal" => 100.0, _ => 100.0 * num_or(s, u, 1.0) }
+        "font-stretch" => st.inh.stretch = if s == "normal" { 100.0 } else { wide_word(s) ?? 100.0 * num_or(s, u, 1.0) }
         "direction" => st.inh.rtl = s == "rtl"
         "accent-color" => st.inh.accent = if read_color(s) is .Some(c) { Option<kilat.gfx.Color>.Some(solid(c, up.color)) } else { .None }
         "writing-mode" => st.inh.mode = match s { "vertical-rl" | "tb-rl" | "tb" => 1, "vertical-lr" => 2, "sideways-rl" => 3, "sideways-lr" => 4, _ => 0 }
@@ -816,7 +877,7 @@ priv fn read_sign(s: str) -> str {
 }
 
 /// `safe center end` is two places, not three words.
-priv fn both_ways(s: str) -> [str; 2] {
+pub fn both_ways(s: str) -> [str; 2] {
     let out: Vec<str> = []
     let mark: str = ""
     for w in words(s) { if w == "safe" || w == "unsafe" || w == "first" || w == "last" { mark = "$w " } else { out.push("$mark$w"); mark = "" } }
@@ -898,9 +959,9 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
         "max-width" => st.max_w = len_or(s, u, Len { kind: NOTHING })
         "max-height" => st.max_h = len_or(s, u, Len { kind: NOTHING })
         "box-sizing" => st.border_box = s == "border-box"
-        "overflow" => { let w = sides(s); st.clip_x = w[0] != "visible"; st.clip_y = w[1] != "visible" }
-        "overflow-x" => st.clip_x = s != "visible"
-        "overflow-y" => st.clip_y = s != "visible"
+        "overflow" => { let w = sides(s); st.clip_x = w[0] != "visible"; st.clip_y = w[1] != "visible"; st.shows = !st.clip_x && !st.clip_y }
+        "overflow-x" => { st.clip_x = s != "visible"; if st.clip_x { st.shows = false } }
+        "overflow-y" => { st.clip_y = s != "visible"; if st.clip_y { st.shows = false } }
         "flex" => put_flex(mut st, s, u)
         "flex-direction" => { st.row = s.starts_with("row"); st.backward = s.ends_with("reverse") }
         "flex-wrap" => st.flex_wrap = match s { "wrap" => 1, "wrap-reverse" => 2, _ => 0 }
@@ -973,19 +1034,21 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
         "text-box" => { st.trim = if s == "normal" { 0 } else { read_trim(s) }; if s != "normal" && st.trim == 0 { st.trim = 3 }; put_edge(mut st.inh, s) }
         "isolation" => st.isolate = s == "isolate"
         "will-change" => {
-            st.will = false; st.will_hold = 0; st.will_move = false; st.will_fade = false
+            st.will = false; st.will_hold = 0; st.will_move = false; st.will_ride = false; st.will_fade = false; st.will_film = false
             for x in split(s, ',') {
                 match if x.starts_with("-webkit-") { x[8..].clone() } else { x.clone() } {
-                    // Only the word `transform` gives a layer of its own.
                     "transform" => { st.will = true; st.will_hold = 2; st.will_move = true }
-                    "translate" | "rotate" | "scale" | "perspective" | "offset-path" | "offset-position" | "transform-style" | "contain" => { st.will = true; st.will_hold = 2 }
-                    "filter" | "backdrop-filter" => { st.will = true; st.will_hold = 2; st.will_fade = true }
+                    "translate" | "rotate" | "scale" | "perspective" => { st.will = true; st.will_hold = 2; st.will_ride = true }
+                    "offset-path" | "offset-position" | "transform-style" | "contain" => { st.will = true; st.will_hold = 2 }
+                    "filter" | "backdrop-filter" => { st.will = true; st.will_hold = 2; st.will_fade = true; st.will_film = true }
                     "opacity" => { st.will = true; st.will_fade = true }
                     "position" => { st.will = true; if st.will_hold == 0 { st.will_hold = 1 } }
                     "clip-path" | "mask" | "mask-image" | "mix-blend-mode" | "isolation" | "box-reflect" | "view-transition-name" => st.will = true
                     _ => {}
                 }
             }
+            // What will change its contents gets no layer.
+            if split(s, ',').contains("contents") { st.will_move = false; st.will_ride = false; st.will_fade = false }
         }
         "background" => st.bg = read_backs(s, u, mut st.backs, false)
         "background-color" => st.bg = read_color(s) ?? rgba(0.0, 0.0, 0.0, 0.0)
@@ -1013,6 +1076,8 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
             st.valign = match s { "baseline" => 0, "top" => 2, "bottom" => 3, "middle" => 4, "text-top" => 5, "text-bottom" => 6, "sub" => 7, "super" => 8, _ => 1 }
             if st.valign == 1 { st.raise = len_or(s, u, z) }
         }
+        "baseline-shift" => { st.rise = match s { "baseline" => 0, "sub" => 1, "super" => 2, _ => 3 }; if st.rise == 3 { st.rise_by = len_or(s, u, z) } }
+        "alignment-baseline" => st.sits = line_of_font(s)
         "text-decoration" | "text-decoration-line" => {
             st.deco = (if s.contains("underline") { 1u8 } else { 0 }) | (if s.contains("overline") { 2u8 } else { 0 }) | (if s.contains("line-through") { 4u8 } else { 0 })
             if prop == "text-decoration" {
@@ -1101,7 +1166,7 @@ pub fn flow_side(t: Inh, inline: bool, end: bool) -> u64 {
     if inline { return if (end != t.rtl) != (t.mode == 4) { 2 } else { 0 } }
     if end == (t.mode == 2 || t.mode == 4) { 1 } else { 3 }
 }
-priv const SIDES: [str; 4] = ["top", "right", "bottom", "left"]
+pub const SIDES: [str; 4] = ["top", "right", "bottom", "left"]
 /// The properties named after the flow of the text: `margin-inline-start`, `border-start-end-radius`, `block-size` and so on.
 priv fn put_logical(mut st: Style, prop: str, s: str, u: Units) -> bool {
     let up = st.inh.mode != 0
@@ -1186,6 +1251,16 @@ pub fn call_own(sh: Sheet, all: Vec<Vars>, at: u32, text: str, depth: u32) -> st
     }
     out
 }
+/// What a word of `font-variant` asks a font for.
+pub fn variant_tags(w: str) -> Vec<(str, u32)> {
+    match w {
+        "tabular-nums" => [("tnum", 1)], "proportional-nums" => [("pnum", 1)], "lining-nums" => [("lnum", 1)], "oldstyle-nums" => [("onum", 1)], "slashed-zero" => [("zero", 1)], "ordinal" => [("ordn", 1)], "diagonal-fractions" => [("frac", 1)], "stacked-fractions" => [("afrc", 1)]
+        "small-caps" | "petite-caps" => [("smcp", 1)], "all-small-caps" | "all-petite-caps" => [("smcp", 1), ("c2sc", 1)], "unicase" => [("unic", 1)]
+        "common-ligatures" => [("liga", 1), ("clig", 1)], "no-common-ligatures" => [("liga", 0), ("clig", 0)], "contextual" => [("calt", 1)], "no-contextual" => [("calt", 0)], "discretionary-ligatures" => [("dlig", 1)], "historical-ligatures" => [("hlig", 1)]
+        "none" => [("liga", 0), ("clig", 0), ("calt", 0)]
+        _ => []
+    }
+}
 priv fn read_trim(s: str) -> u8 { if s.contains("trim-both") { 3 } else if s.contains("trim-start") { 1 } else if s.contains("trim-end") { 2 } else { 0 } }
 priv fn put_edge(mut t: Inh, s: str) {
     t.edge_up = if s.contains("cap") { 1 } else if words(s).contains("ex") { 2 } else { 0 }
@@ -1240,6 +1315,8 @@ priv fn put_grid(mut st: Style, s: str, u: Units) {
     if p.len() > 1 { read_tracks(p[1], u, mut st.cols) }
 }
 
+/// 0 nothing said, 7 the baseline, 1 middle, 2 central, 3 hanging, 4 the lower edge, 5 mathematical, 6 the upper edge.
+priv fn line_of_font(s: str) -> u8 { match s { "middle" => 1, "central" => 2, "hanging" => 3, "text-after-edge" | "after-edge" | "ideographic" => 4, "mathematical" => 5, "text-before-edge" | "before-edge" => 6, "alphabetic" => 7, _ => 0 } }
 priv fn put_back(mut b: Backs, what: str, s: str, u: Units) {
     let v = split(s, ',')
     // A list with a hole in it says nothing.
@@ -1255,7 +1332,7 @@ priv fn put_back(mut b: Backs, what: str, s: str, u: Units) {
         "clip" => { b.clips = []; for x in v { b.clips.push(box_kind(x)) } }
         "blend-mode" => { b.blends = []; for x in v { b.blends.push(read_blend(x)) } }
         "composite" => { b.joins = []; for x in v { b.joins.push(join_kind(x)) } }
-        "mode" => b.luma = s == "luminance"
+        "mode" => { b.modes = []; for x in v { b.modes.push(mode_kind(x)) } }
         _ => ()
     }
 }
@@ -1269,7 +1346,7 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
         "word-spacing" => t.word = len_or(s, u, z).of(u.em)
         "text-align-last" => t.align_last = match s { "left" => .Left, "right" => .Right, "center" => .Center, "start" => .Start, "end" => .End, "justify" => .Stretch, _ => .Auto }
         "tab-size" => { t.tab_px = !is_plain_number(s); t.tab = if t.tab_px { len_or(s, u, Len {}).px } else { number(s) } }
-        "text-underline-position" => t.low_line = s.contains("under")
+        "text-underline-position" => { t.low_line = s.contains("under"); t.font_line = s.contains("from-font") }
         "line-break" => t.word_break = if s == "anywhere" { 1 } else { 0 }
         "text-align" => t.align = match s { "left" => .Left, "right" => .Right, "center" | "-webkit-center" => .Center, "end" => .End, "justify" => .Stretch, _ => .Start }
         "text-transform" => t.case = match s { "uppercase" => 1, "lowercase" => 2, "capitalize" => 3, _ => 0 }
@@ -1309,14 +1386,9 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
         "font-size-adjust" => t.x_high = if s == "none" { 0.0 } else { let w = words(s); number(w[w.len() - 1]) }
         "font-variation-settings" => { t.variations = []; for f in split(s, ',') { if f.byte(0) == '"' || f.byte(0) == '\'' { let w = pieces(f); t.variations.push((unquote(w[0]), if w.len() > 1 { num_or(w[1], u, 0.0) } else { 0.0 })) } } }
         "font-variant-numeric" | "font-variant" | "font-variant-ligatures" | "font-variant-caps" => {
-            for w in words(s) {
-                match w {
-                    "tabular-nums" => t.features.push(("tnum", 1)), "proportional-nums" => t.features.push(("pnum", 1)), "lining-nums" => t.features.push(("lnum", 1)), "oldstyle-nums" => t.features.push(("onum", 1))
-                    "slashed-zero" => t.features.push(("zero", 1)), "ordinal" => t.features.push(("ordn", 1)), "small-caps" | "petite-caps" => t.features.push(("smcp", 1)), "all-small-caps" | "all-petite-caps" => { t.features.push(("smcp", 1)); t.features.push(("c2sc", 1)) }, "unicase" => t.features.push(("unic", 1)), "diagonal-fractions" => t.features.push(("frac", 1))
-                    "no-common-ligatures" | "none" => { t.features.push(("liga", 0)); t.features.push(("clig", 0)) }
-                    _ => ()
-                }
-            }
+            let mine = match prop { "font-variant-numeric" => " tnum pnum lnum onum zero ordn frac afrc ", "font-variant-ligatures" => " liga clig calt dlig hlig ", "font-variant-caps" => " smcp c2sc unic ", _ => "" }
+            t.variants.retain { x => mine != "" && !mine.contains(" ${x.0} ") }
+            for w in words(s) { for x in variant_tags(w) { t.variants.push((x.0.clone(), x.1)) } }
         }
         "font-kilat-framed" => { t.framed = true; t.rough = true }
         "quotes" => t.quotes = if lower(s) == "auto" { "" } else { s.clone() }
@@ -1346,7 +1418,7 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
         "fill-rule" => t.fill_odd = s == "evenodd"
         "clip-rule" => t.clip_odd = s == "evenodd"
         "text-anchor" => t.anchor = match s { "middle" => 1, "end" => 2, _ => 0 }
-        "dominant-baseline" | "alignment-baseline" => t.baseline = match s { "middle" => 1, "central" => 2, "hanging" | "text-before-edge" => 3, "text-after-edge" | "ideographic" => 4, _ => 0 }
+        "dominant-baseline" => t.baseline = line_of_font(s)
         "color-interpolation-filters" => t.filter_srgb = s == "sRGB" || s == "srgb"
         "image-rendering" => t.pixelated = s == "pixelated" || s == "crisp-edges"
         "list-style" => { t.list = "disc"; t.list_inside = false; for w in pieces(s) { if w == "inside" { t.list_inside = true } else if w != "outside" && !w.starts_with("url(") { t.list = w.clone() } } }
@@ -1363,7 +1435,10 @@ priv fn take_side(mut st: Style, from: Style, k: u64) { st.border[k] = from.bord
 pub fn take(mut st: Style, from: Style, prop: str) {
     match prop {
         "color" => st.inh.color = from.inh.color
-        "font" => { st.inh.families = from.inh.families.clone(); st.inh.size = from.inh.size; st.inh.weight = from.inh.weight; st.inh.italic = from.inh.italic; st.inh.line_kind = from.inh.line_kind; st.inh.line = from.inh.line }
+        "font" => {
+            st.inh.families = from.inh.families.clone(); st.inh.size = from.inh.size; st.inh.weight = from.inh.weight; st.inh.italic = from.inh.italic; st.inh.line_kind = from.inh.line_kind; st.inh.line = from.inh.line
+            st.inh.stretch = from.inh.stretch; st.inh.features = from.inh.features.clone(); st.inh.variants = from.inh.variants.clone(); st.inh.variations = from.inh.variations.clone(); st.inh.x_high = from.inh.x_high; st.inh.emoji = from.inh.emoji; st.inh.kern = from.inh.kern
+        }
         "font-size" => st.inh.size = from.inh.size
         "font-family" => st.inh.families = from.inh.families.clone()
         "font-weight" => st.inh.weight = from.inh.weight
@@ -1398,7 +1473,7 @@ pub fn take(mut st: Style, from: Style, prop: str) {
         "margin" => st.margin = from.margin
         "padding" => st.padding = from.padding
         "z-index" => st.z = from.z
-        "overflow" => { st.clip_x = from.clip_x; st.clip_y = from.clip_y }
+        "overflow" => { st.clip_x = from.clip_x; st.clip_y = from.clip_y; st.shows = from.shows }
         "clip-path" => st.clip = from.clip.clone()
         "animation" => st.anims = from.anims.clone()
         "top" => st.inset[0] = from.inset[0]
@@ -1454,6 +1529,8 @@ pub fn take(mut st: Style, from: Style, prop: str) {
         "mix-blend-mode" => st.blend = from.blend
         "text-decoration" => { st.deco = from.deco; st.deco_c = from.deco_c; st.deco_line = from.deco_line; st.deco_w = from.deco_w }
         "vertical-align" => { st.valign = from.valign; st.raise = from.raise }
+        "baseline-shift" => { st.rise = from.rise; st.rise_by = from.rise_by }
+        "alignment-baseline" => st.sits = from.sits
         "content" => st.content = from.content.clone()
         "mask" => st.mask = from.mask.clone()
         "background-repeat" => st.backs.repeats = from.backs.repeats.clone()
@@ -1469,7 +1546,8 @@ pub fn take(mut st: Style, from: Style, prop: str) {
         "text-wrap" => { st.inh.wrap = from.inh.wrap; st.inh.balance = from.inh.balance }
         "list-style" => { st.inh.list = from.inh.list.clone(); st.inh.list_inside = from.inh.list_inside }
         "list-style-type" => st.inh.list = from.inh.list.clone()
-        "font-feature-settings" | "font-variant" | "font-variant-numeric" => st.inh.features = from.inh.features.clone()
+        "font-feature-settings" => st.inh.features = from.inh.features.clone()
+        "font-variant" | "font-variant-numeric" | "font-variant-ligatures" | "font-variant-caps" => st.inh.variants = from.inh.variants.clone()
         "font-variation-settings" => st.inh.variations = from.inh.variations.clone()
         _ => ()
     }
@@ -1477,27 +1555,28 @@ pub fn take(mut st: Style, from: Style, prop: str) {
 
 // Mixing two values as text, for keyframes
 
-/// A number the way scripts print it: no trailing `.0`.
+/// A number the way scripts print it: no trailing `.0`, and an exponent only below a millionth.
 pub fn show(v: f64) -> str {
-    if v == std.f64.trunc(v) && std.f64.abs(v) < 1e15 { "${v.to_i64()}" } else { "$v" }
+    if v == std.f64.trunc(v) && std.f64.abs(v) < 1e15 { return "${v.to_i64()}" }
+    let s: str = "$v"
+    let .Some(cut) = (try std.text.find(s, "e-")).ok() else { return s }
+    if std.f64.abs(v) < 0.000001 { return s }
+    let digits: str = s[0..cut].clone().replace(".", "").replace("-", "")
+    if digits.ends_with("0") { digits = digits[0..digits.len() - 1].clone() }
+    for _ in 1..number(s[cut + 2..].clone()).to_u64() { digits = "0$digits" }
+    "${if v < 0.0 { "-" } else { "" }}0.$digits"
 }
 
 priv fn color_text(c: kilat.gfx.Color) -> str { "rgba(${c.r * 255.0} ${c.g * 255.0} ${c.b * 255.0} / ${c.a})" }
-priv fn mix_color(a: kilat.gfx.Color, b: kilat.gfx.Color, t: f32) -> kilat.gfx.Color {
-    let alpha = a.a + (b.a - a.a) * t
-    if alpha <= 0.0 { return rgba(0.0, 0.0, 0.0, 0.0) }
-    let (p, q) = (a.a * (1.0 - t) / alpha, b.a * t / alpha)
-    rgba(a.r * p + b.r * q, a.g * p + b.g * q, a.b * p + b.b * q, alpha)
-}
 
 /// `a` moved toward `b` by `t`. Values of the same shape blend number by number; others flip halfway.
 pub fn mix_text(a: str, b: str, t: f32) -> str {
     if a == b { return a.clone() }
-    if read_wide(a) is .Some(x) && read_wide(b) is .Some(y) {
-        let old = is_old(a) && is_old(b)
+    if read_dye(a, Dye {}) is .Some(x) && read_dye(b, Dye {}) is .Some(y) {
         // What `currentcolor` stands for is known later.
-        if ink_at(a, 0) is .Some(_) || ink_at(b, 0) is .Some(_) { return "color-mix(in ${if old { "srgb" } else { "oklab" }}, $a ${(1.0 - t) * 100.0}%, $b ${t * 100.0}%)" }
-        return color_text(if old { mix_color(x, y, t) } else { mix_in(Mixing { space: 2 }, x, y, t) })
+        if ink_at(a, 0) is .Some(_) || ink_at(b, 0) is .Some(_) { return "between-keys($a, $b, $t)" }
+        let d = halfway(x, y, t.to_f64())
+        return if d.is_old() { color_text(d.raw()) } else { d.text() }
     }
     let half: str = if t < 0.5 { a.clone() } else { b.clone() }
     let (la, lb) = (split(a, ','), split(b, ','))
@@ -1805,12 +1884,11 @@ priv fn own_value(own: [Decl], st: Style, name: str) -> str {
     let now = st.inh.color
     match name {
         "opacity" => tidy(st.opacity)
-        "background-color" => color_text(solid(st.bg, now))
-        "color" => color_text(now)
-        "border-color" | "border-top-color" => color_text(solid(st.edge[0], now))
-        "border-right-color" => color_text(solid(st.edge[1], now))
-        "border-bottom-color" => color_text(solid(st.edge[2], now))
-        "border-left-color" => color_text(solid(st.edge[3], now))
+        "color" | "background-color" | "border-color" | "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" => {
+            let c = match name { "color" => now, "background-color" => solid(st.bg, now), "border-right-color" => solid(st.edge[1], now), "border-bottom-color" => solid(st.edge[2], now), "border-left-color" => solid(st.edge[3], now), _ => solid(st.edge[0], now) }
+            // The space it is written in decides how it mixes.
+            if declared(own, if name == "color" { "color" } else if name == "background-color" { "background" } else { "border" }, c, dye_of(now)) is .Some(d) { d.text() } else { color_text(c) }
+        }
         "width" => len_text(st.w)
         "height" => len_text(st.h)
         "top" => len_text(st.inset[0])
@@ -2230,7 +2308,7 @@ test "shorthands land in the right fields" {
     assert st.border[2] == 2.0 && st.line[0] == 1
     apply(mut st, "border-radius", "10px 20px / 5px", u)
     assert st.radius[0].px == 10.0 && st.radius[1].px == 5.0 && st.radius[2].px == 20.0
-    assert mix_text("#000", "currentcolor", 0.25) == "color-mix(in srgb, #000 75.0%, currentcolor 25.0%)" && mix_text("oklch(1 0 0)", "red", 0.5).starts_with("rgba(")
+    assert mix_text("#000", "currentcolor", 0.25) == "between-keys(#000, currentcolor, 0.25)" && mix_text("oklch(1 0 0)", "red", 0.5).starts_with("oklab(") && mix_text("#000", "red", 0.5).starts_with("rgba(")
     assert mix_text("translate(0px, 10px) rotate(0deg)", "translate(10px, 20px) rotate(90deg)", 0.5) == "translate(5px, 15px) rotate(45deg)"
 }
 priv fn is_solid(s: str) -> bool { let t = lower(s); t.contains("3d(") || t.contains("translatez(") || t.contains("rotatex(") || t.contains("rotatey(") || t.contains("scalez(") }

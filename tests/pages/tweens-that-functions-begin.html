@@ -1,0 +1,18 @@
+<!-- at 1.5 played -->
+<!-- Functions in a timeline that start something outside of it: a tween on GSAP's own clock, or a timer. It begins in the frame that calls the function, so a process that jumps over that frame has to stop there. The picture is frame 45 of a render of HyperFrames. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>body{margin:0}#root{position:relative;width:500px;height:230px;overflow:hidden;background:#fff}#root div{position:absolute;left:0;width:24px;height:24px;background:#e4572e}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="500" data-height="230">
+<div id="a" style="top:4px"></div><div id="b" style="top:34px"></div><div id="c" style="top:64px"></div><div id="d" style="top:94px"></div><div id="e" style="top:124px"></div><div id="f" style="top:154px"></div><div id="g" style="top:184px"></div></div>
+<script>
+const $ = id => document.getElementById(id), tl = gsap.timeline({ paused: true }), line = { ease: 'none' };
+const go = id => () => { gsap.to(id, { x: '+=400', duration: 2, ...line }); };
+tl.to('#a', { x: 50, duration: .5, ...line, onComplete: go('#a') }, 0);
+tl.to('#b', { rotation: 45, duration: .3, ...line, onStart: go('#b') }, .4);
+tl.call(go('#c'), [], .7);
+tl.add(go('#d'), .85);
+tl.add(gsap.timeline({ onComplete: go('#e') }).to('#e', { x: 30, duration: .3, ...line }).to('#e', { x: 60, duration: .2, ...line }), .2);
+tl.to('#f', { x: 40, duration: .2, repeat: 3, yoyo: true, ...line, onComplete: go('#f') }, .1);
+tl.call(() => setTimeout(() => { $('g').style.left = '200px'; }, 500), [], .8);
+tl.set('#root', { opacity: 1 }, 2);
+window.__timelines = { main: tl };
+</script></body></html>

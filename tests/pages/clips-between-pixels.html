@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- Where a clip cuts between two pixels: at the nearest whole ones when all its sides lie within an eighth of them, else in steps of a quarter row.
+     Clips with nothing drawn between them are one clip. Every column lies a 16th of a pixel further to the right and a 32nd further down. -->
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#fff}
+#r{position:relative;width:960px;height:560px;background:#fff}
+.b{position:absolute;width:40px;height:30px}
+.b *{position:absolute}
+.o{overflow:hidden}
+.b .o{inset:0}
+.b i{inset:-9px;background:#000}
+svg,canvas{position:absolute;left:0;top:0}
+.b svg{width:40px;height:30px}
+</style></head><body><div id="r" data-composition-id="c" data-start="0" data-duration="1" data-width="960" data-height="560"></div><script>
+const r = document.getElementById('r'); let s = ''
+const cells = [
+  ['o', '<i></i>'],
+  ['', '<div class="o" style="clip-path:inset(3px 4px)"><i></i></div>'],
+  ['o', '<div class="o"><i></i></div>'],
+  ['o', '<div class="o" style="border-radius:6px"><i></i></div>'],
+  ['o', '<b style="inset:-5px;background:#8cf"></b><div class="o"><i></i></div>'],
+  ['o', '<div class="o" style="inset:3px 0 0 3px"><div class="o" style="inset:0 3px 3px 0"><i></i></div></div><b style="left:0;top:0;width:2px;height:2px;background:red"></b>'],
+  ['', '<svg><rect x="-5" y="-5" width="60" height="50"/></svg>'],
+  ['', '<svg viewBox="0 0 80 60"><rect width="80" height="60"/></svg>'],
+  ['', '<svg><svg width="40" height="30"><rect width="50" height="50"/></svg></svg>'],
+  ['', '<svg><svg width="40" height="30" viewBox="0 0 20 15"><rect width="50" height="50"/></svg></svg>'],
+]
+cells.forEach(([k, q], y) => { for (let x = 0; x < 16; x++) s += `<div class="b ${k}" style="left:${x * 60 + 6}px;top:${y * 50 + 6}px;transform:translate(${x / 16}px,${x / 32}px)">${q}</div>` })
+r.innerHTML = s + '<canvas id="c" width="960" height="560"></canvas>'
+const c = document.getElementById('c').getContext('2d')
+for (let x = 0; x < 16; x++) {
+  c.save(); c.beginPath(); c.rect(x * 60 + 6 + x / 16, 506 + x / 32, 40, 30); c.clip()
+  c.fillRect(x * 60, 500, 60, 50); c.restore()
+}
+</script></body></html>

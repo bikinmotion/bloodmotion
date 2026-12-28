@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Colors outside of sRGB that let light through. Chrome dims such a color by its alpha before it cuts it, so a channel above one still counts. Below zero nothing is left of it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; }
+  #root { position: relative; width: 860px; height: 520px; overflow: hidden; background: linear-gradient(#fff 0 130px, #888 130px 260px, #223 260px 390px, #e33 390px); }
+  .row { position: absolute; left: 10px; display: flex; gap: 10px; }
+  .row div { box-sizing: border-box; width: 48px; height: 48px; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="860" data-height="520"></div>
+<script>
+  const solid = ['color(srgb 1.4 -.5 .2 / .5)', 'color(srgb 1.4 -.5 .2)', 'color(display-p3 1 .5 0 / 50%)', 'color(display-p3 0 1 0 / .3)', 'oklch(.7 .25 150 / .5)', 'oklch(.705 .213 47.604 / .5)', 'oklch(.852 .199 91.936 / .2)', 'color-mix(in oklab, oklch(.705 .213 47.604) 40%, transparent)', 'oklch(.6 .3 260 / .8)'];
+  const other = [`border: 12px solid ${solid[0]}`, `box-shadow: 0 0 12px ${solid[0]}; width: 30px; margin: 0 9px`, `border-radius: 20px; background: ${solid[3]}`, `font: 40px sans-serif; color: ${solid[2]}`, `background: ${solid[8]}; opacity: .5`];
+  const ramps = [`${solid[0]}, ${solid[3]}`, `${solid[2]}, transparent`, `${solid[1]}, ${solid[8]}`];
+  const row = top => { const r = document.createElement('div'); r.className = 'row'; r.style.top = top + 'px'; document.getElementById('root').append(r); return r; };
+  const put = (r, css) => { const d = document.createElement('div'); d.style.cssText = css; r.append(d); return d; };
+  for (let y = 0; y < 4; y++) {
+    const r = row(y * 130 + 10), q = row(y * 130 + 70);
+    for (const v of solid) put(r, `background: ${v}`);
+    for (const v of other) put(r, v).textContent = v.startsWith('font') ? 'A' : '';
+    for (const v of ramps) put(q, `width: 200px; background: linear-gradient(90deg, ${v})`);
+  }
+  window.__timelines = window.__timelines || {};
+</script>
+</body>
+</html>

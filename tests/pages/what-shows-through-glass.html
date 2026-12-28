@@ -1,0 +1,19 @@
+<!DOCTYPE html><!-- at 0 --><html><head><meta charset="utf-8"><title>What shows through glass that fades, is masked, holds ink, or is larger than what cuts it</title><style>
+body{margin:0;background:#fff}#root{position:relative;width:900px;height:512px;overflow:hidden;background:repeating-linear-gradient(45deg,#fff 0 12px,#9cf 12px 24px)}
+.c{position:absolute;width:128px;height:96px;overflow:hidden;background:#fff}i,b,u{position:absolute}i{top:0;width:2px;height:96px}u{left:20px;top:30px;width:60px;height:24px;background:#fff}b{inset:8px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="512"></div><script>
+// The browser's compositor fades the ground behind an element in floats, takes a mask as the coverage of a picture, and mirrors the ground at the edges of the element, not at those of what cuts it.
+const even = a => `mask-image:linear-gradient(rgba(0,0,0,${a}),rgba(0,0,0,${a}))`, blur = n => `backdrop-filter:blur(${n}px)`, root = document.getElementById('root');
+[...[.9, .7, .5, .25].map(o => `backdrop-filter:brightness(1);opacity:${o}`), blur(7), blur(7) + ';opacity:.6',
+  ...[.9, .5, .2].map(a => `backdrop-filter:invert(1);${even(a)}`), blur(4) + ';mask-image:linear-gradient(90deg,transparent,#000);opacity:.6',
+  blur(6) + ';background:rgba(255,255,255,.27)', blur(6) + ';background:rgba(200,30,90,.5);opacity:.5', blur(6) + ';background:rgba(255,255,255,.27);' + even(.6),
+  blur(8) + ';inset:-24px', blur(8) + ';inset:-24px;opacity:.5', blur(8) + ';inset:8px -30px 8px 40px',
+  'backdrop-filter:blur(6px) saturate(1.8);border-radius:16px;opacity:.75', blur(6) + ';border-radius:16px;box-shadow:0 0 0 1px #fff8,0 6px 14px #0006;opacity:.5',
+  blur(6) + ';background:linear-gradient(#fff6,#fff0);opacity:.4', blur(6) + ';will-change:opacity;opacity:.35;background:#1238'].forEach((style, i) => {
+  const cell = document.createElement('div'); cell.className = 'c'; cell.style.left = 20 + i % 5 * 174 + 'px'; cell.style.top = 20 + Math.floor(i / 5) * 116 + 'px';
+  if (i == 15) cell.style.borderRadius = '20px';
+  for (let v = 0; v < 64; v++) { const s = document.createElement('i'); s.style.cssText = `left:${v * 2}px;background:rgb(${v * 4},${255 - v * 3},${v * 37 % 256})`; cell.append(s); }
+  const glass = document.createElement('b'); glass.style.cssText = style; cell.append(document.createElement('u'), glass); root.append(cell);
+});
+window.__timelines = {};
+</script></body></html>

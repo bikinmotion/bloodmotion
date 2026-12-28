@@ -208,6 +208,8 @@ pub fn Layout.build_node(mut l: Layout, d: Doc, mut c: Cascade, nat: Natural, n:
     let tag = d.nodes[at].tag.clone()
     if contents { l.build_kids(d, mut c, nat, n, parent); return NONE }
     if tag == "br" { return l.add(parent, Bx { node: n, style: sid, kind: .Break }) }
+    // A place where a word may break is a letter without a width.
+    if tag == "wbr" { let b = l.add(parent, Bx { node: n, style: sid, kind: .Inline }); l.of[at] = b; let _ = l.add(b, Bx { node: n, style: sid, kind: .Text, text: std.text.from_scalar(0x200b) }); return b }
     let out = place == .Absolute || place == .Fixed
     if is_picture(tag) && !d.has(n, "kilat-host") {
         if is_torn(d, nat, n) { if l.build_torn(d, mut c, n, parent, sid) is .Some(b) { l.of[at] = b; return b } }
@@ -259,7 +261,7 @@ pub fn Layout.build_foreign(mut l: Layout, d: Doc, mut c: Cascade, nat: Natural,
             let st = c.pool[c.of[k.to_u64()].to_u64()]
             let top = d.nodes[k.to_u64()].parent
             while top != n && d.nodes[top.to_u64()].tag != "svg" { top = d.nodes[top.to_u64()].parent }
-            let vb = numbers(d.attr(top, "viewBox"))
+            let vb = view_box(d.attr(top, "viewBox"))
             let sized = vb.len() == 4
             // Percentages are of the drawing's own units.
             let w = if sized && !st.w.is_auto() { Len { px: st.w.of(vb[2]) } } else { st.w }
@@ -302,7 +304,7 @@ pub fn Layout.add_marker(mut l: Layout, d: Doc, mut c: Cascade, n: u32, b: u32, 
     inh.breaks = false
     inh.case = 0
     inh.indent = Len {}
-    if bullet == 1 { inh.features.push(("tnum", 1)) }
+    if bullet == 1 { inh.variants.push(("tnum", 1)) }
     if inh.list_inside {
         // Chrome sets a bullet in the text one pixel before the line, with an em after it.
         // The triangle of a summary stands over a blank that gets its width.
@@ -446,7 +448,8 @@ pub fn Layout.fix(mut l: Layout, mut c: Cascade, b: u32) {
         }
     } else if l.boxes[me].kind == .Block {
         let any = false
-        for x in kids { if l.in_line(c.pool, x) && !l.blank(c.pool, x) { any = true } }
+        // The marker of a list item stands in a line, even when nothing else does.
+        for x in kids { if (l.in_line(c.pool, x) && !l.blank(c.pool, x)) || c.pool[l.boxes[x.to_u64()].style.to_u64()].bullet > 0 { any = true } }
         l.boxes[me].inline_ctx = any
         if !any {
             l.boxes[me].first = NONE
@@ -733,7 +736,7 @@ priv fn Layout.join_shapes(mut l: Layout, s: Vec<Style>, mut f: Fonts, files: Fi
     }
 }
 priv fn has_len(v: Len) -> bool { v != (Len {}) }
-priv fn same_letters(a: Inh, b: Inh) -> bool { a.size == b.size && a.letter == b.letter && a.word == b.word && a.kern == b.kern && a.features == b.features }
+priv fn same_letters(a: Inh, b: Inh) -> bool { a.size == b.size && a.letter == b.letter && a.word == b.word && a.kern == b.kern && a.features == b.features && a.variants == b.variants }
 priv fn collapse(text: str, t: Inh, mut space: bool) -> str {
     let out: str = ""
     if !t.collapse {

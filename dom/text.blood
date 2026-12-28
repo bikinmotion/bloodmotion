@@ -53,6 +53,8 @@ pub struct Fonts {
     priv shapes: Map<str, u32>
     pub shaped: Vec<Shaped>
     pub paths: Vec<kilat.geom.Path>
+    /// How each path comes to a size.
+    pub cuts: Vec<kilat.geom.Cut>
     /// Face and glyph of each path.
     pub owners: Vec<(u32, u32)>
     pub emoji: Vec<Emoji>
@@ -78,7 +80,7 @@ pub fn Fonts.open(pack: str) -> Fonts needs { std.sys.Fs, std.sys.Env, std.sys.S
 }
 /// The fonts in a few folders.
 fn Fonts.of(dirs: Vec<str>) -> Fonts needs { std.sys.Fs, kilat.media.Pipe } {
-    Fonts { files: [], faces: [], by_url: Map.new(), by_face: Map.new(), picks: Map.new(), lists: [], rough: [], shapes: Map.new(), shaped: [], paths: [], owners: [], emoji: [], signs: Map.new(), system: kilat.font.System.scan(dirs), back: false }
+    Fonts { files: [], faces: [], by_url: Map.new(), by_face: Map.new(), picks: Map.new(), lists: [], rough: [], shapes: Map.new(), shaped: [], paths: [], cuts: [], owners: [], emoji: [], signs: Map.new(), system: kilat.font.System.scan(dirs), back: false }
 }
 
 /// A page gets the fonts that are `installed` here also when it may not read their files.
@@ -249,6 +251,7 @@ pub fn Fonts.shape(mut f: Fonts, files: Files, list: u32, t: Inh, text: str) -> 
     let down = (t.mode == 1 || t.mode == 2) && t.stand != 2
     if down { key.push(" v${t.stand}") }
     if f.back { key.push(" <") }
+    for x in t.variants { key.push(" ${x.0}${x.1}") }
     for x in t.features { key.push(" ${x.0}${x.1}") }
     key.push("|")
     key.push(text)
@@ -321,6 +324,7 @@ pub fn Fonts.shape_words(mut f: Fonts, files: Files, list: u32, t: Inh, text: st
 pub fn Fonts.shape_levels(mut f: Fonts, files: Files, list: u32, t: Inh, text: str, levels: Vec<u8>) -> u32 needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     let key: str = "~$list ${t.size} ${t.letter} ${t.word} ${t.kern}|"
     for v in levels { key.push("$v") }
+    for x in t.variants { key.push(" ${x.0}${x.1}") }
     for x in t.features { key.push(" ${x.0}${x.1}") }
     key.push("|")
     key.push(text)
@@ -357,12 +361,17 @@ pub fn Fonts.slice(mut f: Fonts, whole: u32, from: u64, to: u64) -> u32 {
     id
 }
 
+/// Whether the text asks for a feature of its font.
+priv fn Inh.wants(t: Inh, tag: str) -> bool { t.features.contains((tag.clone(), 1)) || t.variants.contains((tag.clone(), 1)) }
+
 pub fn Fonts.shape_part(mut f: Fonts, face: u32, t: Inh, text: str, base: u32, mut out: Shaped) {
     if face == NONE { return }
-    if t.features.len() > 0 && (t.features.contains(("smcp", 1)) || t.features.contains(("unic", 1))) && !f.files[f.faces[face.to_u64()].file.to_u64()].has_small_caps() { f.shape_caps(face, t, text, base, mut out); return }
+    if t.features.len() + t.variants.len() > 0 && (t.wants("smcp") || t.wants("unic")) && !f.files[f.faces[face.to_u64()].file.to_u64()].has_small_caps() { f.shape_caps(face, t, text, base, mut out); return }
     let feats: Vec<kilat.font.Feature> = []
-    if t.letter != 0.0 { feats.push(kilat.font.Feature { tag: "liga", value: 0 }); feats.push(kilat.font.Feature { tag: "clig", value: 0 }) }
+    // Spaced letters do not join, and none changes with what stands beside it, unless the page asks for that. The word `contextual` does not count as asking.
+    if t.letter != 0.0 { for tag in ["liga", "clig", "calt"] { feats.push(kilat.font.Feature { tag: tag.clone(), value: 0 }) } }
     if !t.kern { feats.push(kilat.font.Feature { tag: "kern", value: 0 }) }
+    for x in t.variants { if t.letter == 0.0 || x.0 != "calt" { feats.push(kilat.font.Feature { tag: x.0.clone(), value: x.1 }) } }
     for x in f.faces[face.to_u64()].features { feats.push(kilat.font.Feature { tag: x.0.clone(), value: x.1 }) }
     for x in t.features { feats.push(kilat.font.Feature { tag: x.0.clone(), value: x.1 }) }
     let list: Vec<kilat.font.Shaped> = []
@@ -386,9 +395,10 @@ pub fn Fonts.shape_part(mut f: Fonts, face: u32, t: Inh, text: str, base: u32, m
 priv fn Fonts.shape_caps(mut f: Fonts, face: u32, t: Inh, text: str, base: u32, mut out: Shaped) {
     // Chrome takes whole pixels for the lesser size.
     let part = most(1.0, round(t.size * 0.7)) / t.size
-    let (all, uni) = (t.features.contains(("c2sc", 1)), t.features.contains(("unic", 1)))
+    let (all, uni) = (t.wants("c2sc"), t.wants("unic"))
     let plain = t.clone()
     plain.features.retain { x => x.0 != "smcp" && x.0 != "c2sc" && x.0 != "unic" }
+    plain.variants.retain { x => x.0 != "smcp" && x.0 != "c2sc" && x.0 != "unic" }
     let less = Inh { size: plain.size * part, ..plain.clone() }
     let i: u64 = 0
     while i < text.len() {
@@ -470,9 +480,8 @@ pub fn Fonts.ink(mut f: Fonts, face: u64, file: u64, glyph: u32) -> (u32, u32) {
         if decode_image(png) is .Some(image) { f.emoji.push(Emoji { image: image.clone(), ppem, left, top, advance }); pic = (f.emoji.len() - 1).to_u32() }
     }
     if pic == NONE {
-        let p = kilat.geom.Path.new()
-        f.files[file].outline(mut f.faces[face].inst, glyph, mut p)
-        if p.verbs.len() > 0 { f.paths.push(p); f.owners.push((face.to_u32(), glyph)); ink = (f.paths.len() - 1).to_u32() }
+        let (p, cut) = f.files[file].outline(mut f.faces[face].inst, glyph)
+        if p.verbs.len() > 0 { f.paths.push(p); f.cuts.push(cut); f.owners.push((face.to_u32(), glyph)); ink = (f.paths.len() - 1).to_u32() }
     }
     f.faces[face].outlines.insert(glyph, (ink, pic))
     (ink, pic)

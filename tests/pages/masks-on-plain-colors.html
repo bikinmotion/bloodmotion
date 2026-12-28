@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- What a mask leaves of plain colors and gradients: how it rounds, where its pattern begins and where it ends. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#6a7a8a}
+#r{position:relative;width:514px;height:210px;overflow:hidden;background:#6a7a8a}
+.c{position:absolute;width:90px;height:60px}
+.s{position:absolute;left:0;top:0;width:90px;height:60px;color:#fff;font:9px sans-serif}
+</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="1" data-width="514" data-height="210"></div><script>
+const cells = [
+  ['background:#405060;-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', ''],
+  ['background:linear-gradient(120deg,#203050,#604030);-webkit-mask-image:linear-gradient(#000,#000);mask-image:linear-gradient(#000,#000)', ''],
+  ['background:linear-gradient(120deg,#203050,#604030);-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', ''],
+  ['background:#fff;-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', ''],
+  ['background:#000;-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', ''],
+  ['background:#405060;-webkit-mask-image:radial-gradient(#000,transparent);mask-image:radial-gradient(#000,transparent)', ''],
+  ['background:#405060;-webkit-mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5));mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5))', ''],
+  ['background:#fff;-webkit-mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5));mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5))', ''],
+  ['background:#405060;-webkit-mask-image:linear-gradient(90deg,#000,transparent),linear-gradient(#000,transparent);mask-image:linear-gradient(90deg,#000,transparent),linear-gradient(#000,transparent)', ''],
+  ['background:#405060;-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent);-webkit-mask-size:40px 30px;mask-size:40px 30px;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat', ''],
+  ['background:#405060;-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent);-webkit-mask-size:30px 20px;mask-size:30px 20px', ''],
+  ['background:#405060;opacity:.6;-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', ''],
+  ['background:#405060;transform:scale(.8);-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', ''],
+  ['background:#405060;transform:translate(3px,4px);-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', ''],
+  ['font:700 30px sans-serif;-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)', 'Aby']
+]
+document.getElementById('r').innerHTML = cells.map(([css, inner], i) => `<div class="c" style="left:${9 + i % 5 * 101}px;top:${7 + Math.floor(i / 5) * 67}px"><div class="s" style="${css}">${inner}</div></div>`).join('')
+</script></body></html>

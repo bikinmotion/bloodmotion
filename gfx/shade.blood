@@ -51,12 +51,12 @@ fn Planner.shade(mut p: Planner, rect: RRect, sigma: f32, out: bool, around: RRe
     p.draw(.Shade { i: p.plan.shades.len() - 1 }, ink, .Over, key)
 }
 fn on_pixels(f: Form) -> bool {
-    let .Box { x0, y0, x1, y1 } = f else { return false }
+    let .Box { x0, y0, x1, y1, .. } = f else { return false }
     x0 == std.f32.floor(x0) && y0 == std.f32.floor(y0) && x1 == std.f32.floor(x1) && y1 == std.f32.floor(y1)
 }
 /// The formula needs a straight stretch between the soft edges. Skia blurs the drawn mask of anything smaller.
 fn roomy(rect: RRect, sigma: f32, mat: kilat.geom.Mat) -> bool {
-    let .Box { x0, y0, x1, y1 } = box_form(rect, mat) else { return true }
+    let .Box { x0, y0, x1, y1, .. } = box_form(rect, mat) else { return true }
     let pad = (ceil_px(sigma * 6.0) / 2).to_f32()
     let w = ceil_px(x1) - floor_px(x0)
     let h = ceil_px(y1) - floor_px(y0)
@@ -71,7 +71,7 @@ fn Planner.kept_mask(mut p: Planner, key: u64, make: Make, mut s: Store) -> u32 
 
 /// A box with square corners. Its mask sits on whole pixels.
 fn Planner.veil(mut p: Planner, rect: RRect, sigma: f32, mat: kilat.geom.Mat, mut s: Store) -> Shade {
-    let .Box { x0, y0, x1, y1 } = box_form(rect, mat) else { return Shade { slot: 0, x: 0, y: 0, cut_x: 0, cut_y: 0, wide: 0, tall: 0, out: false, area: NOWHERE } }
+    let .Box { x0, y0, x1, y1, .. } = box_form(rect, mat) else { return Shade { slot: 0, x: 0, y: 0, cut_x: 0, cut_y: 0, wide: 0, tall: 0, out: false, area: NOWHERE } }
     let size = ceil_px(sigma * 6.0)
     let pad = (size / 2).to_f32()
     let at = Area { x0: floor_px(x0 - pad + 0.5), y0: floor_px(y0 - pad + 0.5), x1: floor_px(x1 + pad + 0.5), y1: floor_px(y1 + pad + 0.5) }

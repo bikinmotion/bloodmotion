@@ -1,0 +1,15 @@
+<!-- at 1.5 played -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>body{margin:0}#root{position:relative;width:640px;height:220px;overflow:hidden;background:#fff}.b{position:absolute;top:20px;width:140px;height:180px;background:#fff var(--front) no-repeat 0 0 / 140px 180px}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="220">
+<div class="b" id="a" style="left:10px"></div>
+<div class="b" id="b" style="left:165px"></div>
+<div class="b" id="c" style="left:320px"></div>
+<div class="b" id="d" style="left:475px"></div>
+</div>
+<script>
+// Pictures that only a style names, and that a script swaps while the film runs. Nothing moves with them.
+const pic = (c, w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; const g = x.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(w / 4, h / 4, w / 2, h / 4); return `url("${x.toDataURL('image/png')}")`; };
+const q = i => document.getElementById(i), P = { front: pic('#ddd', 40, 60), small: pic('#c33', 40, 60), big: pic('#06c', 700, 900) }; for (const k in P) q('root').style.setProperty('--' + k, P[k]);
+let was = ''; const s = { t: 0 }, tl = gsap.timeline({ paused: true }), lone = pic('#a4c', 300, 300);
+tl.to(s, { t: 2, duration: 2, ease: 'none', onUpdate() { const late = s.t >= 1; if (late === was) return; was = late; q('a').style.backgroundImage = late ? 'var(--small)' : 'var(--front)'; q('b').style.backgroundImage = late ? 'var(--big)' : 'var(--front)'; q('c').style.backgroundImage = late ? lone : 'var(--front)'; } }, 0);
+tl.set('#d', { backgroundImage: 'var(--small)' }, 1); window.__timelines = { main: tl };
+</script></body></html>

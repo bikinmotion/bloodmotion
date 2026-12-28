@@ -224,7 +224,7 @@ class GPUQueue extends Thing {
     open(OP.upload); spot(to); I[at++] = how.bytesPerRow ?? -1; I[at++] = how.rowsPerImage ?? -1; extent(n); bytes(p.subarray(0, all)); shut();
   }
   copyExternalImageToTexture(from, to, n) {
-    let s = from.source; const own = s instanceof ImageData ? s : bareOf(s); if (!own) { s = s._bitmap || s; s._ctx?._flush?.(); }
+    let s = from.source; const own = s instanceof ImageData ? s : bareOf(s); if (!own) { s = s._bitmap || s._drawing?.() || s; s._ctx?._flush?.(); }
     const [w, h = 1] = many(n) ? [...n] : [n.width, n.height], [x = 0, y = 0] = !from.origin ? [] : many(from.origin) ? [...from.origin] : [from.origin.x, from.origin.y];
     open(OP.picture); spot(to); I[at++] = w; I[at++] = h; I[at++] = x; I[at++] = y; I[at++] = from.flipY ? 1 : 0; I[at++] = to.premultipliedAlpha ? 1 : 0; I[at++] = own ? own.width : 0; I[at++] = own ? own.height : 0;
     bytes(own ? part(own.data) : new Uint8Array(0)); shut(); send(own ? 0 : s._id);

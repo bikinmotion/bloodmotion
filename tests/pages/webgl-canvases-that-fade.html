@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:480px;height:200px;overflow:hidden;background:linear-gradient(90deg,#ccddff,#304060)}canvas{position:absolute;width:50px;height:50px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="480" data-height="200"></div><script>
+// WebGL counts its rows from the bottom, so Chrome turns such a canvas over as it lays it down. On that way its pixels fade first and are laid down after that, which rounds twice. Any other canvas on whole pixels fades and is laid down at once.
+const colors = [[0, 0, 0], [.2, .6, .4]], root = document.getElementById('root');
+[.5, .3, .05].forEach((o, y) => colors.forEach((c, x) => ['webgl', '2d', 'webgl'].forEach((kind, k) => {
+  const e = document.createElement('canvas'); e.width = e.height = 50; e.style.cssText = `left:${10 + (x * 3 + k) * 78}px;top:${8 + y * 62}px;opacity:${o};${k > 1 ? 'transform:translate(.3px,.4px)' : ''}`;
+  if (kind == 'webgl') { const gl = e.getContext('webgl', { preserveDrawingBuffer: true }); gl.clearColor(...c, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { const g = e.getContext('2d'); g.fillStyle = `rgb(${c.map(v => Math.round(v * 255))})`; g.fillRect(0, 0, 50, 50); }
+  root.append(e);
+})));
+window.__timelines = {};
+</script></body></html>

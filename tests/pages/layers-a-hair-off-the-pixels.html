@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:960px;height:540px;overflow:hidden;background:#30343c}#root>div{position:absolute;width:50px;height:36px}canvas{display:block}i{position:absolute;left:20px;top:8px;width:12px;height:20px;background:#2050c0}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="540"></div><script>
+// How far off whole pixels a layer or a canvas may lie before it is mixed from two of its own, how it is mixed then, and what is left of its edge.
+const canvas = d => { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 50; c.height = 36; x.fillStyle = '#e8d0b0'; x.fillRect(0, 0, 50, 36); x.fillStyle = '#2050c0'; x.fillRect(20, 8, 12, 20); d.append(c); };
+const plain = d => { d.style.background = '#e8d0b0'; d.innerHTML = '<i></i>'; }, shades = d => { d.style.background = 'linear-gradient(90deg,#e8d0b0,#c04060)'; };
+[[canvas, v => `transform:translate3d(${v}px,0,0)`], [canvas, v => `transform:translate3d(0,${v}px,0);opacity:.6`], [plain, v => `will-change:transform;transform:translate(${v}px,0)`], [plain, v => `will-change:transform;transform:translate(0,${v}px);opacity:.6`],
+  [plain, v => `transform:translate3d(${v}px,${v}px,0)`], [shades, v => `transform:translate3d(${v}px,${v}px,0)`], [shades, v => `will-change:transform;transform:translate(${v}px,${v}px);opacity:.7`]].forEach(([make, css], y) =>
+  [0, .01, .02, .03, .035, .05, .0625, .1, .25, .5, .75, .94, .96, .965, .97, .98].forEach((v, x) => { const d = document.createElement('div'); d.style.cssText = `left:${5 + x * 59}px;top:${6 + y * 76}px;${css(v)}`; make(d); document.getElementById('root').append(d); }));
+window.__timelines = {};
+</script></body></html>

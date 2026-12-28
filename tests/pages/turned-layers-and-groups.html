@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:640px;height:400px;overflow:hidden;background:linear-gradient(90deg,#102040,#f0c060 40%,#20a080 70%,#fff)}
+#root>div{position:absolute;width:100px;height:64px;box-sizing:border-box}i{position:absolute;left:12px;top:14px;width:36px;height:22px;background:#2a50c0}i+i{left:-12px;top:-14px;width:26px;height:26px}
+.k{background:#c03060;border:3px solid #fff}.c{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.7)}.r{border-radius:12px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="640" data-height="400"></div><script>
+// A layer or a group that is turned is a picture laid down between the pixels, with one clean edge. What fades or blends on the way decides how often it is rounded.
+[['k', 'rotate(-6deg)', 'opacity:.7'], ['c', 'rotate(-6deg)', 'opacity:.7'], ['k', 'rotate(-6deg)', 'will-change:transform'], ['c', 'rotate(-6deg)', 'will-change:transform'],
+  ['k', 'rotate(-6deg)', 'filter:brightness(1.2)'], ['k', 'rotate(-6deg)', 'filter:brightness(1.2);opacity:.8'], ['k', 'rotate(-6deg) scale(1.2)', 'opacity:.7'], ['k', 'rotate(-6deg) scale(1.2)', 'will-change:transform'],
+  ['k r', 'rotate(9deg)', 'opacity:.7'], ['c r', 'rotate(9deg)', 'opacity:.7'], ['k r', 'rotate(9deg)', 'will-change:transform'], ['c r', 'rotate(9deg)', 'will-change:transform'],
+  ['k', 'rotate(-6deg)', 'mix-blend-mode:multiply'], ['c', 'rotate(-6deg)', 'mix-blend-mode:multiply'], ['k', 'rotate(-6deg)', 'will-change:transform;opacity:.7'], ['k', 'rotate(-6deg)', 'opacity:.7', 1],
+].forEach(([kind, turn, css, two], i) => { const d = document.createElement('div'); d.className = kind; d.innerHTML = two ? '<i></i><i></i>' : '<i></i>'; d.style.cssText = `left:${26 + i % 4 * 155}px;top:${18 + Math.floor(i / 4) * 96}px;transform:${turn};${css}`; document.getElementById('root').append(d); });
+window.__timelines = {};
+</script></body></html>
