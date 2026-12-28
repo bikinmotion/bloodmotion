@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0}#r{position:relative;overflow:hidden;width:900px;height:560px;background:#f4f1ea;font:500 16px/1.35 Outfit,sans-serif;color:#1d2433;padding:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-items:start}
+table{width:100%}td,th{padding:5px 8px}
+.gap{border-spacing:8px;border:1px solid #888}.gap td{border:1px solid #1f6f5c}
+.join{border-collapse:collapse}.join td{border:7px solid #1f6f5c88}
+.red tr:nth-child(odd){background:#ffd1c4}
+.grad tr{background:linear-gradient(90deg,#ffd1c4,#c4e0ff)}
+.body tbody{background:linear-gradient(#ffd1c4,#c4e0ff)}
+.cell td{background:#fff8}
+</style></head><body><div id="r" data-composition-id="main" data-width="900" data-height="560" data-start="0" data-duration="1">
+<table class="gap red"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="gap red"><tr><td rowspan="2">tall</td><td>two</td></tr><tr><td>b</td></tr></table>
+<table class="gap grad"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="gap body"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join red"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join red"><tr><td rowspan="2">tall</td><td>two</td></tr><tr><td>b</td></tr></table>
+<table class="join grad"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join body"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join red cell"><tr style="opacity:.6"><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join red cell"><tr><td style="opacity:.6">one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join grad cell"><tbody style="opacity:.6"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></tbody></table>
+<table class="join body cell"><tbody style="opacity:.6"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></tbody></table>
+<table class="join red cell"><tr style="position:relative"><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join red cell"><tr><td style="position:relative">one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join red cell"><tr style="transform:translateY(6px)"><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="gap red cell"><tr style="opacity:.6"><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="join red" style="background:#ffe"><tr><td>one</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="gap red" style="background:#ffe"><tr><td>one</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="gap grad" style="border-radius:12px;overflow:hidden"><tr><td colspan="2">one</td></tr><tr><td>a</td><td>b</td></tr></table>
+</div><script>window.__timelines = {};</script></body></html>

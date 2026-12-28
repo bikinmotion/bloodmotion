@@ -158,6 +158,7 @@ grain-svg 0.999978
 grid-area-out 0.999998
 grid-of-today 0.999985
 grid-rows-that-clip 1.000000
+ground-of-table-rows 0.999825
 icons-under-one-animation 0.999986
 if-and-functions 0.999315
 image-cover 0.999983
@@ -187,6 +188,7 @@ lib-gsap 0.999981
 lib-p5 0.999997
 light-filters 0.999739
 line-heights 0.999957
+lines-between-cells 0.999955
 lines-by-thickness 0.998962
 lines-over-and-through 0.998695
 lines-wavy-double-dotted 0.997906
@@ -298,8 +300,9 @@ svg-text 0.996627
 svg-text-as-a-clip 0.999323
 svg-units 0.999901
 svg-use 0.999712
-table-rows-that-fade-in 0.999975
-tables 0.999374
+table-rows-that-fade-in 0.999993
+tables 0.999989
+tables-laid-out-twice 0.999994
 text-breaks-and-hyphens 0.999672
 text-by-gsap 0.999834
 text-clamp 0.999891

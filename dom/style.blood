@@ -221,6 +221,8 @@ pub struct Style {
     pub border: [f32; 4] = [3.0; 4]
     /// 0 none, 1 solid, 2 dashed, 3 dotted, 4 double, 5 groove, 6 ridge, 7 inset, 8 outset.
     pub line: [u8; 4] = [0; 4]
+    /// Sides with `border-style: hidden`. They are drawn like `none`, but keep the lines of others away in a table whose cells share their borders.
+    pub hides: [bool; 4] = [false; 4]
     pub edge: [kilat.gfx.Color; 4] = [kilat.gfx.Color { r: 0.0, g: 0.0, b: 0.0, a: -1.0 }; 4]
     pub radius: Vec<Len> = []
     pub frame: Option<Frame> = .None
@@ -721,12 +723,13 @@ priv fn read_dim_bare(s: str) -> bool {
     if read_dim(s, mut i, Units {}) is .Some(n) { n.bare && i == s.len() } else { false }
 }
 
+priv fn put_line(mut st: Style, side: u64, s: str) { st.line[side] = read_line(s); st.hides[side] = s == "hidden" }
 priv fn put_border(mut st: Style, side: u64, s: str, u: Units) {
     st.border[side] = 3.0
-    st.line[side] = 0
+    put_line(mut st, side, "none")
     st.edge[side] = current()
     for w in pieces(s) {
-        if is_line(w) { st.line[side] = read_line(w) }
+        if is_line(w) { put_line(mut st, side, w) }
         else if w == "thin" || w == "medium" || w == "thick" || read_len(w, u) is .Some(_) { st.border[side] = border_width(w, u) }
         else if read_color(w) is .Some(c) { st.edge[side] = c }
     }
@@ -860,16 +863,16 @@ pub fn apply(mut st: Style, prop: str, s: str, u: Units) {
         "border-bottom" => put_border(mut st, 2, s, u)
         "border-left" => put_border(mut st, 3, s, u)
         "border-width" => { let w = sides(s); for k in 0..4u64 { st.border[k] = border_width(w[k], u) } }
-        "border-style" => { let w = sides(s); for k in 0..4u64 { st.line[k] = read_line(w[k]) } }
+        "border-style" => { let w = sides(s); for k in 0..4u64 { put_line(mut st, k, w[k]) } }
         "border-color" => { let w = sides(s); for k in 0..4u64 { st.edge[k] = read_color(w[k]) ?? current() } }
         "border-top-width" => st.border[0] = border_width(s, u)
         "border-right-width" => st.border[1] = border_width(s, u)
         "border-bottom-width" => st.border[2] = border_width(s, u)
         "border-left-width" => st.border[3] = border_width(s, u)
-        "border-top-style" => st.line[0] = read_line(s)
-        "border-right-style" => st.line[1] = read_line(s)
-        "border-bottom-style" => st.line[2] = read_line(s)
-        "border-left-style" => st.line[3] = read_line(s)
+        "border-top-style" => put_line(mut st, 0, s)
+        "border-right-style" => put_line(mut st, 1, s)
+        "border-bottom-style" => put_line(mut st, 2, s)
+        "border-left-style" => put_line(mut st, 3, s)
         "border-top-color" => st.edge[0] = read_color(s) ?? current()
         "border-right-color" => st.edge[1] = read_color(s) ?? current()
         "border-bottom-color" => st.edge[2] = read_color(s) ?? current()
@@ -1358,7 +1361,7 @@ priv fn apply_text(mut t: Inh, prop: str, s: str, u: Units) {
     }
 }
 
-priv fn take_side(mut st: Style, from: Style, k: u64) { st.border[k] = from.border[k]; st.line[k] = from.line[k]; st.edge[k] = from.edge[k] }
+priv fn take_side(mut st: Style, from: Style, k: u64) { st.border[k] = from.border[k]; st.line[k] = from.line[k]; st.hides[k] = from.hides[k]; st.edge[k] = from.edge[k] }
 /// `inherit`, `initial` and `unset`: takes the property from another style.
 pub fn take(mut st: Style, from: Style, prop: str) {
     match prop {
@@ -1422,7 +1425,7 @@ pub fn take(mut st: Style, from: Style, prop: str) {
         "inset" => st.inset = from.inset
         "border" => { st.border = from.border; st.line = from.line; st.edge = from.edge }
         "border-width" => st.border = from.border
-        "border-style" => st.line = from.line
+        "border-style" => { st.line = from.line; st.hides = from.hides }
         "border-top" => take_side(mut st, from, 0)
         "border-right" => take_side(mut st, from, 1)
         "border-bottom" => take_side(mut st, from, 2)
