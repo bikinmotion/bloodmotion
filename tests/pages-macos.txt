@@ -162,8 +162,11 @@ layer-edges-one-way 0.999340
 layout-that-moves 0.999981
 lengths-with-math 0.999992
 letters-in-frames-and-drawings 0.986347
+letters-measured-on-canvases 0.963923
 letters-of-a-drawing-in-a-layer 0.999206
 letters-on-canvases-by-size 0.971045
+letters-on-canvases-moved-and-turned 0.976149
+letters-on-canvases-of-other-fonts 0.999912
 letters-on-canvases-with-edges 0.999757
 letters-that-are-bars 0.995446
 lib-anime 0.999997
@@ -282,6 +285,7 @@ text-raised 0.996027
 text-scaled 0.988631
 text-snap-scaled 0.966230
 text-stroke-shadow 0.999454
+textures-of-see-through-pictures 0.588216
 thin-lines-in-a-tilted-filter 0.997393
 tight-lines 0.999929
 tiles-in-scaled-group 0.999017
@@ -290,6 +294,7 @@ timeline-that-goes-back-in-a-longer-film 1.000000
 timeline-that-repeats-in-a-longer-film 1.000000
 timelines-in-a-list 1.000000
 timelines-of-inner-compositions 1.000000
+timers-while-a-frame-waits 0.999996
 trivial-3d 0.999924
 turned-cards-at-full-size 0.999018
 turned-letters-on-the-move 0.876822
@@ -310,8 +315,14 @@ webgl-effects 0.304969
 webgl-features 0.561202
 webgl-materials 0.670463
 webgl-pictures-and-shapes 0.440965
+webgpu-answers 0.622953
+webgpu-canvases 0.603569
+webgpu-reckoning 0.613293
+webgpu-shapes 0.651180
+webgpu-textures 0.499685
 what-a-box-holds 1.000000
 which-3d-has-a-layer 0.999945
+words-of-an-address 0.999907
 wrap-pretty 0.991522
 writing-mode 0.998677
 written-handlers 0.999969

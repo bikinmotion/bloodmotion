@@ -1,132 +1,136 @@
 namespace kilat.app
 
-const USAGE: str = "bloodmotion render [folder or page.html] [-c page] [-o film.mp4] [-q draft|looks|standard|high|delivery] [-f 30] [--format mp4|webm|mov|gif|png-sequence]\n    --start 1 --end 3, --resolution 4k, --crf, --video-bitrate, --max-bitrate, --buffer-size, --keyframe-interval, --chroma-subsampling 444, --prores-profile, --codec h265\n    --variables JSON, --variables-file, --strict-variables, --batch rows.json, -w 8, --quiet, --json, --strict\n    --no-cache  draws everything again instead of taking the unchanged parts of the last render\nbloodmotion <page.html> --at <seconds>[,<seconds>...] --out <name>   writes name-<k>.ppm\n    --full      draws every frame from nothing, to check the quick way against it\n    --eval JS   runs a script at each moment, --log lists the drawing steps, --layers tells why a layer is drawn again\n    --dry       draws nothing and tells numbers for what every frame shows, with --log for every drawing step too\n    --played    goes from moment to moment as a render does"
+const USAGE: str = "bloodmotion render [folder or page.html] [-c page] [-o film.mp4] [-q draft|looks|standard|high|delivery] [-f 30] [--format mp4|webm|mov|gif|png-sequence]\n    --start 1 --end 3, --resolution 4k, --crf, --video-bitrate, --max-bitrate, --buffer-size, --keyframe-interval, --chroma-subsampling 444, --prores-profile, --codec h265\n    --variables JSON, --variables-file, --strict-variables, --batch rows.json, -w 8, --quiet, --json, --strict\n    --progress  tells how many frames are drawn while it works\n    --no-cache  draws everything again instead of taking the unchanged parts of the last render\n    --no-browser-gpu  keeps WebGL off the graphics card, --browser-gpu also takes one that draws a little differently\nbloodmotion <page.html> --at <seconds>[,<seconds>...] --out <name>   writes name-<k>.ppm\n    --full      draws every frame from nothing, to check the quick way against it\n    --eval JS   runs a script at each moment, --log lists the drawing steps, --layers tells why a layer is drawn again\n    --dry       draws nothing and tells numbers for what every frame shows, with --log for every drawing step too\n    --played    goes from moment to moment as a render does"
 
-pub fn main() fails { std.sys.IoError, std.Malformed } {
-    provide { std.sys.Host, std.tasks.PoolTasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } {
-        let args = std.os.args()
-        if args.len() == 0 { std.sys.Stdio.eprintln(USAGE); std.sys.Process.exit(2u8) }
-        if args[0] == "--help" || args[0] == "-h" || args[0] == "help" { say(USAGE); return }
-        if args[0] == "doctor" { let ok = doctor(has_word(args, "json")); std.sys.Process.exit(if ok { 0u8 } else { 1u8 }) }
-        if args[0] == "--version" || args[0] == "version" { say("bloodmotion $VERSION"); return }
-        if args[0] == "render" || args[0] == "piece" || args[0] == "check" || args[0] == "snapshot" {
-            let json = has_word(args, "json")
-            command(args) catch {
-                Wrong { title, hint } => { let w = Wrong { title, hint }; w.tell(json); std.sys.Process.exit(if w.title.ends_with(" failed") { 1u8 } else { 2u8 }) }
-                _ => { std.sys.Stdio.eprintln("a file could not be read or written"); std.sys.Process.exit(1u8) }
-            }
-            return
+pub fn main() fails { std.sys.IoError, std.Malformed } { provide { std.sys.Host, std.tasks.PoolTasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } { run(std.os.args())? } }
+
+/// Does what the words of the command line say. Another program can hand its own on, and then starts itself again for the parts of a render.
+pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, std.Malformed } {
+    if args.len() == 0 { std.sys.Stdio.eprintln(USAGE); std.sys.Process.exit(2u8) }
+    if args[0] == "--help" || args[0] == "-h" || args[0] == "help" { say(USAGE); return }
+    if args[0] == "doctor" { let ok = doctor(has_word(args, "json")); std.sys.Process.exit(if ok { 0u8 } else { 1u8 }) }
+    // The process that holds the graphics card, or WebGPU, for the pages of a film. They start it themselves (`gl/card.c`).
+    if args[0] == "hold" { let wish = if args.len() > 1 { args[1].clone() } else { "0" }; std.sys.Process.exit(kilat.gl.Gl.hold((std.num.parse_f64(wish) ?? 0.0).to_i32(), if args.len() > 2 && args[2] == "gpu" { 1i32 } else { 0i32 }).to_u8()) }
+    if args[0] == "--version" || args[0] == "version" { say("bloodmotion $VERSION"); return }
+    if args[0] == "render" || args[0] == "piece" || args[0] == "check" || args[0] == "snapshot" {
+        let json = has_word(args, "json")
+        command(args) catch {
+            Wrong { title, hint } => { let w = Wrong { title, hint }; w.tell(json); std.sys.Process.exit(if w.title.ends_with(" failed") { 1u8 } else { 2u8 }) }
+            _ => { if !stopped_by_another(args) { std.sys.Stdio.eprintln("a file could not be read or written") }; std.sys.Process.exit(1u8) }
         }
-        // For the checks: what is heard of a file, `sound file out.f32 from seconds`. With a folder for `out.f32` it is encoded too.
-        if args.len() == 5 && args[0] == "sound" {
-            let (w, said) = kilat.sound.hear(args[1], std.num.parse_f64(args[3]) ?? 0.0, std.num.parse_f64(args[4]) ?? 0.0)
-            if args[2].ends_with("/") { w.tried(args[2])? } else { std.sys.Fs.write(args[2], w.bytes())? }
-            say(said)
-            return
-        }
-        if args[0] == "encode" && args.len() >= 4 { encode_raw(args)?; return }
-        if args.len() == 3 && args[0] == "sound" {
-            let p = open_page(args[1], "", false, "", 1.0, false) catch { e => { give_up(e); return } }
-            let said = heard(mut p)
-            let mix = kilat.sound.Mix.read(said)
-            mix.alone(args[2], p.info[2])?
-            for l in p.log { std.sys.Stdio.eprintln("page: $l") }
-            if p.sound.1 != "" { std.sys.Stdio.eprintln("not known: ${p.sound.1}") }
-            drop_web(p)
-            return
-        }
-        let (file, out): (str, str) = ("", "/tmp/bloodmotion")
-        let times: Vec<f64> = []
-        let loud = false
-        let shown: u32 = 0
-        let full = false
-        let dry = false
-        let sums = false
-        let anew = false
-        let costs = false
-        let before: str = ""
-        let tell = false
-        let prelude: str = ""
-        let script: str = ""
-        let k: u64 = 0
-        while k < args.len() {
-            if args[k] == "--at" && k + 1 < args.len() { for t in args[k + 1].split(",") { times.push(std.num.parse_f64(t) ?? 0.0) }; k += 2 }
-            else if args[k] == "--out" && k + 1 < args.len() { out = args[k + 1].clone(); k += 2 }
-            else if args[k] == "--prelude" && k + 1 < args.len() { prelude = std.text.from_utf8(std.sys.Fs.read(args[k + 1])?) ?? ""; k += 2 }
-            else if args[k] == "--eval" && k + 1 < args.len() { script = args[k + 1].clone(); k += 2 }
-            else if args[k] == "--log" { loud = true; k += 1 }
-            else if args[k] == "--layers" { tell = true; k += 1 }
-            else if args[k] == "--picture" && k + 1 < args.len() { shown = (std.num.parse_f64(args[k + 1]) ?? 0.0).to_u32(); k += 2 }
-            // Moves the page only, to measure that apart from drawing, and tells what each frame shows.
-            else if args[k] == "--dry" { dry = true; k += 1 }
-            // Draws, and tells a number for the pixels of each frame in place of writing them.
-            else if args[k] == "--sums" { sums = true; k += 1 }
-            // Goes from one moment to the next as a render does, and not as a look at single pictures. A render asks for the sound first, which walks the whole page.
-            else if args[k] == "--played" { before = "globalThis.__kilat_set={played:true};"; k += 1 }
-            else if args[k] == "--full" { full = true; k += 1 }
-            // Draws every frame without anything kept from the ones before.
-            else if args[k] == "--anew" { anew = true; k += 1 }
-            // Tells at the end where the time of drawing went.
-            else if args[k] == "--costs" { costs = true; k += 1 }
-            else { file = args[k].clone(); k += 1 }
-        }
-        if times.len() == 0 { times.push(0.0) }
-        let t0 = std.perf.now_ns()
-        let p = open_page(file, prelude, full, before, 1.0, false) catch { e => { give_up(e); return } }
-        if before != "" { p.call("__kilat.sounds()", "sounds") }
-        p.paint.tell = tell
-        p.cascade.tell = tell
-        if costs { p.paint.raster.count_costs() }
-        let t1 = std.perf.now_ns()
-        std.sys.Stdio.eprintln("load ${(t1 - t0) / 1000000} ms, page ${p.vw} x ${p.vh}, ${p.info[2]} s, ${p.counts[0]} style updates, ${p.counts[1]} full, ${p.counts[2]} layouts, ${p.counts[3]} partial, ${p.info[3]} fps")
-        let (w, h) = (p.vw.to_u32(), p.vh.to_u32())
-        let px: Vec<u8> = []
-        for i in 0..times.len() {
-            let a = std.perf.now_ns()
-            if dry {
-                p.aim(times[i])
-                if script != "" { p.call(script, "eval") }
-                let b = std.perf.now_ns()
-                let white = kilat.gfx.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
-                let key = p.paint.raster.key(p.paint.ops, w, h, white)
-                let c = std.perf.now_ns()
-                let look = p.paint.raster.look(p.paint.ops, w, h, white)
-                let d = std.perf.now_ns()
-                if loud { tell_steps(p, p.paint.ops, "", false) }
-                tell_notes(mut p)
-                std.sys.Stdio.eprintln("t=${times[i]} steps=${p.paint.ops.len()} page ${(b - a) / 1000} us, draw 0 us, shows ${hex(key)} in ${(c - b) / 1000} us, looks ${hex(look.form)} ${hex(look.ab)} ${hex(look.cd)} in ${(d - c) / 1000} us")
-                continue
-            }
-            p.seek(times[i])
-            let b = std.perf.now_ns()
-            if script != "" { p.call(script, "eval"); p.record() }
-            if anew { p.paint.raster.forget() }
-            let scene = kilat.gfx.Scene { ops: std.mem.replace(mut p.paint.ops, []) }
-            p.paint.raster.render(scene, w, h, kilat.gfx.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, mut px)
-            let c = std.perf.now_ns()
-            if loud { if sums { tell_steps(p, scene.ops, "", true) } else { for q in scene.ops { std.sys.Stdio.eprintln(step_name(q)) } } }
-            tell_notes(mut p)
-            std.sys.Stdio.eprintln("t=${times[i]} steps=${scene.ops.len()} page ${(b - a) / 1000} us, draw ${(c - b) / 1000} us${if sums { ", pixels ${hex(kilat.gfx.sum_of(px))}" } else { "" }}")
-            if sums { continue }
-            let head: str = "P6\n$w $h\n255\n"
-            let img: Vec<u8> = Vec.with_capacity<u8>(px.len())
-            for z in 0..head.len() { img.push(head.byte(z)) }
-            let q: u64 = 0
-            while q + 3 < px.len() { img.push(px[q]); img.push(px[q + 1]); img.push(px[q + 2]); q += 4 }
-            std.sys.Fs.write("$out-$i.ppm", img) catch { e => give_up(e) }
-        }
-        if costs { for l in p.paint.raster.costs() { std.sys.Stdio.eprintln("cost $l") } }
-        // One picture of the engine, for looking at what a layer holds: width, height, then its raw pixels.
-        if shown > 0 {
-            let im = p.paint.raster.image(shown)
-            std.sys.Stdio.eprintln("picture $shown is ${im.w} x ${im.h}")
-            std.sys.Fs.write("$out-p$shown.rgba", im.px.clone())?
-        }
-        for l in p.log { std.sys.Stdio.eprintln("page: $l") }
-        drop_web(p)
+        return
     }
+    // For the checks: what is heard of a file, `sound file out.f32 from seconds`. With a folder for `out.f32` it is encoded too.
+    if args.len() == 5 && args[0] == "sound" {
+        let (w, said) = kilat.sound.hear(args[1], std.num.parse_f64(args[3]) ?? 0.0, std.num.parse_f64(args[4]) ?? 0.0)
+        if args[2].ends_with("/") { w.tried(args[2])? } else { std.sys.Fs.write(args[2], w.bytes())? }
+        say(said)
+        return
+    }
+    if args[0] == "encode" && args.len() >= 4 { encode_raw(args)?; return }
+    if args.len() == 3 && args[0] == "sound" {
+        let p = open_page(args[1], "", false, "", 1.0, false) catch { e => { give_up(e); return } }
+        let said = heard(mut p)
+        let mix = kilat.sound.Mix.read(said)
+        mix.alone(args[2], p.info[2])?
+        for l in p.log { std.sys.Stdio.eprintln("page: $l") }
+        if p.sound.1 != "" { std.sys.Stdio.eprintln("not known: ${p.sound.1}") }
+        drop_web(p)
+        return
+    }
+    let (file, out): (str, str) = ("", "/tmp/bloodmotion")
+    let times: Vec<f64> = []
+    let loud = false
+    let shown: u32 = 0
+    let full = false
+    let dry = false
+    let sums = false
+    let anew = false
+    let costs = false
+    let before: str = ""
+    let tell = false
+    let prelude: str = ""
+    let script: str = ""
+    let k: u64 = 0
+    while k < args.len() {
+        if args[k] == "--at" && k + 1 < args.len() { for t in args[k + 1].split(",") { times.push(std.num.parse_f64(t) ?? 0.0) }; k += 2 }
+        else if args[k] == "--out" && k + 1 < args.len() { out = args[k + 1].clone(); k += 2 }
+        else if args[k] == "--prelude" && k + 1 < args.len() { prelude = std.text.from_utf8(std.sys.Fs.read(args[k + 1])?) ?? ""; k += 2 }
+        else if args[k] == "--eval" && k + 1 < args.len() { script = args[k + 1].clone(); k += 2 }
+        else if args[k] == "--log" { loud = true; k += 1 }
+        else if args[k] == "--layers" { tell = true; k += 1 }
+        else if args[k] == "--picture" && k + 1 < args.len() { shown = (std.num.parse_f64(args[k + 1]) ?? 0.0).to_u32(); k += 2 }
+        // Moves the page only, to measure that apart from drawing, and tells what each frame shows.
+        else if args[k] == "--dry" { dry = true; k += 1 }
+        // Draws, and tells a number for the pixels of each frame in place of writing them.
+        else if args[k] == "--sums" { sums = true; k += 1 }
+        // Goes from one moment to the next as a render does, and not as a look at single pictures. A render asks for the sound first, which walks the whole page.
+        else if args[k] == "--played" { before = "globalThis.__kilat_set={played:true};"; k += 1 }
+        else if args[k] == "--full" { full = true; k += 1 }
+        // Draws every frame without anything kept from the ones before.
+        else if args[k] == "--anew" { anew = true; k += 1 }
+        // Tells at the end where the time of drawing went.
+        else if args[k] == "--costs" { costs = true; k += 1 }
+        else { file = args[k].clone(); k += 1 }
+    }
+    if times.len() == 0 { times.push(0.0) }
+    let t0 = std.perf.now_ns()
+    let p = open_page(file, prelude, full, before, 1.0, false) catch { e => { give_up(e); return } }
+    if before != "" { p.call("__kilat.sounds()", "sounds") }
+    p.paint.tell = tell
+    p.cascade.tell = tell
+    if costs { p.paint.raster.count_costs() }
+    let t1 = std.perf.now_ns()
+    std.sys.Stdio.eprintln("load ${(t1 - t0) / 1000000} ms, page ${p.vw} x ${p.vh}, ${p.info[2]} s, ${p.counts[0]} style updates, ${p.counts[1]} full, ${p.counts[2]} layouts, ${p.counts[3]} partial, ${p.info[3]} fps")
+    let (w, h) = (p.vw.to_u32(), p.vh.to_u32())
+    let px: Vec<u8> = []
+    for i in 0..times.len() {
+        let a = std.perf.now_ns()
+        if dry {
+            p.aim(times[i])
+            if script != "" { p.call(script, "eval") }
+            let b = std.perf.now_ns()
+            let white = kilat.gfx.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+            let key = p.paint.raster.key(p.paint.ops, w, h, white)
+            let c = std.perf.now_ns()
+            let look = p.paint.raster.look(p.paint.ops, w, h, white)
+            let d = std.perf.now_ns()
+            if loud { tell_steps(p, p.paint.ops, "", false) }
+            tell_notes(mut p)
+            std.sys.Stdio.eprintln("t=${times[i]} steps=${p.paint.ops.len()} page ${(b - a) / 1000} us, draw 0 us, shows ${hex(key)} in ${(c - b) / 1000} us, looks ${hex(look.form)} ${hex(look.ab)} ${hex(look.cd)} in ${(d - c) / 1000} us")
+            continue
+        }
+        p.seek(times[i])
+        let b = std.perf.now_ns()
+        if script != "" { p.call(script, "eval"); p.record() }
+        if anew { p.paint.raster.forget() }
+        let scene = kilat.gfx.Scene { ops: std.mem.replace(mut p.paint.ops, []) }
+        p.paint.raster.render(scene, w, h, kilat.gfx.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, mut px)
+        let c = std.perf.now_ns()
+        if loud { if sums { tell_steps(p, scene.ops, "", true) } else { for q in scene.ops { std.sys.Stdio.eprintln(step_name(q)) } } }
+        tell_notes(mut p)
+        std.sys.Stdio.eprintln("t=${times[i]} steps=${scene.ops.len()} page ${(b - a) / 1000} us, draw ${(c - b) / 1000} us${if sums { ", pixels ${hex(kilat.gfx.sum_of(px))}" } else { "" }}")
+        if sums { continue }
+        let head: str = "P6\n$w $h\n255\n"
+        let img: Vec<u8> = Vec.with_capacity<u8>(px.len())
+        for z in 0..head.len() { img.push(head.byte(z)) }
+        let q: u64 = 0
+        while q + 3 < px.len() { img.push(px[q]); img.push(px[q + 1]); img.push(px[q + 2]); q += 4 }
+        std.sys.Fs.write("$out-$i.ppm", img) catch { e => give_up(e) }
+    }
+    if costs { for l in p.paint.raster.costs() { std.sys.Stdio.eprintln("cost $l") } }
+    // One picture of the engine, for looking at what a layer holds: width, height, then its raw pixels.
+    if shown > 0 {
+        let im = p.paint.raster.image(shown)
+        std.sys.Stdio.eprintln("picture $shown is ${im.w} x ${im.h}")
+        std.sys.Fs.write("$out-p$shown.rgba", im.px.clone())?
+    }
+    for l in p.log { std.sys.Stdio.eprintln("page: $l") }
+    drop_web(p)
 }
 
+/// Whether this process draws for a film that another one gave up. That one has said why.
+fn stopped_by_another(args: Vec<str>) -> bool needs { std.sys.Fs } { for i in 1..args.len() { if args[i - 1] == "--work" { return there("${args[i]}/broken") } }; false }
 /// An error that leaves main shows nothing but the name of its type, so what happened to which file is told here.
 fn give_up(e: std.sys.IoError) needs { std.sys.Stdio, std.sys.Process } { std.sys.Stdio.eprintln("$e"); std.sys.Process.exit(1u8) }
 

@@ -11,25 +11,41 @@ fn can_split() -> bool needs { std.sys.Env, kilat.gl.Gl } { (std.sys.Env.var("BL
 /// How much memory in MiB there should be for a copy to begin, and for each copy before it to go on for a while. A film can make a page grow by gigabytes, and nobody knows that before.
 priv const TO_BEGIN: i64 = 1200
 priv const TO_GO_ON: i64 = 256
+/// With less than this for each copy before it, a copy leaves at once and gives back what it began. To end a piece can take a minute, and the page may grow by a gigabyte meanwhile.
+priv const TO_STAY: i64 = 128
+/// How many copies begin when the page draws on a graphics card. Each has to do there what the page did before, one after the other, and they share one card. More follow while there is a lot to do,
+/// as when memory was short at first: on 15 cores that was as fast as any fixed number, for pages that only draw WebGL and for a film with little of it.
+priv const ON_CARD: u64 = 8
+/// The same for WebGPU without a card. One picture keeps every core busy there: on 28 cores three processes were as fast as six, and as many as there are cores took twice as long.
+priv const WITHOUT_CARD: u64 = 3
+/// How many of `size` copies are of use for what the page has drawn so far, and up to how many of `most` there may be later.
+fn crowd(size: u64, most: u64) -> (u64, u64) needs { kilat.gl.Gl } {
+    let on = kilat.gl.drawn_by()
+    if on == 1 { (std.num.min(size, ON_CARD), most) } else if on == 2 { (std.num.min(size, WITHOUT_CARD), std.num.min(most, WITHOUT_CARD)) } else { (size, most) }
+}
 /// How a copy ends that made room for the others.
 priv const EARLY: i32 = 75
+/// Where the system counts what is only set aside, a copy takes at once as much as this process has: for a small page 0.9 GB on x86-64 and 2 GB on arm64.
+priv fn to_begin() -> i64 needs { kilat.js.Vm } { std.num.max(TO_BEGIN, kilat.js.Vm.weight() + TO_GO_ON) }
 /// How many copies to begin with, out of as many as would be of use. More may follow when these turn out to need little.
 fn hands(most: u64) -> u64 needs { kilat.js.Vm } {
     let left = kilat.js.Vm.spare()
-    if left < 0 { most } else { std.num.min(most, std.num.max(1i64, left / TO_BEGIN).to_u64()) }
+    if left < 0 { most } else { std.num.min(most, std.num.max(1i64, left / to_begin()).to_u64()) }
 }
-/// Whether memory is too short for copy `seat` to go on. The last copies stop first, and the first one never does.
-fn tight(seat: u64, most: u64) -> bool needs { kilat.js.Vm } {
+/// Whether memory is too short for copy `seat` to begin anything new, and whether it is too short even to end what it began. The last copies stop first, and the first one never does.
+fn tight(seat: u64, most: u64) -> bool needs { kilat.js.Vm } { less_than(seat, most, TO_GO_ON) }
+fn choked(seat: u64, most: u64) -> bool needs { kilat.js.Vm } { less_than(seat, most, TO_STAY) }
+priv fn less_than(seat: u64, most: u64, each: i64) -> bool needs { kilat.js.Vm } {
     let before = std.num.min(seat, most)
     if before < 2 { return false }
     let left = kilat.js.Vm.spare()
-    left >= 0 && left < TO_GO_ON * (before - 1).to_i64()
+    left >= 0 && left < each * (before - 1).to_i64()
 }
 
 /// Splits this process for `n` units of work, and comes back in each copy, and here when all of them are done. Nothing when that is of no use, or not possible.
 fn Stage.split(mut s: Stage, n: u64) -> Option<Crew> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError } {
-    let most = std.num.min(cores(), n)
-    let size = hands(most)
+    let all = std.num.min(cores(), n)
+    let (size, most) = crowd(hands(all), all)
     if size < 2 || !can_split() { return .None }
     s.page.hush()
     let work = kilat.media.output("mktemp -d").trim().clone()
@@ -77,9 +93,9 @@ fn Crew.left(c: Crew, name: str, i: u64) -> Option<str> needs { std.sys.Fs } { (
 priv const GONE: i32 = -1
 priv const NOBODY_YET: i32 = -2
 /// The watch over the copies: how many there were, and how many of them ended. While memory is `short`, one may have stopped early and left units behind that no other one comes to, since they only
-/// go forward, or there were too few from the beginning. Then there is a look at the table from time to time, and a new copy begins as soon as there is memory for it. When nobody is at work any more, one `must`.
-struct Wake { made: u64, most: u64, short: bool, ended: u64 = 0, still: u64 = 0, last: i32 = 0, must: bool = false, rest: u64 = 0 }
-fn Wake.of(size: u64, most: u64) -> Wake { Wake { made: size, most, short: size < most, rest: AFTER } }
+/// go forward, or there were too few from the beginning. Then there is a look at the table from time to time, and a new copy begins as soon as there is memory for it. How much it will `need` was guessed too low when one stopped. When nobody is at work any more, one `must`.
+struct Wake { made: u64, most: u64, short: bool, ended: u64 = 0, still: u64 = 0, last: i32 = 0, must: bool = false, rest: u64 = 0, need: i64 }
+fn Wake.of(size: u64, most: u64) -> Wake needs { kilat.js.Vm } { Wake { made: size, most, short: size < most, rest: AFTER, need: to_begin() } }
 /// Looks to wait before one more copy, until the last one shows what it needs.
 priv const AFTER: u64 = 25
 /// Waits for the next copy to end, or for a moment. Gives how it ended.
@@ -87,7 +103,7 @@ fn Wake.next(mut w: Wake) -> i32 needs { std.sys.Clock, kilat.js.Vm } {
     let code = kilat.js.Vm.gather(if w.short { 0 } else { 1 })
     if code == NOBODY_YET { rest_ms(30); if w.rest > 0 { w.rest -= 1 } }
     if code >= 0 { w.ended += 1 }
-    if code == EARLY { w.short = true; code = 0 }
+    if code == EARLY { w.short = true; w.need = w.need * 2; code = 0 }
     w.last = code
     code
 }
@@ -100,9 +116,9 @@ fn Wake.wants(mut w: Wake, mut r: Rota, film: bool) -> bool needs { kilat.js.Vm 
     w.still = if r.has(TAKEN) { 0 } else { w.still + 1 }
     if w.short && (w.last == GONE || w.still > 3) { w.still = 0; w.must = true; return true }
     let now = w.made - w.ended
-    if now >= w.most || w.made >= 4 * w.most || (w.short && w.rest > 0) { return false }
+    if now >= w.most || w.made >= 4 * w.most || (w.short && (w.rest > 0 || r.waking())) { return false }
     let left = kilat.js.Vm.spare()
-    (left < 0 || left > TO_BEGIN + TO_GO_ON * now.to_i64()) && r.help() is .Some(_)
+    (left < 0 || left > w.need + TO_GO_ON * now.to_i64()) && r.help() is .Some(_)
 }
 /// Begins one more copy. Gives its number there, and 0 here.
 fn Wake.split(mut w: Wake) -> i32 needs { std.sys.Clock, kilat.js.Vm } {

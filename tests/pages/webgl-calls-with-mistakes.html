@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- at 0 -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0}#root{position:relative;width:520px;height:470px;background:#f1eee6}canvas{position:absolute;left:10px;top:10px}#gl{left:440px;width:64px;height:48px}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="520" data-height="470"><canvas id="map" width="420" height="450"></canvas><canvas id="gl" width="64" height="48"></canvas></div>
+<script>
+// Calls that ask for more than there is. Each square is one of them, and its color says which mistake the page hears of: green for none, blue 500, yellow 501, red 502, violet 505.
+// The white dot is there when the call left alone what it had to leave alone. After all that the canvas on the right still draws.
+const map = document.getElementById('map').getContext('2d'), COLORS = { 0: '#2a9d5c', 1280: '#3566c0', 1281: '#e0b030', 1282: '#c8402f', 1285: '#7a4fb0' }; let n = 0;
+const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').fillRect(0, 0, 9, 9); return c; }, pic = make(16, 16);
+const row = () => { n = Math.ceil(n / 14) * 14; };
+const go = (g, name, f) => {
+  while (g.getError());
+  let dot, e; try { dot = f(); e = g.getError(); } catch (x) { e = String(x); }
+  const x = n % 14 * 30, y = Math.floor(n++ / 14) * 30; map.fillStyle = COLORS[e] || '#000'; map.fillRect(x, y, 26, 26);
+  if (dot === true) { map.fillStyle = '#fff'; map.fillRect(x + 9, y + 9, 8, 8); }
+  console.log(name, typeof e === 'number' ? e.toString(16) : e, dot ?? '');
+};
+for (const kind of ['webgl2', 'webgl']) {
+  const g = (kind === 'webgl2' ? document.getElementById('gl') : make(64, 48).cloneNode()).getContext(kind), T = g.TEXTURE_2D, A = g.TEXTURE_2D_ARRAY, R = g.RGBA, U = g.UNSIGNED_BYTE, two = kind === 'webgl2', go2 = (n, f) => go(g, n, f);
+  const same = o => o.every(x => x === 7), bytes = n => new Uint8Array(n).fill(7), room = () => g.texImage2D(T, 0, R, 4, 4, 0, R, U, null);
+  const set = (o, f) => { for (const k in o) g.pixelStorei(g[k], o[k]); const r = f(); for (const k in o) g.pixelStorei(g[k], 0); return r; };
+  g.bindTexture(T, g.createTexture());
+  // Textures out of arrays and pictures.
+  go2('array too small', () => g.texImage2D(T, 0, R, 4, 4, 0, R, U, bytes(63)));
+  go2('part from an array too small', () => { room(); g.texSubImage2D(T, 0, 0, 0, 4, 4, R, U, bytes(63)); });
+  go2('part from nothing', () => { room(); g.texSubImage2D(T, 0, 0, 0, 4, 4, R, U, null); });
+  go2('size below zero', () => g.texImage2D(T, 0, R, -4, 4, 0, R, U, bytes(64)));
+  go2('size below zero, turned over', () => set({ UNPACK_FLIP_Y_WEBGL: 1 }, () => g.texImage2D(T, 0, R, 5, -3, 0, R, U, bytes(64))));
+  go2('size far too large', () => g.texImage2D(T, 0, R, 1 << 30, 1 << 30, 0, R, U, bytes(64)));
+  go2('no size', () => g.texImage2D(T, 0, R, 0, 0, 0, R, U, bytes(64)));
+  go2('alignment of three', () => { g.pixelStorei(g.UNPACK_ALIGNMENT, 3); return g.getParameter(g.UNPACK_ALIGNMENT) === 4; });
+  go2('name that WebGL does not know', () => g.pixelStorei(0xD00, 1)); go2('row length', () => { g.pixelStorei(0xCF2, 2); g.pixelStorei(0xCF2, 0); });
+  go2('empty canvas', () => g.texImage2D(T, 0, R, R, U, make(0, 0)));
+  go2('empty image', () => g.texImage2D(T, 0, R, R, U, new Image()));
+  go2('canvas', () => g.texImage2D(T, 0, R, R, U, pic));
+  if (two) {
+    row();
+    for (const k of ['UNPACK_ROW_LENGTH', 'UNPACK_SKIP_PIXELS', 'UNPACK_SKIP_ROWS', 'UNPACK_IMAGE_HEIGHT', 'UNPACK_SKIP_IMAGES', 'PACK_ROW_LENGTH', 'PACK_SKIP_ROWS']) go2(k + ' below zero', () => { g.pixelStorei(g[k], -5); return g.getParameter(g[k]) === 0; });
+    const array = () => g.texImage2D(T, 0, R, 4, 4, 0, R, U, bytes(256)), part = () => g.texImage2D(T, 0, R, 4, 4, 0, R, U, pic);
+    go2('row shorter than the picture', () => set({ UNPACK_ROW_LENGTH: 2 }, array));
+    go2('past the end of the row', () => set({ UNPACK_ROW_LENGTH: 5, UNPACK_SKIP_PIXELS: 2 }, array));
+    go2('columns left out without a row', () => set({ UNPACK_SKIP_PIXELS: 2 }, array));
+    go2('rows left out', () => set({ UNPACK_SKIP_ROWS: 2 }, array));
+    go2('part of a picture', () => set({ UNPACK_SKIP_PIXELS: 2 }, part));
+    go2('part beside a picture', () => set({ UNPACK_SKIP_PIXELS: 13 }, part));
+    go2('part larger than its picture', () => g.texImage2D(T, 0, R, 40, 4, 0, R, U, pic));
+    go2('part below zero', () => g.texImage2D(T, 0, R, -1, 4, 0, R, U, pic));
+    go2('part without width', () => g.texImage2D(T, 0, R, 0, 4, 0, R, U, pic));
+    go2('part without width into a texture', () => { room(); g.texSubImage2D(T, 0, 0, 0, 0, 4, R, U, pic); });
+    // Out of a buffer.
+    row();
+    const b = g.createBuffer(), out = at => () => g.texImage2D(T, 0, R, 4, 4, 0, R, U, at); g.bindTexture(A, g.createTexture());
+    const layers = (w, h, d, from) => () => g.texImage3D(A, 0, R, w, h, d, 0, R, U, from);
+    go2('no buffer', out(0));
+    g.bindBuffer(g.PIXEL_UNPACK_BUFFER, b); g.bufferData(g.PIXEL_UNPACK_BUFFER, 64, g.STATIC_DRAW);
+    go2('buffer', out(0)); go2('past the end of the buffer', out(4)); go2('before the buffer', out(-4)); go2('buffer turned over', () => set({ UNPACK_FLIP_Y_WEBGL: 1 }, out(0)));
+    go2('array beside a buffer', out(bytes(64))); go2('nothing beside a buffer', out(null)); go2('layers of an array beside a buffer', layers(4, 4, 1, bytes(64))); go2('layers of nothing beside a buffer', layers(4, 4, 1, null)); go2('and of more than it has', layers(4, 4, 2, null));
+    const deeper = () => g.texSubImage3D(A, 0, 0, 0, 0, 4, 4, 1, R, U, null); go2('part of nothing beside a buffer', () => g.texSubImage2D(T, 0, 0, 0, 4, 4, R, U, null)); go2('part of layers of nothing beside a buffer', deeper);
+    g.bindBuffer(g.PIXEL_UNPACK_BUFFER, null); go2('and beside none', deeper);
+    // In layers.
+    row();
+    go2('layers', layers(4, 4, 2, bytes(128))); go2('too small', layers(4, 4, 2, bytes(127))); go2('none', layers(4, 4, 0, bytes(128)));
+    go2('turned over', () => set({ UNPACK_FLIP_Y_WEBGL: 1 }, layers(4, 4, 2, bytes(128)))); go2('nothing, turned over', () => set({ UNPACK_FLIP_Y_WEBGL: 1 }, layers(4, 4, 2, null)));
+    go2('lower than the picture', () => set({ UNPACK_IMAGE_HEIGHT: 2 }, layers(4, 4, 2, bytes(256)))); go2('one left out', () => set({ UNPACK_SKIP_IMAGES: 1 }, layers(4, 4, 1, bytes(127))));
+    go2('of a picture', layers(16, 4, 4, pic)); go2('more than the picture has', layers(16, 4, 5, pic)); go2('none of a picture', layers(16, 16, 0, pic)); go2('two thousand', layers(16, 16, 2000, pic));
+    go2('rows between them', () => set({ UNPACK_IMAGE_HEIGHT: 12 }, layers(16, 4, 2, pic))); go2('too many of these', () => set({ UNPACK_IMAGE_HEIGHT: 13 }, layers(16, 4, 2, pic)));
+  }
+  // Pixels back to the page.
+  row(); room();
+  const read = (n, w, h, more) => () => { const o = bytes(n); if (more) set(more, () => g.readPixels(0, 0, w, h, R, U, o)); else g.readPixels(0, 0, w, h, R, U, o); return same(o); };
+  go2('read', read(64, 4, 4)); go2('into too little', read(63, 4, 4)); go2('into nothing', read(0, 4, 4)); go2('without a place', () => g.readPixels(0, 0, 4, 4, R, U, null)); go2('below zero', read(64, -4, 4)); go2('nothing', read(64, 0, 4));
+  if (two) {
+    go2('columns left out', read(256, 4, 4, { PACK_SKIP_PIXELS: 2 })); go2('short row', read(256, 4, 4, { PACK_ROW_LENGTH: 2 })); go2('long row, too little', read(87, 4, 4, { PACK_ROW_LENGTH: 6 })); go2('long row', read(88, 4, 4, { PACK_ROW_LENGTH: 6 }));
+    const into = at => () => g.readPixels(0, 0, 4, 4, R, U, at); go2('no buffer', into(0));
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, g.createBuffer()); g.bufferData(g.PIXEL_PACK_BUFFER, 64, g.STREAM_READ);
+    go2('buffer', into(0)); go2('past its end', into(4)); row(); go2('before it', into(-4)); go2('array beside it', read(64, 4, 4)); g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
+    go2('clear with too few numbers', () => g.clearBufferfv(g.COLOR, 0, [1, 0])); go2('and none', () => g.clearBufferiv(g.STENCIL, 0, []));
+  }
+  // Numbers for a shader.
+  const s = (k, x) => { const q = g.createShader(k); g.shaderSource(q, x); g.compileShader(q); return q; }, p = g.createProgram(); g.attachShader(p, s(g.VERTEX_SHADER, 'attribute vec4 a;void main(){gl_Position=a;}'));
+  g.attachShader(p, s(g.FRAGMENT_SHADER, 'precision highp float;uniform vec4 u;uniform vec4 v[3];uniform mat4 m;void main(){gl_FragColor=vec4(0,.6,.4,1)+.0001*(u+v[0]+v[1]+v[2])*m;}')); g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); g.useProgram(p);
+  const at = n => g.getUniformLocation(p, n), none = n => () => g.getUniform(p, at(n)).every(x => !x), fill = n => Array(n).fill(1);
+  go2('vec4 of 3', () => { g.uniform4fv(at('u'), fill(3)); return none('u')(); }); go2('of 5', () => { g.uniform4fv(at('u'), fill(5)); return none('u')(); }); go2('of none', () => g.uniform4fv(at('u'), [])); go2('of 8', () => { g.uniform4fv(at('u'), fill(8)); return none('u')(); }); go2('three of 16', () => { g.uniform4fv(at('v'), fill(16)); return none('v')(); });
+  go2('mat4 of 15', () => { g.uniformMatrix4fv(at('m'), false, fill(15)); return none('m')(); }); go2('of 17', () => { g.uniformMatrix4fv(at('m'), false, fill(17)); return none('m')(); });
+  // Draws without a buffer, or with less in it than they need.
+  row();
+  const corners = at => () => g.vertexAttribPointer(0, 4, g.FLOAT, false, 0, at), draw = n => () => g.drawArrays(g.TRIANGLES, 0, n), points = at => () => g.drawElements(g.TRIANGLES, 3, g.UNSIGNED_SHORT, at);
+  go2('corners at 0', corners(0)); go2('at 4096', corners(4096)); go2('nothing asked for', draw(3)); g.enableVertexAttribArray(0); go2('no buffer', draw(3)); go2('none of them', draw(0));
+  const vb = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, vb); g.bufferData(g.ARRAY_BUFFER, new Float32Array(12), g.STATIC_DRAW); go2('before the buffer', corners(-16)); corners(0)();
+  go2('no indices', points(0)); go2('none at 4096', points(4096));
+  g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 65000, 5, 6]), g.STATIC_DRAW);
+  go2('indices', points(0)); go2('to corners that are not there', points(6)); go2('past their end', points(8)); go2('before them', points(-16)); go2('at an odd place', points(1));
+  go2('draw', draw(3)); go2('past the end', draw(300000)); row();
+  go2('deleted buffer', () => { g.deleteBuffer(vb); g.drawArrays(g.TRIANGLES, 0, 3); });
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-.8, -.8, 0, 1, .8, -.8, 0, 1, 0, .8, 0, 1]), g.STATIC_DRAW); corners(0)(); go2('and a new one', draw(3));
+}
+window.__timelines = { main: { duration: () => 1, seek() {}, pause() {}, time: () => 0 } };
+</script></body></html>

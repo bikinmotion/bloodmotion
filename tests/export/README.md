@@ -14,7 +14,8 @@
 | `--start`, `--end`, `--crf`, `--video-bitrate`, `--max-bitrate`, `--buffer-size`, `--keyframe-interval`, `--chroma-subsampling`, `--prores-profile`, `--gif-loop` | yes, tested except `--buffer-size` and `--gif-loop` |
 | `--variables`, `--variables-file`, `--strict-variables`, `--batch`, `--batch-concurrency`, `--batch-fail-fast` | yes, tested except `--batch-fail-fast` |
 | `--strict`, `--quiet`, `--json`, `-w`/`--workers` | yes, tested. `--strict` here also stops at anything the engine does not support |
-| `--docker`, `--browser-gpu`, `--gpu`, `--browser-timeout`, `--proxy` and the like | taken and ignored, with one line on stderr. Tested |
+| `--browser-gpu`, `--no-browser-gpu`, `--docker`, and `PRODUCER_BROWSER_GPU_MODE` in the environment | yes, for WebGL and WebGPU on Linux with x86-64. Without a word a graphics card is used for WebGL when it works out shaders like the processor, bit for bit, and for WebGPU always. `--browser-gpu` takes any card, the others take none. `PRODUCER_ALLOW_SOFTWARE_WEBGPU` is not needed: without a card the processor draws pages with `data-requires-webgpu`. Tested, and `tools/card` tries the rest |
+| `--gpu` (encoding), `--sdr`, `--browser-timeout`, `--proxy` and the like | taken and ignored, with one line on stderr. Tested |
 
 Only here: a film leaves its pieces in `~/.cache/bloodmotion`, and the next film takes the ones that show the same frames. After a change only the pieces around it are drawn and encoded again. `--no-cache` leaves nothing and takes nothing, `BLOODMOTION_CACHE` names another folder or says `off`. The folder keeps to 1 GB, or to a fifth of the free disk where that is less. `tools/again` tries all of that.
 
@@ -37,7 +38,7 @@ Left out: `lint` (needs no engine, HyperFrames has it), the assertions of a `.mo
 
 ## doctor
 
-`doctor [--json]`: ffmpeg and its encoders, fonts, JavaScript, OpenGL, memory and disk, in the JSON of HyperFrames. The rows about Chrome, Node and Docker are missing. Tested.
+`doctor [--json]`: ffmpeg and its encoders, fonts, JavaScript, WebGL, WebGPU, the graphics card, memory and disk, in the JSON of HyperFrames. The rows about Chrome, Node and Docker are missing. Tested.
 
 ## Not here
 

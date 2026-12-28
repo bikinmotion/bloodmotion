@@ -1,6 +1,6 @@
 namespace kilat.media
 
-pub extern service Pipe {
+pub shareable extern service Pipe {
     fn popen(@ptr cmd: [u8], @ptr mode: [u8]) -> i64 = "popen"
     fn pclose(file: i64) -> i32 = "pclose"
     fn fileno(file: i64) -> i32 = "fileno"

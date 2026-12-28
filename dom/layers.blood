@@ -467,7 +467,9 @@ priv fn Sorter.swells(s: Sorter, from: u64, to: u64, e: u32) -> bool {
 
 /// Reads the steps and the notes about them into nodes and chunks.
 priv fn Painter.chop(o: Painter, ops: Vec<kilat.gfx.Op>, vw: f32, vh: f32) -> (Sorter, Vec<Bit>) {
-    let s = Sorter { nodes: [Knot { up: NONE, op: 0, effect: true, direct: true, blend: false, dead: false, swell: false, hollow: false, looks: false, behind: false, leaf: false, culls: false, films: false, room: 0, box: Hull { x0: 0.0, y0: 0.0, x1: vw, y1: vh }, deep: 0 }], chunks: [], rooms: o.notes.rooms.clone(), lays: [], at: 0, seen: [], filters: Map.new() }
+    // The screen in the units of the page, whose room holds the zoom.
+    let screen = Hull { x0: 0.0, y0: 0.0, x1: vw, y1: vh }.through_map(kilat.geom.Mat.invert(o.notes.rooms[0].mat) ?? kilat.geom.Mat {})
+    let s = Sorter { nodes: [Knot { up: NONE, op: 0, effect: true, direct: true, blend: false, dead: false, swell: false, hollow: false, looks: false, behind: false, leaf: false, culls: false, films: false, room: 0, box: screen, deep: 0 }], chunks: [], rooms: o.notes.rooms.clone(), lays: [], at: 0, seen: [], filters: Map.new() }
     let bits: Vec<Bit> = []
     let signs = o.notes.signs
     let (z, node, room, cut) = (0u64, 0u32, 0u32, true)
@@ -1079,4 +1081,17 @@ priv fn mat_of(q: kilat.gfx.Op) -> str {
 priv fn lay_name(l: Lay, t: kilat.geom.Mat) -> str {
     let b = l.box.whole()
     "${if l.draws { "D" } else { "-" }} ${b.x1 - b.x0}x${b.y1 - b.y0} at ${b.x0},${b.y0} m[${t.a},${t.b},${t.c},${t.d},${t.e},${t.f}] chunks ${l.chunks.len()}${if l.text { " text" } else { "" }}${if l.own { " own" } else { "" }}${if l.flat { " flat" } else { "" }}"
+}
+
+test "a page drawn smaller shows all of itself" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        let p = Page.open(".", "", 200.0, 100.0)
+        p.paint.zoom = 0.5
+        p.resize(200.0, 100.0)
+        p.load("<body style=\"margin:0\"><div style=\"position:absolute;inset:0;overflow:hidden;background:#ffcc00\"></div>")
+        p.record()
+        let px: Vec<u8> = []
+        p.paint.raster.render(kilat.gfx.Scene { ops: p.paint.ops.clone() }, 100, 50, kilat.gfx.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, mut px)
+        assert px[(49 * 100 + 99) * 4] == 255
+    }
 }

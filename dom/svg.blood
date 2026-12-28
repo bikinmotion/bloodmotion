@@ -53,7 +53,7 @@ pub fn Painter.find(mut o: Painter, d: Doc, u: str) -> u32 {
     if o.ids.len() == 0 {
         for n in 0..d.nodes.len() {
             if d.nodes[n].kind != .Element { continue }
-            for a in d.nodes[n].attrs { if a.name == "id" || a.name == "data-kilat-id" { if !o.ids.contains(a.value) && (d.nodes[n].parent != NONE) { o.ids.insert(a.value.clone(), n.to_u32()) } } }
+            for a in d.nodes[n].attrs { if a.name == "id" || a.name == "data-kilat-id" { if !o.ids.contains(a.value) && d.inside(d.html, n.to_u32()) { o.ids.insert(a.value.clone(), n.to_u32()) } } }
         }
     }
     o.ids.lookup(id) ?? NONE

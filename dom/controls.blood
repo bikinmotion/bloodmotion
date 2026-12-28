@@ -33,6 +33,9 @@ pub fn Cascade.control(mut c: Cascade, d: Doc, n: u32, list: Vec<Decl>, mut st: 
     let off = d.has(n, "disabled")
     if tag == "button" || tag == "select" || tag == "input" { if st.align_content == .Normal { st.align_content = .Center } }
     st.holds = tag != "button"
+    st.snug = tag == "button" || kind == "submit" || kind == "reset" || kind == "button"
+    // It is a block of its own, whatever its display says, unless that is a row or a grid.
+    if st.snug && st.inner != .Flex && st.inner != .Grid { st.inner = .Root }
     let g = Gauge {}
     if (kind == "text" || kind == "password") && st.w.is_auto() || kind == "textarea" && (st.w.is_auto() || st.h.is_auto()) {
         c.gauging = true

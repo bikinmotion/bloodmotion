@@ -1,0 +1,16 @@
+<!doctype html><!-- A button is as wide as what it holds, also as a block. Only a row, a column or a grid that stretches its items makes it wider. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}#root{position:relative;width:640px;height:420px;font:14px/18px sans-serif;color:#223}
+#root>div{position:absolute;width:190px;background:#e8eef7;padding:4px}
+button{font:inherit;border:0;padding:2px 6px;margin:0 0 4px;background:#ffc914;color:#223}
+.b button{display:block}.f button{display:flex;gap:4px}.g button{display:grid}
+</style></head><body><div id="root" data-composition-id="main" data-width="640" data-height="420" data-start="0" data-duration="1">
+<div class="b" style="left:10px;top:10px"><button>a block</button><button style="margin:0 auto 4px">in the middle</button><button style="margin-left:auto">at the end</button><button style="width:100%">all of it</button><button style="max-width:90px">words that need two lines</button><button style="min-width:120px">at least</button><button>more words than one line of this box has room for</button></div>
+<div class="f" style="left:220px;top:10px"><button><b>a</b> row <i>of</i> its own</button><button style="width:50%"><b>half</b></button><button><u>one</u><u>more words than there is room for in here</u></button></div>
+<div class="g" style="left:430px;top:10px"><button><b>a grid</b><b>of its own</b></button><button style="padding:0">without edges</button></div>
+<div style="left:10px;top:310px;display:flex;flex-direction:column"><button>stretched</button><button style="align-self:start">not stretched</button><button style="align-self:center">middle</button><button style="margin:0 auto">by its margins</button></div>
+<div style="left:220px;top:220px;display:grid;grid-template-columns:1fr 1fr;gap:4px"><button>one</button><button>two</button><button style="justify-self:start">start</button><button style="justify-self:end">end</button></div>
+<div style="left:430px;top:160px;height:90px"><button style="position:absolute;left:4px;right:4px;top:4px">both sides</button><button style="position:absolute;left:4px;top:34px">one side</button><button style="position:absolute;inset:60px 4px 4px;margin:auto">all sides</button></div>
+<div style="left:430px;top:280px"><button style="float:left">left</button><button style="float:right">right</button><button style="display:block;clear:both">under them</button><button style="display:inline-block">in a line</button> <button style="display:inline">inline</button><button style="display:table">a table</button></div>
+<div style="left:220px;top:320px"><input type="submit" value="by an input" style="display:block;border:0;margin:0 0 4px;padding:2px 6px;font:inherit;background:#17bebb"><p style="margin:0;background:#ddd">a paragraph fills it</p></div>
+</div></body></html>

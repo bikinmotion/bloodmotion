@@ -213,6 +213,8 @@ struct Tex {
     rounding: Rounding
     /// 16 bits a channel, drawn in place.
     deep: bool = false
+    /// Filtered pixels of something turned, whose last steps are still to come. `inv` leads to the surface of the filter.
+    turned: bool = false
     /// Repeats, and beside every texel of `part` stands its neighbour, also at the seams.
     wide: bool = false
 }
@@ -332,11 +334,15 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
 }
 /// The texels at eight places, and their right neighbours. Two more texels are read past each.
 @inline(always) fn pairs8(d: [u8], base: u64, at: [i32; 8]) -> (Px, Px) {
+    let (a, b) = beside8(d, base, at)
+    (split(a), split(b))
+}
+@inline(always) fn beside8(d: [u8], base: u64, at: [i32; 8]) -> (simd<u32, 8>, simd<u32, 8>) {
     let a = pairs2(d, base + at[0].to_u64() * 4, base + at[1].to_u64() * 4)
     let b = pairs2(d, base + at[2].to_u64() * 4, base + at[3].to_u64() * 4)
     let c = pairs2(d, base + at[4].to_u64() * 4, base + at[5].to_u64() * 4)
     let e = pairs2(d, base + at[6].to_u64() * 4, base + at[7].to_u64() * 4)
-    (split(std.simd.u32x8.from_array([a[0], a[1], b[0], b[1], c[0], c[1], e[0], e[1]])), split(std.simd.u32x8.from_array([a[2], a[3], b[2], b[3], c[2], c[3], e[2], e[3]])))
+    (std.simd.u32x8.from_array([a[0], a[1], b[0], b[1], c[0], c[1], e[0], e[1]]), std.simd.u32x8.from_array([a[2], a[3], b[2], b[3], c[2], c[3], e[2], e[3]]))
 }
 
 /// Bilinear samples of the pixels `from..to` of a row that starts at `x`, where all texels lie inside.
@@ -401,6 +407,7 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
 
 /// The pixels of `n` from `x` whose texel position `u + du * x` surely lies in [lo, hi).
 fn steps_in(u: f32, du: f32, lo: f32, hi: f32, n: u64) -> (u64, u64) {
+    if lo >= hi { return (0, 0) }
     if du == 0.0 { return if u >= lo && u < hi { (0, n) } else { (0, 0) } }
     let a = (lo - u) / du
     let b = (hi - u) / du
@@ -494,6 +501,23 @@ test "a turned image samples the same with and without the check at its rim" {
             }
         }
     }
+}
+test "a picture of a few texels, much larger" {
+    for w in 1u32..6 { for h in 1u32..4 {
+        let m = test_ramp(w, h)
+        let texels = Texels { w, px: m.px }
+        let (slow, quick): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(100 * 4 + PAD), Vec.zeroed_u8(100 * 4 + PAD))
+        for turn in [0.0f32, 0.002, -0.3] {
+            let inv = kilat.geom.Mat { a: w.to_f32() / 90.0, b: turn / 90.0, c: turn / 50.0, d: h.to_f32() / 50.0, e: 0.0, f: 0.0 }
+            let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Fine, part: Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }, rim_x: .Hold, rim_y: .Hold, alpha: 255, opaque: true, rounding: .New }
+            for y in -5i32..55 {
+                let (q, s) = (quick.view_of_mut(), slow.view_of_mut())
+                t.row(texels, -5, y, 100, mut q)
+                t.points(texels, -5, y, 0, 100, mut s)
+                assert quick == slow
+            }
+        }
+    } }
 }
 test "a widened tile gives the same samples" {
     let small = test_ramp(5, 3)

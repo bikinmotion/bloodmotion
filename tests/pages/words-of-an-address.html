@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0}#root{position:relative;width:520px;height:350px;background:#f4f1ea;color:#222;font:14px/20px Inter;padding:12px;box-sizing:border-box}p{margin:0}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="520" data-height="350"></div>
+<script>
+// URLSearchParams: every way to make one, to change it and to go through it.
+const say = (...v) => { const p = document.createElement('p'); p.textContent = v.join(' | '); document.getElementById('root').append(p); }, U = URLSearchParams;
+say(new U('?a=1&b=two%20words&a=3&c&=x&&d=1=2'), new U('a+b=c+d').get('a b')); say(new U({ x: 1, y: 'a b', z: null }), new U([['p', 1], ['p', 2], ['q', '&=']]), new U(new Map([['m', 'n']])), new U(new U('k=v&k=w')));
+const u = new U('b=2&a=1&b=3&c=4&b=5'); say(u.size, u.get('b'), u.getAll('b'), u.get('no'), u.has('a'), u.has('no')); u.set('b', 9); say(u); u.set('new', 'x y'); u.append('a', 7); say(u); u.sort(); say(u); u.delete('a'); say(u);
+say([...u].map(p => p.join(':')), [...u.keys()], [...u.values()], [...u.entries()].length); const seen = []; u.forEach((v, k, all) => seen.push(k + v + (all === u))); say(seen); say(new U([['q', "é ü !'()*~-._ /?#[]@$&+,;=%"]])); say(new U('q=%C3%A9&r=%zz&s=100%').getAll('q'), Object.prototype.toString.call(u), String(new U()) === '', typeof u[Symbol.iterator]);
+const a = new URL('https://example.com/p?one=1&two=2#end'); a.searchParams.set('two', 'zwei'); a.searchParams.append('three', '3 4'); say(a.href); say(a.search); a.search = '?new=1'; say(a.searchParams.get('new'), a.searchParams.get('one'), a.href);
+try { new U([['only']]); say('no error'); } catch (e) { say(e.name); }
+window.__timelines = window.__timelines || {};
+</script></body></html>

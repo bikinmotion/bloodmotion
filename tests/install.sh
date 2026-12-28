@@ -7,7 +7,8 @@ elif command -v pacman > /dev/null; then pacman -Syu --noconfirm --needed ffmpeg
 elif command -v brew > /dev/null && ! command -v ffmpeg > /dev/null; then HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg; fi
 here=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d)
 [ -z "$FROM" ] || { export BLOODMOTION_FROM=$FROM; BLOODMOTION_VERSION=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$here/app/doctor.blood"); export BLOODMOTION_VERSION; }
-curl -fsSL "${FROM:-https://github.com/bikinmotion/bloodmotion/releases/latest/download}/install.sh" | sh
+# The shell reads it from its input, as with the pipe of the README, but only once all of it is here: a pipe hides that curl failed.
+curl -fsSL -o "$t/install.sh" "${FROM:-https://github.com/bikinmotion/bloodmotion/releases/latest/download}/install.sh"; sh < "$t/install.sh"
 export PATH=$HOME/.local/bin:$PATH
 bloodmotion doctor || true
 cp -r "$here/tests/export/page" "$t/page"; cd "$t"

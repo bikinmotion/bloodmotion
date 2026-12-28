@@ -102,11 +102,11 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
     let sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }
     if sid == NONE { return if prop == "display" { "none" } else { "" } }
     // A layout may size containers and with them make the styles anew.
-    if needs_layout(prop) { p.layout(); sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }; if sid == NONE { return "" } }
+    if p.needs_boxes(n, which, prop) { p.layout(); sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }; if sid == NONE { return "" } }
     let st = p.cascade.pool[sid.to_u64()].clone()
     let t = st.inh.clone()
     let now = t.color
-    let b = if which == REAL && p.lay.of.len() > at { p.lay.of[at] } else { NONE }
+    let b = if which == REAL && st.shown && p.lay.of.len() > at { p.lay.of[at] } else { NONE }
     let has_box = b != NONE
     let bx = if has_box { p.lay.boxes[b.to_u64()].clone() } else { Bx { node: n, style: sid, kind: .Block } }
     let svg = p.doc.nodes[at].svg && p.doc.nodes[at].tag != "svg"
@@ -163,6 +163,15 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, prop: str) -> str needs { s
         "stroke-dashoffset" => len_text(t.dash_offset)
         "stroke-dasharray" => { if t.dash.len() == 0 { return "none" }; let o: str = ""; for x in t.dash { if o != "" { o.push(", ") }; o.push(len_text(x)) }; o }
         "stroke-miterlimit" => tidy(t.miter)
+        "font-family" => families_text(t)
+        "font" => {
+            let o = p.computed(n, which, "font-style")
+            if o == "normal" { o = "" } else { o.push(" ") }
+            if t.weight != 400.0 { o.push("${tidy(t.weight)} ") }
+            o.push(px_text(t.size))
+            if t.line_kind != 0 { o.push(" / ${p.computed(n, which, "line-height")}") }
+            "$o ${families_text(t)}"
+        }
         "font-size" => px_text(t.size)
         "font-weight" => tidy(t.weight)
         "font-style" => if t.italic { "italic" } else { "normal" }
@@ -359,6 +368,35 @@ priv fn radius_text(st: Style, k: u64) -> str {
 }
 priv fn ink_text(i: Ink, now: kilat.gfx.Color) -> str { match i { .None => "none", .Color(c) => rgb_text(solid(c, now)), .Url(u, q) => { let s = "url(\"$u\")"; if q is .Some(c) { s.push(" "); s.push(rgb_text(solid(c, now))) }; s }, .Context { stroke } => if stroke { "context-stroke" } else { "context-fill" } } }
 priv fn line_name(k: u8) -> str { match k { 0 => "none", 1 => "solid", 2 => "dashed", 3 => "dotted", 4 => "double", 5 => "groove", 6 => "ridge", 7 => "inset", _ => "outset" } }
+/// Whether an answer waits for a layout. GSAP asks how an element is turned and about which point before every tween, mostly of what is hidden or has lengths
+/// in pixels, and something has changed each time.
+pub fn Page.needs_boxes(p: Page, n: u32, which: u8, prop: str) -> bool {
+    if !needs_layout(prop) { return false }
+    if p.cascade.used_container { return true }
+    let at = n.to_u64()
+    let sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }
+    if sid == NONE { return false }
+    let st = p.cascade.pool[sid.to_u64()]
+    if !st.shown { return false }
+    let svg = p.doc.nodes[at].svg && p.doc.nodes[at].tag != "svg"
+    if prop == "transform" {
+        if svg { return false }
+        for f in st.tf { if f is .Move { x, y, .. } { if has_share(x) || has_share(y) { return true } } }
+        return false
+    }
+    if prop == "transform-origin" { return !(svg && !st.origin_set) && (has_share(st.origin_x) || has_share(st.origin_y)) }
+    true
+}
+/// The families in the words of a sheet: quotes only where a name is more than one word.
+priv fn families_text(t: Inh) -> str {
+    let o: str = ""
+    for f in t.families {
+        if o != "" { o.push(", ") }
+        o.push(if is_word(f) && !f.contains(" ") { f.clone() } else { "\"$f\"" })
+    }
+    if o == "" { "\"Times New Roman\"" } else { o }
+}
+priv fn has_share(l: Len) -> bool { !l.fixed() || l.pct != 0.0 || l.op != 0 }
 priv fn needs_layout(p: str) -> bool {
     match p { "width" | "height" | "top" | "right" | "bottom" | "left" | "transform" | "transform-origin" | "perspective-origin" | "margin" | "padding" | "inset" | "inline-size" | "block-size" | "grid-template-columns" | "grid-template-rows" => true, _ => p.starts_with("inset-") || p.starts_with("margin-") || p.starts_with("padding-") }
 }
@@ -392,7 +430,6 @@ priv fn first_value(p: str) -> str {
         "corner-shape" => "round"
         "backface-visibility" => "visible"
         "mix-blend-mode" | "white-space" | "align-items" | "justify-content" | "font-variation-settings" | "font-feature-settings" | "content" => "normal"
-        "font-family" => "\"Times New Roman\""
         "text-align" => "start"
         "direction" => "ltr"
         "box-sizing" => "content-box"

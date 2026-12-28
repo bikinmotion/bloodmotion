@@ -1,0 +1,16 @@
+<!doctype html><!-- Pictures of one to five dots, drawn much larger, straight and turned, as elements, backgrounds and on a canvas. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}#root{position:relative;width:480px;height:300px}
+img,canvas,i{position:absolute;display:block}
+</style></head><body><div id="root" data-composition-id="main" data-width="480" data-height="300" data-start="0" data-duration="1"></div><script>
+const root = document.getElementById('root'), sizes = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2], [5, 3]], colors = ['#e4572e', '#17bebb', '#ffc914', '#2456a8', '#76b041'];
+const dots = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = colors[(x + y * 2) % 5]; g.fillRect(x, y, 1, 1); } return c; };
+sizes.forEach(([w, h], k) => {
+  const c = dots(w, h), src = c.toDataURL(), x = 10 + k * 78;
+  const put = (e, y, more) => { Object.assign(e.style, { left: x + 'px', top: y + 'px', width: '66px', height: '50px' }, more); root.append(e); return e; };
+  put(new Image(), 10).src = src;
+  put(new Image(), 78, { transform: 'rotate(12deg) scale(.9)' }).src = src;
+  put(document.createElement('i'), 150, { background: `url(${src}) 0 0 / 40px 30px` });
+  const to = put(document.createElement('canvas'), 220); to.width = 66; to.height = 50; const g = to.getContext('2d'); g.setTransform(1, .1, -.1, 1, 6, 0); g.drawImage(c, 0, 0, 56, 40);
+});
+</script></body></html>

@@ -37,12 +37,12 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: '!cancelled()'
         with: { name: "pages-${{ matrix.os }}", path: "out/pages.txt\nout/fell" }
-      - name: tools/commands, export, again, exact
+      - name: tools/commands, export, again, exact, card
         if: '!cancelled()'
         env: { JOBS: 2 }
         run: |
-          for t in commands export again exact; do (r=0; tools/$t > /tmp/$t.log 2>&1 || r=$?; echo $r > /tmp/$t.code) & done; wait; bad=0
-          for t in commands export again exact; do echo "::group::$t"; cat /tmp/$t.log; echo "::endgroup::"
+          for t in commands export again exact card; do (r=0; tools/$t > /tmp/$t.log 2>&1 || r=$?; echo $r > /tmp/$t.code) & done; wait; bad=0
+          for t in commands export again exact card; do echo "::group::$t"; cat /tmp/$t.log; echo "::endgroup::"
             if [ "$(cat /tmp/$t.code)" != 0 ] || grep -q '^BAD' /tmp/$t.log; then echo "$t failed"; bad=1; fi; done; exit $bad
       # What a new user does with the installer, on machines that have nothing of ours.
       - name: Install on empty Linux machines

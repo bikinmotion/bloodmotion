@@ -43,6 +43,19 @@ fn alike(n: u64, usual: f64, place: Option<(u64, u64)>) -> Known { Known { start
 /// Where copy `seat` of `crew` begins when all of them begin at once: they share the units evenly. A later one begins where it helps most.
 fn place_of(seat: u64, crew: u64, n: u64) -> Option<(u64, u64)> { if seat >= crew { .None } else if seat == 0 { .Some((0, 0)) } else { .Some((seat * n / crew, n / crew / 4)) } }
 
+/// The same for units that belong to pieces, which begin where `start` says. A piece is ready no sooner than its encoder, and that begins with the first unit. So every piece has a copy there
+/// as long as there are enough of them, and more copies share the pieces evenly.
+fn place_in_pieces(seat: u64, crew: u64, start: [bool]) -> Option<(u64, u64)> {
+    let at: Vec<u64> = []
+    for k in 0..start.len() { if start[k] { at.push(k) } }
+    let n = at.len()
+    if seat >= crew || n == 0 { return .None }
+    at.push(start.len())
+    let p = seat * n / crew
+    let (first, next) = ((p * crew + n - 1) / n, ((p + 1) * crew + n - 1) / n)
+    .Some((at[p] + (seat - first) * (at[p + 1] - at[p]) / (next - first), if seat == 0 { 0 } else { start.len() / crew / 4 }))
+}
+
 /// Takes a unit nobody has: the one after the last, or one out of what others still have before them. Also tells how this copy came to it.
 /// Nothing when all is taken from here on, or when others are done with the rest before this copy could help.
 fn Rota.next(mut r: Rota) -> Option<(u64, u8)> needs { kilat.js.Vm } {
@@ -70,6 +83,13 @@ fn Rota.within(mut r: Rota, a: u64, b: u64) -> Option<(u64, u8)> needs { kilat.j
 }
 /// Whether some unit is in this state, as far as this copy knows.
 fn Rota.has(r: Rota, state: u8) -> bool { for x in r.state { if x == state { return true } }; false }
+/// Whether some copy is still at its first unit, and has not shown yet how much memory it needs.
+fn Rota.waking(r: Rota) -> bool { for k in 0..r.state.len() { if r.state[k] == TAKEN && r.way[k] == FRESH { return true } }; false }
+/// Gives the units from `a` up to `b` back, as if nobody had begun them. The first one comes last: whoever takes it begins the piece anew, and must not find the old units behind it.
+fn Rota.give_back(mut r: Rota, a: u64, b: u64) needs { kilat.js.Vm } {
+    let k = b
+    while k > a { k -= 1; kilat.js.Vm.note(r.table, k, 0) }
+}
 /// Puts this copy's name on unit `k`, which may last so many microseconds.
 fn Rota.take(mut r: Rota, k: u64, way: u8, lasts: f64) -> bool needs { kilat.js.Vm } {
     if kilat.js.Vm.claim(r.table, k, word(TAKEN, way, false, now_us() + lasts.to_i64())) == 0 { return false }
@@ -226,6 +246,22 @@ test "copies share units without doing one twice, and only go forward" {
         let _ = kilat.media.output("rm -r ${kilat.media.quoted(dir)}")
     }
 }
+/// Where the copies of a crew begin in `n` units, sixty to a piece.
+priv fn begun(crew: u64, n: u64) -> Vec<u64> {
+    let (start, v): (Vec<bool>, Vec<u64>) = ([], [])
+    for i in 0..n { start.push(i % 60 == 0) }
+    for i in 0..crew { if place_in_pieces(i, crew, start) is .Some(p) { v.push(p.0) } }
+    v
+}
+test "every piece has a copy at its beginning" {
+    assert begun(4, 240) == [0u64, 60, 120, 180]
+    assert begun(5, 240) == [0u64, 30, 60, 120, 180]
+    assert begun(6, 150) == [0u64, 30, 60, 90, 120, 135]
+    // More pieces than copies: each begins one and goes on with the next.
+    assert begun(3, 600) == [0u64, 180, 360]
+    assert begun(1, 600) == [0u64]
+    assert place_in_pieces(3, 3, [true]) is .None && place_in_pieces(0, 3, []) is .None
+}
 /// Eighteen units, of which three are free. One copy is at unit 2, another has done the last two pieces. Both took `leap` longer for their first unit. Where a new copy begins, `early` is what decoders need before each unit.
 priv fn begun_at(dir: str, leap: i64, early: Vec<f64>) -> Option<u64> needs { std.sys.Fs, kilat.js.Vm } {
     let know = six_each(18, .None)
@@ -249,6 +285,19 @@ test "a copy begins where it saves the most time, and not at all where catching 
         assert (begun_at(dir, 50000, []) ?? 0u64) == 4
         // Unit 4 is in the middle of a video, and 5 is where the next one begins.
         assert (begun_at(dir, 50000, [0.0, 0.0, 0.0, 0.0, 100000.0]) ?? 0u64) == 5
+        let _ = kilat.media.output("rm -r ${kilat.media.quoted(dir)}")
+    }
+}
+test "units given back are there for others" {
+    provide { std.sys.Host, kilat.js.Vm, kilat.media.Pipe } {
+        let dir = kilat.media.output("mktemp -d").trim().clone()
+        let .Some(a) = (try Rota.new("$dir/b", six_each(12, .Some((6, 0))))).ok() else { assert false; return }
+        let .Some(b) = (try Rota.new("$dir/b", six_each(12, .Some((0, 0))))).ok() else { assert false; return }
+        for i in 6..9u64 { assert a.next() is .Some(u) && u.0 == i; a.look(); assert a.waking() == (i == 6); a.done(i, if i == 6 { FRESH } else { FLOWED }, false, 1000) }
+        for i in 0..6u64 { assert b.next() is .Some(u) && u.0 == i }
+        a.give_back(6, 9)
+        for i in 6..12u64 { assert b.next() is .Some(u) && u.0 == i }
+        assert b.next() is .None
         let _ = kilat.media.output("rm -r ${kilat.media.quoted(dir)}")
     }
 }
