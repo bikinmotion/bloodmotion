@@ -193,6 +193,7 @@ groups-of-many-sizes-turned 1.000000
 groups-that-fade-by-tiles 1.000000
 groups-that-fade-in-round-clips 0.999981
 hard-stops-on-half-pixels 1.000000
+html-inside-drawings 0.999972
 huge-letters-made-small 1.000000
 icons-under-one-animation 0.999998
 if-and-functions 0.999325

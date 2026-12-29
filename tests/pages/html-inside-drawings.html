@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- HTML written inside <svg>. Most tags of HTML end the drawing and stand behind it, others stay SVG and show nothing. The line under each case names the parents of what was written. -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; background: #101820; }
+#root { position: relative; width: 640px; height: 480px; overflow: hidden; background: #101820; color: #fff; font: 14px Inter; }
+.c { position: absolute; width: 160px; height: 160px; }
+.c svg { position: absolute; left: 10px; top: 10px; width: 140px; height: 110px; }
+.t { position: absolute; left: 30px; top: 40px; margin: 0; padding: 6px 12px; background: #e03848; color: #fff; font: 700 18px Inter; }
+.c small { position: absolute; left: 4px; top: 130px; width: 152px; font: 10px Inter; color: #9fb4c8; text-align: center; }
+circle, rect { fill: #3b7dc4; }
+</style></head>
+<body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="640" data-height="480">
+<div class="c"><svg><circle cx="70" cy="55" r="50"/><div class="t w">div</div></svg></div>
+<div class="c"><svg><g><circle cx="40" cy="55" r="30"/><g><P class="t w">p</P><circle class="w" cx="110" cy="55" r="30"/></g></g></svg></div>
+<div class="c"><svg><foreignObject x="10" y="10" width="90" height="60"><div class="w" style="background:#2a9d60">inside</div></foreignObject><circle class="w" cx="110" cy="75" r="30"/></svg></div>
+<div class="c"><svg><blob class="t w">blob</blob><section class="t w">section</section><circle class="w" cx="70" cy="55" r="50"/></svg></div>
+<div class="c"><svg><g><font class="t w">font</font><circle class="w" cx="70" cy="55" r="50"/></g></svg></div>
+<div class="c"><svg><circle cx="70" cy="55" r="50"/><g><font COLOR="#ffffff" class="t w">font</font><circle class="w" cx="20" cy="55" r="20"/></g></svg></div>
+<div class="c"><svg><text x="20" y="90" fill="#ffd060">one<br class="w"><b class="w">two</b> three</text></svg></div>
+<div class="c"><p class="w" style="margin:90px 0 0 20px">p<svg><g><rect width="60" height="60"/></p><i class="w">behind</i></div>
+<div class="c"><svg><circle cx="70" cy="70" r="35"/><g></br><span class="w" style="margin-left:40px">behind br</span></g></svg></div>
+<div class="c"><svg><foreignObject width="140" height="110"><div style="position:relative;height:90px"><svg style="left:0;top:0"><circle cx="30" cy="30" r="30"/><span class="t w">span</span></svg><u class="w">u</u></div></foreignObject><rect class="w" x="100" y="80" width="40" height="30"/></svg></div>
+<div class="c"><svg><rect width="60" height="60"/><h3 class="t w">h3</h3></svg></g></svg><svg><rect class="w" x="80" y="50" width="60" height="60"/></svg></div>
+<div class="c"><svg><g id="g"></g></svg></div>
+</div><script>
+document.getElementById('g').innerHTML = '<g><rect class="w" width="60" height="60"/><div class="t w">div</div><rect class="w" x="80" y="50" width="60" height="60"/></g><rect class="w" x="80" width="20" height="20"/>';
+document.querySelectorAll('.c').forEach((c, i) => {
+  c.style.left = i % 4 * 160 + 'px'; c.style.top = (i >> 2) * 160 + 'px';
+  const names = [...c.querySelectorAll('.w')].map(e => e.nodeName + ' in ' + e.parentNode.nodeName).join(', ');
+  c.append(Object.assign(document.createElement('small'), { textContent: names }));
+});
+</script></body></html>

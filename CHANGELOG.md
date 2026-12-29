@@ -34,6 +34,7 @@
 - **CSS**: variables made of other variables, `font` with all it resets, `color-mix()` and colors in every space, margins that touch, lines with nothing in them, `<wbr>`, the smallest size of grid items. A value that makes no sense no longer takes the place of a good one.
 - **Scripts**: `getComputedStyle` lists and knows every property that Chrome knows. Loops of the page's own, timers and tweens that a function in a timeline starts run as in a HyperFrames render, whichever frame a process begins with. `innerText`, money without hundredths and points along a path come out as in Chrome.
 - **SVG files** are drawn on canvases, in `<image>`, as masks on shapes and as WebGL textures, at the size that Chrome gives them.
+- **HTML written inside `<svg>` shows.** A `<div>`, `<p>`, `<span>`, `<img>` or another of 44 tags inside a drawing disappeared without a word. It now stands behind the drawing, as in a browser, and so does everything that follows it.
 
 ## 0.5.0
 
