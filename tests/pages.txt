@@ -130,8 +130,8 @@ fonts-from-bytes 0.999627
 fonts-from-google 1.000000
 fonts-of-the-user 0.999943
 foreign-percent 1.000000
-form-controls 0.999607
-form-controls-dressed 0.999364
+form-controls 0.999991
+form-controls-dressed 0.999774
 frames 0.997384
 frames-before-the-first 1.000000
 frames-from-scripts 1.000000
