@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1; set -e
 sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 if [ "$(uname -sm)" = "Linux aarch64" ]; then
-  # The same build as the one for x86-64 in git. Launchpad keeps old versions, the mirrors do not.
+  # The same version of WebKitGTK as the one for x86-64 in git, one Ubuntu revision older (js/vendor/jsc/README.md). Launchpad keeps old versions, the mirrors do not.
   deb=libjavascriptcoregtk-4.1-0_2.52.6-0ubuntu0.24.04.1_arm64.deb; want=936ed381c7cfa24ee753c01da8c4bc539e8911d696c95e2bc9ded98e44cd47ca
   t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
   curl -fsSL --retry 5 -o "$t/$deb" "https://launchpad.net/ubuntu/+archive/primary/+files/$deb"
