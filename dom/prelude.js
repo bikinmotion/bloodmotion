@@ -470,7 +470,6 @@ class Element extends Node {
   attachShadow(o = {}) { if (this._root) throw new DOMException('Shadow root cannot be created on a host which already hosts a shadow tree.', 'NotSupportedError'); return hang(this, o); } get shadowRoot() { return this._root?.mode === 'open' ? this._root : null; } get slot() { return this.getAttribute('slot') || ''; } set slot(v) { this.setAttribute('slot', v); }
   setPointerCapture() {} releasePointerCapture() {}
   get innerText() { return shownText(this); } set innerText(v) { v = v === null ? '' : String(v); if (!/[\r\n]/.test(v)) { this.textContent = v; return; } this.textContent = ''; v.split(/\r\n?|\n/).forEach((t, i) => { if (i) this.appendChild(document.createElement('br')); if (t) this.appendChild(document.createTextNode(t)); }); }
-  get hidden() { return this.hasAttribute('hidden'); } set hidden(v) { this.toggleAttribute('hidden', !!v); }
   checkVisibility() { return getComputedStyle(this).display !== 'none'; }
 }
 // The text of an element as it stands on the screen: spaces run together, blocks on lines of their own, letters in the case they show, and nothing of what is hidden. One without a box says all it holds.
@@ -514,9 +513,6 @@ class HTMLElement extends Element {
   constructor() { super(); const C = new.target; if (becoming) { const el = becoming; becoming = null; Object.setPrototypeOf(el, C.prototype); heedful(el, C); return el; } const name = madeOf.get(C); if (!name) throw new TypeError('Illegal constructor'); const el = wrap(H(MAKE, name, 0)); el._made = true; Object.setPrototypeOf(el, C.prototype); heedful(el, C); return el; }
   get offsetLeft() { return this._size(0); } get offsetTop() { return this._size(1); } get offsetWidth() { return this._size(2); } get offsetHeight() { return this._size(3); }
   get offsetParent() { const p = H(SIZES, this._id)?.[10]; return p >= 0 ? wrap(p) : null; }
-  get title() { return this.getAttribute('title') || ''; } set title(v) { this.setAttribute('title', v); }
-  get tabIndex() { return -1; } set tabIndex(v) {}
-  get lang() { return this.getAttribute('lang') || ''; } set lang(v) { this.setAttribute('lang', v); }
 }
 class SVGElement extends Element { get ownerSVGElement() { let p = this.parentElement; while (p && p._svg) { if (p._tag === 'svg') return p; p = p.parentElement; } return null; } get viewportElement() { return this.ownerSVGElement; }
   get href() { const v = this.getAttribute('href') ?? this.getAttribute('xlink:href') ?? ''; return { baseVal: v, animVal: v }; } }
@@ -689,14 +685,14 @@ const moduleRun = (code, url) => { const w = runModule(readModule(url || documen
 // A classic script. Only import() needs rewriting there.
 const classic = (code, name) => { if (/\bimport\s*\(/.test(code)) { const c = []; walk(code, (w, i) => { if (w === 'import' && /^import\s*\(/.test(code.slice(i, i + 20))) c.push(i); }); for (const i of c.reverse()) code = code.slice(0, i) + '__import' + code.slice(i + 6); } return __run(code, name); };
 class HTMLImageElement extends HTMLElement {
-  get src() { return this.getAttribute('src') || ''; } set src(v) { this.setAttribute('src', v); } get currentSrc() { return this.src; } get alt() { return this.getAttribute('alt') || ''; } set alt(v) { this.setAttribute('alt', v); }
+  get currentSrc() { return this.src; }
   get naturalWidth() { return Math.round(H(PICTURE, this._id)?.[0] || 0); } get naturalHeight() { return Math.round(H(PICTURE, this._id)?.[1] || 0); } get complete() { return true; }
   // Where it stands in the page, the room its picture takes there. Else what the page says, or the picture.
   _side(n, natural, a, b) {
     if (!this.isConnected || !this.getClientRects().length) { const v = parseInt(this.getAttribute(n), 10); return v >= 0 ? v : natural; }
     const s = getComputedStyle(this), px = k => parseFloat(s.getPropertyValue(k)) || 0; return Math.round(px(n) - (s.boxSizing === 'border-box' ? px('padding-' + a) + px('padding-' + b) + px(`border-${a}-width`) + px(`border-${b}-width`) : 0));
   }
-  get width() { return this._side('width', this.naturalWidth, 'left', 'right'); } set width(v) { this.setAttribute('width', v); } get height() { return this._side('height', this.naturalHeight, 'top', 'bottom'); } set height(v) { this.setAttribute('height', v); }
+  get width() { return this._side('width', this.naturalWidth, 'left', 'right'); } get height() { return this._side('height', this.naturalHeight, 'top', 'bottom'); }
   decode() { return Promise.resolve(); }
   // An SVG file has no pixels of its own. WebGL gets it stretched to the size of the element, on a canvas that is kept until one of them changes, and nothing from a file without a size of its own.
   _drawing() {
@@ -705,16 +701,14 @@ class HTMLImageElement extends HTMLElement {
   }
 }
 class HTMLMediaElement extends HTMLElement {
-  get src() { return this.getAttribute('src') || ''; } set src(v) { this.setAttribute('src', v); } get currentSrc() { return this.src; } get currentTime() { return this._now || 0; } set currentTime(v) { this._now = +v || 0; } get duration() { return (this._tag === 'video' && H(FILM, this._id, 0, 0, -1)) || +this.getAttribute('data-duration') || 0; } get paused() { return true; } get ended() { return false; }
-  get readyState() { return 4; } get networkState() { return 1; } get muted() { return this.hasAttribute('muted'); } set muted(v) { this.toggleAttribute('muted', !!v); } get volume() { return this._volume ?? 1; } set volume(v) { this._volume = v; } get loop() { return this.hasAttribute('loop'); } set loop(v) { this.toggleAttribute('loop', !!v); }
+  get currentSrc() { return this.src; } get currentTime() { return this._now || 0; } set currentTime(v) { this._now = +v || 0; } get duration() { return (this._tag === 'video' && H(FILM, this._id, 0, 0, -1)) || +this.getAttribute('data-duration') || 0; } get paused() { return true; } get ended() { return false; }
+  get readyState() { return 4; } get networkState() { return 1; } get volume() { return this._volume ?? 1; } set volume(v) { this._volume = v; }
   play() { return Promise.resolve(); } pause() {} load() {} canPlayType() { return 'probably'; }
 }
-class HTMLVideoElement extends HTMLMediaElement { get videoWidth() { return H(PICTURE, this._id)?.[0] || 0; } get videoHeight() { return H(PICTURE, this._id)?.[1] || 0; } get width() { return +this.getAttribute('width') || 0; } get height() { return +this.getAttribute('height') || 0; } }
+class HTMLVideoElement extends HTMLMediaElement { get videoWidth() { return H(PICTURE, this._id)?.[0] || 0; } get videoHeight() { return H(PICTURE, this._id)?.[1] || 0; }}
 class HTMLAudioElement extends HTMLMediaElement {}
-class HTMLScriptElement extends HTMLElement { get src() { return this.getAttribute('src') || ''; } set src(v) { this.setAttribute('src', v); } get text() { return this.textContent; } set text(v) { this.textContent = v; } get type() { return this.getAttribute('type') || ''; } set type(v) { this.setAttribute('type', v); } }
-class HTMLLinkElement extends HTMLElement { get relList() { const l = this.rel.split(/\s+/).filter(Boolean); l.contains = x => l.includes(x); l.supports = x => /^(stylesheet|preload|modulepreload|icon)$/.test(x); return l; } }
-for (const k of ['rel', 'media', 'as', 'type', 'integrity', 'hreflang', 'sizes']) Object.defineProperty(HTMLLinkElement.prototype, k, { get() { return this.getAttribute(k) || ''; }, set(v) { this.setAttribute(k, v); }, enumerable: true, configurable: true });
-Object.defineProperties(HTMLLinkElement.prototype, { href: { get() { const h = this.getAttribute('href'); return h ? new URL(h, document.baseURI).href : ''; }, set(v) { this.setAttribute('href', v); } }, disabled: { get() { return this.hasAttribute('disabled'); }, set(v) { this.toggleAttribute('disabled', !!v); } } });
+class HTMLScriptElement extends HTMLElement { get text() { return this.textContent; } set text(v) { this.textContent = v; } }
+class HTMLLinkElement extends HTMLElement { get relList() { const l = this.rel.split(/\s+/).filter(Boolean); l.contains = x => l.includes(x); l.supports = x => /^(stylesheet|preload|modulepreload|icon)$/.test(x); return l; } get href() { const h = this.getAttribute('href'); return h ? new URL(h, document.baseURI).href : ''; } }
 // The rules of a sheet, as Chrome 158 gives them to a script. A rule is its text: a head, and in braces declarations of its own and more rules. Once one of these has come, the declarations after it count as a rule too.
 const cutRules = t => { const out = []; let deep = 0, from = 0, q = ''; t = String(t).replace(/\/\*[\s\S]*?\*\//g, ''); for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; } if (c === '"' || c === "'") q = c; else if (c === '{') deep++; else if ((c === '}' && --deep <= 0) || (c === ';' && !deep)) { const x = t.slice(from, i + 1).trim(); if (x) out.push(x); from = i + 1; deep = 0; } } const x = t.slice(from).trim(); if (x) out.push(x + '}'.repeat(deep)); return out; };
 const isRule = t => t.endsWith('}') || t[0] === '@';
@@ -769,17 +763,34 @@ class CSSStyleSheet extends StyleSheet {
 class HTMLStyleElement extends HTMLElement { get sheet() { if (this._sheet && this._seen === shape) return this._sheet; const t = this.textContent; this._seen = shape; if (this._sheet && this._was === t) return this._sheet; const s = this._sheet = new CSSStyleSheet(); s._list = cutRules(t); s.ownerNode = this; s._users_.add(this); this._was = t; return s; } _sheetIs(s) { this.textContent = s._text; this._was = this.textContent; } }
 class HTMLTemplateElement extends HTMLElement { get content() { if (!this._content) { this._content = document.createDocumentFragment(); for (const c of this.childNodes) this._content.appendChild(c); } return this._content; } }
 // What a script writes into a control goes to an attribute of its own, where the engine finds it.
-const flag = (o, ...names) => { for (const n of names) Object.defineProperty(o.prototype, n, { get() { return this.hasAttribute(n); }, set(v) { this.toggleAttribute(n, !!v); }, configurable: true }); };
 class HTMLInputElement extends HTMLElement { get value() { return this.getAttribute('kilat-value') ?? this.getAttribute('value') ?? (this.type === 'checkbox' || this.type === 'radio' ? 'on' : ''); } set value(v) { this.setAttribute('kilat-value', v === null ? '' : String(v)); } get valueAsNumber() { return parseFloat(this.value); } set valueAsNumber(v) { this.value = v; }
-  get type() { return (this.getAttribute('type') || 'text').toLowerCase(); } set type(v) { this.setAttribute('type', v); } get placeholder() { return this.getAttribute('placeholder') || ''; } set placeholder(v) { this.setAttribute('placeholder', v); } select() {} setSelectionRange() {} }
-class HTMLTextAreaElement extends HTMLElement { get value() { return this.getAttribute('kilat-value') ?? this.textContent; } set value(v) { this.setAttribute('kilat-value', v === null ? '' : String(v)); } get type() { return 'textarea'; } get placeholder() { return this.getAttribute('placeholder') || ''; } set placeholder(v) { this.setAttribute('placeholder', v); } select() {} setSelectionRange() {} }
-class HTMLOptionElement extends HTMLElement { get value() { return this.getAttribute('value') ?? this.textContent.trim(); } set value(v) { this.setAttribute('value', v); } get text() { return this.textContent.trim(); } }
+  get type() { return (this.getAttribute('type') || 'text').toLowerCase(); } select() {} setSelectionRange() {} }
+class HTMLTextAreaElement extends HTMLElement { get value() { return this.getAttribute('kilat-value') ?? this.textContent; } set value(v) { this.setAttribute('kilat-value', v === null ? '' : String(v)); } get type() { return 'textarea'; } select() {} setSelectionRange() {} }
+class HTMLOptionElement extends HTMLElement { get value() { return this.getAttribute('value') ?? this.textContent.trim(); } get text() { return this.textContent.trim(); } set text(v) { this.textContent = v; } }
 class HTMLSelectElement extends HTMLElement { get options() { return [...this.querySelectorAll('option')]; } get selectedIndex() { const o = this.options, i = o.findLastIndex(x => x.selected); return i < 0 && o.length ? 0 : i; } set selectedIndex(i) { this.options.forEach((x, k) => { x.selected = k === i; }); }
-  get value() { return this.options[this.selectedIndex]?.value ?? ''; } set value(v) { this.selectedIndex = this.options.findIndex(x => x.value === String(v)); } get type() { return 'select-one'; } }
-class HTMLProgressElement extends HTMLElement { get value() { return parseFloat(this.getAttribute('value')) || 0; } set value(v) { this.setAttribute('value', v); } get max() { return parseFloat(this.getAttribute('max')) || 1; } set max(v) { this.setAttribute('max', v); } }
-class HTMLMeterElement extends HTMLProgressElement {}
-flag(HTMLInputElement, 'checked', 'disabled', 'readOnly', 'required'); flag(HTMLTextAreaElement, 'disabled', 'readOnly', 'required'); flag(HTMLSelectElement, 'disabled'); flag(HTMLOptionElement, 'selected', 'disabled');
-class HTMLAnchorElement extends HTMLElement { get href() { return this.getAttribute('href') || ''; } set href(v) { this.setAttribute('href', v); } }
+  get value() { return this.options[this.selectedIndex]?.value ?? ''; } set value(v) { this.selectedIndex = this.options.findIndex(x => x.value === String(v)); } get type() { return 'select-one'; } get length() { return this.options.length; } add(o, to = null) { this.insertBefore(o, typeof to === 'number' ? this.options[to] ?? null : to); } }
+class HTMLOutputElement extends HTMLElement { get value() { return this.textContent; } set value(v) { this.textContent = v; } }
+// The numbers of a bar never leave its ends.
+const real = (el, n, none) => { const v = parseFloat(el.getAttribute(n)); return v - v === 0 ? v : none; }, between = (a, v, b) => Math.max(a, Math.min(v, b));
+class HTMLProgressElement extends HTMLElement { get max() { const v = real(this, 'max', 1); return v > 0 ? v : 1; } get value() { return between(0, real(this, 'value', 0), this.max); } get position() { return this.hasAttribute('value') ? this.value / this.max : -1; } }
+class HTMLMeterElement extends HTMLElement { get min() { return real(this, 'min', 0); } get max() { return Math.max(this.min, real(this, 'max', 1)); } get value() { return between(this.min, real(this, 'value', 0), this.max); } get low() { return between(this.min, real(this, 'low', this.min), this.max); } get high() { return between(this.low, real(this, 'high', this.max), this.max); } get optimum() { return between(this.min, real(this, 'optimum', (this.min + this.max) / 2), this.max); } }
+class HTMLAnchorElement extends HTMLElement { get href() { return this.getAttribute('href') || ''; } }
+// Rows and cells. The rows of a table go from its heads over its bodies to its feet.
+const partsIn = (el, ...tags) => items([...el.children].filter(c => tags.includes(c._tag)));
+const putInto = (to, all, tag, at) => { if (at < -1 || at > all.length) throw new DOMException(`The index provided (${at}) is outside the range [-1, ${all.length}].`, 'IndexSizeError'); const el = document.createElement(tag), next = all[at]; if (next) next.before(el); else (all.at(-1)?.parentElement ?? to).append(el); return el; };
+const dropFrom = (all, at) => { if (at < -1 || at >= all.length) throw new DOMException(`The index provided (${at}) is outside the range [-1, ${all.length}).`, 'IndexSizeError'); all.at(at)?.remove(); };
+class HTMLTableElement extends HTMLElement {
+  get caption() { return partsIn(this, 'caption')[0] ?? null; } get tHead() { return partsIn(this, 'thead')[0] ?? null; } get tFoot() { return partsIn(this, 'tfoot')[0] ?? null; } get tBodies() { return partsIn(this, 'tbody'); }
+  get rows() { return items([['thead'], ['tbody', 'tr'], ['tfoot']].flatMap(t => partsIn(this, ...t).flatMap(c => c._tag === 'tr' ? [c] : c.rows))); }
+  insertRow(at = -1) { const all = this.rows; return putInto(all.length ? this : this.tBodies.at(-1) ?? this.createTBody(), all, 'tr', at); } deleteRow(at) { dropFrom(this.rows, at); }
+  _part(tag, before) { let el = partsIn(this, tag)[0]; if (!el) this.insertBefore(el = document.createElement(tag), before()); return el; }
+  createCaption() { return this._part('caption', () => this.firstChild); } createTHead() { return this._part('thead', () => [...this.children].find(c => !/^(caption|colgroup)$/.test(c._tag)) ?? null); } createTFoot() { return this._part('tfoot', () => null); }
+  createTBody() { const el = document.createElement('tbody'), last = this.tBodies.at(-1); if (last) last.after(el); else this.append(el); return el; }
+  deleteCaption() { this.caption?.remove(); } deleteTHead() { this.tHead?.remove(); } deleteTFoot() { this.tFoot?.remove(); }
+}
+class HTMLTableSectionElement extends HTMLElement { get rows() { return partsIn(this, 'tr'); } insertRow(at = -1) { return putInto(this, this.rows, 'tr', at); } deleteRow(at) { dropFrom(this.rows, at); } }
+class HTMLTableRowElement extends HTMLElement { get cells() { return partsIn(this, 'td', 'th'); } insertCell(at = -1) { return putInto(this, this.cells, 'td', at); } deleteCell(at) { dropFrom(this.cells, at); } get rowIndex() { return this.closest('table')?.rows.indexOf(this) ?? -1; } get sectionRowIndex() { return this.parentElement?.rows?.indexOf(this) ?? -1; } }
+class HTMLTableCellElement extends HTMLElement { get cellIndex() { return this.parentElement?.cells?.indexOf(this) ?? -1; } }
 
 // Canvas: drawing calls are written into one list of numbers and handed over when something needs the pixels.
 const OPS = { save: 1, restore: 2, setTransform: 3, begin: 4, move: 5, line: 6, quad: 7, cubic: 8, arc: 9, ellipse: 10, rect: 11, close: 12, fill: 13, stroke: 14, clip: 15, fillRect: 16, strokeRect: 17, clearRect: 18, fillText: 19, strokeText: 20, image: 21,
@@ -1073,9 +1084,7 @@ const paintPage = () => {
 // A browser paints a page once a frame while it gets ready. So whoever waits longer than that finds pictures (`at`: when the next timer is due), and a page without a film yet does. One that has its film at once is not painted before the first frame.
 let nextPaint = 16;
 const paintEarly = at => { if (at === undefined ? Object.keys(G.__timelines || {}).length : at < nextPaint) return false; nextPaint = (at ?? clock) + 16; return paintPage(); };
-const classes = { img: HTMLImageElement, video: HTMLVideoElement, audio: HTMLAudioElement, canvas: HTMLCanvasElement, script: HTMLScriptElement, style: HTMLStyleElement, template: HTMLTemplateElement, input: HTMLInputElement, textarea: HTMLTextAreaElement, select: HTMLSelectElement, option: HTMLOptionElement, progress: HTMLProgressElement, meter: HTMLMeterElement, a: HTMLAnchorElement, link: HTMLLinkElement };
-for (const n of ['Div', 'Span', 'Body', 'Head', 'Html', 'Paragraph', 'Button', 'Heading', 'UList', 'LI', 'Meta', 'Unknown']) { const C = class extends HTMLElement {}; def(G, { ['HTML' + n + 'Element']: C }); classes[{ Paragraph: 'p', UList: 'ul', Heading: 'h1' }[n] || n.toLowerCase()] = C; }
-for (const h of ['h2', 'h3', 'h4', 'h5', 'h6']) classes[h] = classes.h1;
+const classes = {};
 for (const C of [Element, DocumentFragment]) { def(C.prototype, parents); Object.defineProperties(C.prototype, kids); }
 
 // The document
@@ -1635,8 +1644,37 @@ const openFrame = el => {
 };
 // A frame that comes onto the page, or gets another address or text there, opens once the script that did it has ended, as in a browser: then it knows its size. Whoever looks into it before that opens it at once.
 const reframe = el => { if (el._stale || !el.isConnected) return; el._stale = true; later(() => { if (el._stale && el.isConnected) openFrame(el); el._stale = false; }, 0, false, []); };
-class HTMLIFrameElement extends HTMLElement { get contentDocument() { openFrame(this); return this._doc || null; } get contentWindow() { openFrame(this); return this._win || null; } get src() { return this.getAttribute('src') || ''; } set src(v) { this.setAttribute('src', v); } get srcdoc() { return this.getAttribute('srcdoc') || ''; } set srcdoc(v) { this.setAttribute('srcdoc', v); } }
-classes.iframe = HTMLIFrameElement; classes.slot = HTMLSlotElement;
+class HTMLIFrameElement extends HTMLElement { get contentDocument() { openFrame(this); return this._doc || null; } get contentWindow() { openFrame(this); return this._win || null; } }
+// The elements, each with its fields that are attributes. What a script writes into `cell.colSpan` or `el.ariaPressed` stands in the page afterwards, so selectors and the layout see it. Names, first values and limits are those of Chrome 158.
+// First the class and its tags. After a field: ? it is there or not, * null takes it away, ! it says true or false, ~ any number, ' the word it says without one, : a whole number with what it says without one and the lowest and highest. After = the attribute, where that has another name.
+const FIELDS = {
+  Element: `elementTiming role* ${'Atomic AutoComplete BrailleLabel BrailleRoleDescription Busy Checked ColCount ColIndex ColIndexText ColSpan Current Description Disabled Expanded HasPopup Hidden Invalid KeyShortcuts Label Level Live Modal MultiLine MultiSelectable Orientation Placeholder PosInSet Pressed ReadOnly Relevant Required RoleDescription RowCount RowIndex RowIndexText RowSpan Selected SetSize Sort ValueMax ValueMin ValueNow ValueText'.split(' ').map(w => `aria${w}*=aria-${w.toLowerCase()}`).join(' ')}`,
+  HTMLElement: "accessKey autocapitalize autofocus? contentEditable'inherit dir draggable! enterKeyHint hidden? inert? inputMode lang spellcheck! tabIndex:-1 title",
+  'Anchor a': 'download href hreflang name ping referrerPolicy rel tabIndex:0 target type', 'Area area': 'alt coords download href rel shape tabIndex:0 target', 'Audio audio': '', 'Base base': 'href target', 'Body body': 'aLink background bgColor link text vLink', 'BR br': 'clear',
+  'Button button': "disabled? formNoValidate? name tabIndex:0 type'submit value", 'Canvas canvas': '', 'Data data': 'value', 'DataList datalist': '', 'Details details': 'name open?', 'Dialog dialog': 'open?', 'Div div': 'align', 'DList dl': 'compact?', 'Embed embed': 'height name src type width',
+  'FieldSet fieldset': 'disabled? name', 'Form form': "acceptCharset=accept-charset action autocomplete'on enctype method'get name noValidate? target", 'Head head': '', 'Heading h1 h2 h3 h4 h5 h6': 'align', 'HR hr': 'align color noShade? size width', 'Html html': '',
+  'IFrame iframe': 'allow allowFullscreen? height loading name referrerPolicy sandbox src srcdoc tabIndex:0 width', 'Image img': "align alt border crossOrigin* decoding'auto fetchPriority'auto height:0:0 hspace:0:0 isMap? loading'auto longDesc name referrerPolicy sizes src srcset useMap vspace:0:0 width:0:0",
+  'Input input': 'accept align alt autocomplete checked? defaultChecked?=checked defaultValue=value disabled? height:0:0 max maxLength:-1:0 min minLength:-1:0 multiple? name pattern placeholder readOnly? required? size:20:1 src step tabIndex:0 type width:0:0',
+  'Label label': 'htmlFor=for', 'Legend legend': 'align', 'LI li': 'type value:0', 'Link link': 'as crossOrigin* disabled? href hreflang imageSizes imageSrcset integrity media referrerPolicy rel sizes type', 'Map map': 'name', 'Media': "autoplay? controls? crossOrigin* defaultMuted?=muted loop? muted? preload'metadata src", 'Menu menu': 'compact?',
+  'Meta meta': 'content httpEquiv=http-equiv media name', 'Meter meter': 'high~ low~ max~ min~ optimum~ value~', 'Mod del ins': 'cite dateTime', 'Object object': 'data height name type useMap width', 'OList ol': 'compact? reversed? start:1 type', 'OptGroup optgroup': 'disabled? label', 'Option option': 'defaultSelected?=selected disabled? label selected? value',
+  'Output output': 'htmlFor=for name', 'Paragraph p': 'align', 'Picture picture': '', 'Pre pre': 'width:0', 'Progress progress': 'max~ value~', 'Quote blockquote q': 'cite', 'Script script': 'charset crossOrigin* integrity src type', 'Select select': 'autocomplete disabled? multiple? name required? size:0:0 tabIndex:0', 'Slot slot': 'name',
+  'Source source': 'height:0:0 media sizes src srcset type width:0:0', 'Span span': '', 'Style style': 'media type', 'Table table': 'align bgColor border cellPadding cellSpacing frame rules summary width', 'TableCaption caption': 'align', 'TableCell td th': 'abbr align bgColor colSpan:1:1:1000 headers height noWrap? rowSpan:1:0:65534 scope vAlign width',
+  'TableCol col colgroup': 'align span:1:1:1000 vAlign width', 'TableRow tr': 'align bgColor vAlign', 'TableSection tbody tfoot thead': 'align vAlign', 'Template template': '', 'TextArea textarea': 'autocomplete cols:20:1 disabled? maxLength:-1:0 minLength:-1:0 name placeholder readOnly? required? rows:2:1 tabIndex:0 wrap', 'Time time': 'dateTime', 'Title title': '',
+  'Track track': "default? kind'subtitles label src srclang", 'UList ul': 'compact? type', 'Unknown': '', 'Video video': 'height:0:0 playsInline? poster width:0:0',
+};
+const CLASSES = { Element, HTMLElement, HTMLAnchorElement, HTMLAudioElement, HTMLCanvasElement, HTMLIFrameElement, HTMLImageElement, HTMLInputElement, HTMLLinkElement, HTMLMediaElement, HTMLMeterElement, HTMLOptionElement, HTMLOutputElement, HTMLProgressElement, HTMLScriptElement, HTMLSelectElement, HTMLSlotElement, HTMLStyleElement, HTMLTableElement, HTMLTableCellElement, HTMLTableRowElement, HTMLTableSectionElement, HTMLTemplateElement, HTMLTextAreaElement, HTMLVideoElement };
+const field = (to, said) => {
+  const [, name, kind, none, attr = name.toLowerCase()] = /^(\w+)([^\w=]?)([^=]*)=?(.+)?$/.exec(said), [first, low = -Infinity, high = Infinity] = none.split(':').map(Number);
+  const flag = { get() { return this.hasAttribute(attr); }, set(v) { this.toggleAttribute(attr, !!v); } }, text = { get() { return this.getAttribute(attr) ?? none; }, set(v) { this.setAttribute(attr, v); } };
+  const { get, set } = { '?': flag, '*': { get() { return this.getAttribute(attr); }, set(v) { if (v === null || v === undefined) this.removeAttribute(attr); else this.setAttribute(attr, v); } }, '!': { get() { return this.getAttribute(attr) === 'true'; }, set(v) { this.setAttribute(attr, !!v); } },
+    '~': { set(v) { v = +v; if (v - v !== 0) throw new TypeError('The provided double value is non-finite.'); this.setAttribute(attr, v); } }, ':': { get() { const v = parseInt(this.getAttribute(attr), 10); return v >= low ? Math.min(v, high) : first; }, set(v) { v = Math.trunc(v) || 0; this.setAttribute(attr, v < low ? first : v); } } }[kind] ?? text;
+  // A class that works its answer out itself keeps it.
+  Object.defineProperty(to, name, { get: Object.getOwnPropertyDescriptor(to, name)?.get ?? get, set, enumerable: true, configurable: true });
+};
+for (const [who, fields] of Object.entries(FIELDS)) {
+  const [name, ...tags] = who.split(' '), n = name in CLASSES ? name : `HTML${name}Element`, C = CLASSES[n] ??= { [n]: class extends HTMLElement {} }[n];
+  for (const f of fields.split(' ').filter(Boolean)) field(C.prototype, f); for (const t of tags) classes[t] = C;
+}
 /// A drawing in an <object> or <embed> is a picture. When it cannot be read, what stands inside the <object> shows.
 const openObject = el => {
   const src = el.getAttribute(el._tag === 'object' ? 'data' : 'src') || ''; if (el._root || !(/\.(svg|png|jpe?g|webp|gif|avif)([?#]|$)/i.test(src) || /^(data:)?image\//i.test(src) || /^image\//.test(el.getAttribute('type') || ''))) return;
@@ -1701,9 +1739,9 @@ const asXml = (n, inside, far = false) => {
 const view = H(VIEW);
 const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 def(G, {
-  window: G, self: G, top: G, parent: G, document, Event, CustomEvent, EventTarget, MouseEvent: Event, PointerEvent: Event, KeyboardEvent: Event, UIEvent: Event, InputEvent: Event, WheelEvent: Event, FocusEvent: Event, TouchEvent: Event, AnimationEvent: Event, TransitionEvent: Event, ErrorEvent: Event, PopStateEvent: Event, StorageEvent: Event, MessageEvent, ProgressEvent, Headers, Request, XMLHttpRequest, AbortController, AbortSignal, MessageChannel, MessagePort, Worker, Blob, File, FileReader, TextEncoder, TextDecoder, MediaQueryList, ResizeObserver, IntersectionObserver, MutationObserver, PerformanceObserver: nothing, ImageBitmap, fetch, Node, Element, HTMLElement, SVGElement, SVGGraphicsElement, SVGGeometryElement, SVGPathElement, SVGSVGElement, SVGTextContentElement, Text, Comment, CharacterData, DocumentFragment, Document, HTMLDocument: Document,
-  HTMLImageElement, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLCanvasElement, HTMLScriptElement, HTMLStyleElement, HTMLLinkElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLProgressElement, HTMLMeterElement, HTMLAnchorElement, CSSStyleDeclaration: Styles, DOMTokenList: ClassList, NodeList: Array, HTMLCollection: Array,
-  DOMRect, DOMRectReadOnly: DOMRect, DOMPoint, DOMPointReadOnly: DOMPoint, DOMMatrix, DOMMatrixReadOnly: DOMMatrix, WebKitCSSMatrix: DOMMatrix, SVGMatrix: DOMMatrix, DOMException, Path2D, ElementImage, CanvasPaintEvent, CanvasRenderingContext2D, CanvasGradient, CanvasPattern, ImageData, OffscreenCanvas, SVGAnimationElement, ShadowRoot, HTMLSlotElement, HTMLIFrameElement, StyleSheet, StyleSheetList, CSSStyleSheet, CSSRule, CSSRuleList, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSScopeRule, CSSStartingStyleRule, CSSKeyframesRule, CSSKeyframeRule, CSSFontFaceRule, CSSPageRule, CSSPropertyRule, CSSImportRule, CSSNamespaceRule, Animation, AnimationEffect, KeyframeEffect, CSSAnimation, CSSTransition, FontFace, URL, URLSearchParams, Response,
+  window: G, self: G, top: G, parent: G, document, Event, CustomEvent, EventTarget, MouseEvent: Event, PointerEvent: Event, KeyboardEvent: Event, UIEvent: Event, InputEvent: Event, WheelEvent: Event, FocusEvent: Event, TouchEvent: Event, AnimationEvent: Event, TransitionEvent: Event, ErrorEvent: Event, PopStateEvent: Event, StorageEvent: Event, MessageEvent, ProgressEvent, Headers, Request, XMLHttpRequest, AbortController, AbortSignal, MessageChannel, MessagePort, Worker, Blob, File, FileReader, TextEncoder, TextDecoder, MediaQueryList, ResizeObserver, IntersectionObserver, MutationObserver, PerformanceObserver: nothing, ImageBitmap, fetch, Node, SVGElement, SVGGraphicsElement, SVGGeometryElement, SVGPathElement, SVGSVGElement, SVGTextContentElement, Text, Comment, CharacterData, DocumentFragment, Document, HTMLDocument: Document,
+  ...CLASSES, Option: class { constructor(text = '', value, first = false, on = false) { const o = document.createElement('option'); o.text = text; if (value !== undefined) o.value = value; o.selected = first || on; return o; } }, CSSStyleDeclaration: Styles, DOMTokenList: ClassList, NodeList: Array, HTMLCollection: Array,
+  DOMRect, DOMRectReadOnly: DOMRect, DOMPoint, DOMPointReadOnly: DOMPoint, DOMMatrix, DOMMatrixReadOnly: DOMMatrix, WebKitCSSMatrix: DOMMatrix, SVGMatrix: DOMMatrix, DOMException, Path2D, ElementImage, CanvasPaintEvent, CanvasRenderingContext2D, CanvasGradient, CanvasPattern, ImageData, OffscreenCanvas, SVGAnimationElement, ShadowRoot, StyleSheet, StyleSheetList, CSSStyleSheet, CSSRule, CSSRuleList, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSScopeRule, CSSStartingStyleRule, CSSKeyframesRule, CSSKeyframeRule, CSSFontFaceRule, CSSPageRule, CSSPropertyRule, CSSImportRule, CSSNamespaceRule, Animation, AnimationEffect, KeyframeEffect, CSSAnimation, CSSTransition, FontFace, URL, URLSearchParams, Response,
   Image: class { constructor(w, h) { const i = document.createElement('img'); if (w !== undefined) i.width = w; if (h !== undefined) i.height = h; return i; } }, Audio: class { constructor(s) { const a = document.createElement('audio'); if (s) a.src = s; return a; } },
   getComputedStyle: (el, p) => computed(el, p), matchMedia: q => new MediaQueryList(String(q)),
   NodeFilter: { SHOW_ALL: -1, SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },

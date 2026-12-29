@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#r{position:relative;overflow:hidden;width:900px;height:640px;background:#f4f1ea;font:500 17px/1.35 Outfit,sans-serif;color:#1d2433;display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;padding:18px;box-sizing:border-box;align-content:start}
+section{background:#fff;border-radius:10px;padding:12px 14px}
+table{border-spacing:0;width:100%}td,th{border:2px solid #8892a6;padding:4px 8px;text-align:left}thead td{background:#dfe6f5}tfoot td{background:#f5e6df}td[rowspan]{background:#e4f5df}
+ol,ul{margin:0;padding-left:34px}p{margin:0 0 6px}
+[aria-pressed=true]{background:#1f6f5c;color:#fff}[aria-current=page]{text-decoration:underline}[role=status]{border-left:6px solid #d1495b;padding-left:8px}[aria-label="gone"]{color:#d1495b}
+.b{display:inline-block;padding:4px 10px;border-radius:6px;background:#e8eaf0;border:0;font:inherit;color:inherit}.b:disabled{opacity:.35}
+fieldset{border:2px solid #8892a6;margin:0;padding:6px 10px}fieldset:disabled{background:#eee;color:#99a}
+input,textarea,select{font:400 15px Outfit,sans-serif;border:2px solid #8892a6;border-radius:0;padding:3px 6px;background:#fff;color:#1d2433;margin:0 0 6px;resize:none}
+input:required{border-color:#d1495b}input:read-only{background:#eef}
+progress,meter{width:100%;display:block;margin:0 0 8px}
+[dir=rtl]{background:#fdf3d0}[data-size="3"]{letter-spacing:.1em}
+summary{list-style:none}
+</style></head><body><div id="r" data-composition-id="main" data-width="900" data-height="640" data-start="0" data-duration="1">
+<section><table id="t"></table></section>
+<section><table id="u"><tr><td id="wide">over two</td></tr><tr><td>one</td><td>two</td></tr><tr><td id="tall">over two rows</td><td>a</td></tr><tr><td>b</td></tr></table></section>
+<section><ol id="from"><li>from five</li><li>six</li></ol><ol id="back"><li>three</li><li>two</li><li>one</li></ol><ol id="kind"><li>a letter</li><li id="ten">the tenth</li></ol></section>
+<section><p><button class="b" id="off">off</button> <button class="b" id="on">on</button> <span class="b" id="pressed">pressed</span></p><p id="here">this page</p><p id="says">it says so</p><p id="gone" aria-label="gone">no longer red</p><fieldset id="set">a set that is off</fieldset></section>
+<section><input id="short"><br><input id="must" value="has to be there"><br><input id="fixed" value="only to read"><br><textarea id="area">three rows of ten</textarea></section>
+<section><select id="pick"></select><p>Sum: <output id="sum">?</output></p><details id="more"><summary>More</summary>It is open.</details><p id="right">Right to left</p><p id="away">nobody sees this</p></section>
+<section><progress id="bar"></progress><progress id="bar2" max="10" value="2"></progress><meter id="low"></meter><meter id="good"></meter></section>
+<section><img id="pic" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='20' cy='20' r='18' fill='%23d1495b'/%3E%3C/svg%3E"> <svg id="dot" width="40" height="40"><rect width="40" height="40" fill="#1f6f5c"/></svg></section>
+<section id="told"></section>
+</div><script>
+window.__timelines = {}; const $ = id => document.getElementById(id);
+// A table that a script builds.
+const t = $('t'), head = t.createTHead().insertRow(); head.insertCell().textContent = 'Day'; head.insertCell().textContent = 'Sold';
+for (const [d, n] of [['Tue', 9], ['Mon', 12]]) { const r = t.insertRow(1); r.insertCell().textContent = d; r.insertCell().textContent = n; }
+const foot = t.createTFoot().insertRow(); foot.insertCell().textContent = '21 in all'; foot.cells[0].colSpan = 2; t.rows[1].cells[1].textContent += ' (first)'; t.insertRow(); t.deleteRow(-1);
+$('wide').colSpan = 2; $('tall').rowSpan = 2;
+$('from').start = 5; $('back').reversed = true; $('kind').type = 'a'; $('ten').value = 10;
+$('off').disabled = true; $('on').disabled = true; $('on').disabled = false; $('set').disabled = true;
+$('pressed').ariaPressed = 'true'; $('here').ariaCurrent = 'page'; $('says').role = 'status'; $('gone').ariaLabel = null;
+$('short').size = 6; $('must').required = true; $('fixed').readOnly = true; $('area').rows = 3; $('area').cols = 10;
+$('pick').add(new Option('the first')); $('pick').add(new Option('the chosen', 'b', false, true));
+$('sum').value = 7 * 6; $('more').open = true; $('right').dir = 'rtl'; $('away').hidden = true;
+$('bar').max = 4; $('bar').value = 3; $('bar2').value = 7; Object.assign($('low'), { min: 0, max: 10, low: 3, high: 8, optimum: 9, value: 2 }); Object.assign($('good'), { max: 10, low: 3, high: 8, optimum: 9, value: 9 });
+$('pic').width = 80; $('pic').height = 30; $('dot').hidden = true;
+$('told').textContent = [$('wide').colSpan, $('from').start, $('ten').value, $('off').type, $('tall').cellIndex, t.rows.length, t.tBodies.length, $('gone').ariaLabel, $('here').tabIndex, 'colSpan' in $('here'), $('bar').position, $('sum').value, 'ariaPressed' in $('here')].join(', ');
+</script></body></html>

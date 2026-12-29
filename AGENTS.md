@@ -461,6 +461,9 @@ HTML and CSS
 - `margin-trim` and `text-decoration-inset`, which are new in Chrome 158
 - a padding in percent on a box as wide as what it holds counts for nothing in that width. `getComputedStyle` calls the `display` of a flex item `inline` when it was that before
 - a font sheet on the web that names its files by relative addresses works here as in a browser. HyperFrames looks for the files in the folder of the page, does not find them, and shows the next font. And of a linked sheet with any `@font-face` it keeps only those rules, while ours keeps all of them
+- controls: the parts a page can dress (`::-webkit-slider-thumb`, `::-webkit-progress-value` and the like). A slider with `appearance: none` has no knob here
+- `popover` hides nothing, a `Range` measures the whole element around a text, the outline of an inline box lies under that of a block before it
+- a `column-rule` in a box with a fixed height ends with the text, and `@keyframes` without `from` do not move a `background-position` that came with the shorthand
 
 SVG
 - a rotated filter crop

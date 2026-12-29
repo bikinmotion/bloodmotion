@@ -110,6 +110,7 @@ em-under-animated-size 1.000000
 emoji-between-words 0.999801
 emoji-lines 0.996331
 entities 0.996546
+fields-set-by-scripts 0.999856
 fieldset 0.999974
 files-from-the-web 0.999927
 film-without-a-timeline-of-its-own 1.000000
@@ -247,6 +248,8 @@ lines-that-wait-to-be-drawn 1.000000
 lines-wavy-double-dotted 0.999858
 lists-and-counters 0.999686
 logical-and-zoom 0.999999
+looks-of-controls 0.999657
+margins-at-line-ends 0.999902
 margins-through-hollow-blocks 1.000000
 masks-in-a-round-box 0.999997
 masks-on-plain-colors 0.999998
@@ -343,6 +346,7 @@ sizes-that-ignore-the-content 1.000000
 spaced-letters-stay-apart 0.999983
 spaces-at-the-end-of-a-line 0.999999
 spread-between-square-letters 1.000000
+states-of-controls 0.999920
 static-place 1.000000
 steps-beside-a-moment 1.000000
 sticky 0.998980

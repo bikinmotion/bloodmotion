@@ -268,7 +268,8 @@ priv fn parse_pseudo(name: str, arg: str, mut p: Selector, mut tests: Vec<Test>)
         }
         "only-of-type" => { tests.push(.Nth { a: 0, b: 1, end: true, kind: true }); tests.push(.Nth { a: 0, b: 1, end: false, kind: true }); p.weight += 1000 }
         "link" | "any-link" => { tests.push(.Attr { name: "href", op: 0, value: "" }); p.weight += 1000 }
-        "checked" | "disabled" | "open" => { tests.push(.Attr { name: name.clone(), op: 0, value: "" }); p.weight += 1000 }
+        "open" => { tests.push(.Attr { name: "open", op: 0, value: "" }); p.weight += 1000 }
+        "disabled" | "enabled" | "checked" | "required" | "optional" | "read-write" | "read-only" | "placeholder-shown" => { tests.push(.Any { list: parse_selectors(state(name)), not: false, weight: false }); p.weight += 1000 }
         "scope" => { tests.push(.Scope); p.weight += 1000 }
         "nth-of-type" => { tests.push(.Nth { a: nth.0, b: nth.1, end: false, kind: true }); p.weight += 1000 }
         "nth-last-of-type" => { tests.push(.Nth { a: nth.0, b: nth.1, end: true, kind: true }); p.weight += 1000 }
@@ -283,9 +284,23 @@ priv fn parse_pseudo(name: str, arg: str, mut p: Selector, mut tests: Vec<Test>)
         "first-letter" => p.pseudo = FIRST_LETTER
         "first-line" => p.pseudo = FIRST_LINE
         "placeholder" | "-webkit-input-placeholder" => p.pseudo = PLACEHOLDER
-        "enabled" | "optional" | "read-write" => { tests.push(.Any { list: parse_selectors(if name == "enabled" { "[disabled]" } else if name == "optional" { "[required]" } else { "[readonly],[disabled]" }), not: true, weight: false }); p.weight += 1000 }
-        "required" => { tests.push(.Attr { name: name.clone(), op: 0, value: "" }); p.weight += 1000 }
         _ => { tests.push(.Never); p.pseudo = OTHER }
+    }
+}
+
+/// The states of form controls, each said in plain selectors. So whoever hangs on such a state is styled again when a script changes one of its attributes.
+priv fn state(name: str) -> str {
+    match name {
+        // A control is also off in a fieldset that is, unless it stands in the first legend there, and an option in such a group.
+        "disabled" => ":is(button,input,select,textarea,fieldset,optgroup,option)[disabled],fieldset[disabled]>:is(button,input,select,textarea,fieldset),fieldset[disabled]>:not(legend:first-of-type) :is(button,input,select,textarea,fieldset),optgroup[disabled]>option"
+        "enabled" => ":is(button,input,select,textarea,fieldset,optgroup,option):not(:disabled)"
+        "checked" => "input:is([type=checkbox],[type=radio])[checked],option[selected]"
+        "required" => "input:not([type=hidden],[type=range],[type=color],[type=button],[type=submit],[type=reset],[type=image])[required],select[required],textarea[required]"
+        "optional" => ":is(button,input,select,textarea):not(:required)"
+        "read-write" => ":is(textarea,input:not([type=hidden],[type=range],[type=color],[type=checkbox],[type=radio],[type=file],[type=button],[type=submit],[type=reset],[type=image])):not([readonly],:disabled),[contenteditable]:not([contenteditable=false]),[contenteditable]:not([contenteditable=false]) *"
+        "read-only" => ":not(:read-write)"
+        // The text is in `kilat-value` once a script has written it.
+        _ => ":is(input,textarea)[placeholder]:is([kilat-value=\"\"],:empty:not([kilat-value]):is([value=\"\"],:not([value])))"
     }
 }
 

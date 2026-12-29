@@ -388,12 +388,14 @@ pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at
                 x = from + lu_up(x - from)
                 if list.len() > 0 { soft = st.inh.wrap; front = .None }
             }
-            1 => { if st.break_clone { room -= edges(bx, 1) }; if front is .None { front = .Some((i, solid)) }; x += bx.margin[3] + edges(bx, 3); if edges(bx, 3) > 0.0 { solid = x } }
+            1 => { if st.break_clone { room -= edges(bx, 1) }; if front is .None { front = .Some((i, solid)) }; let edge = bx.margin[3] + edges(bx, 3); x += edge; if edge > 0.0 { solid = x } }
             2 => {
                 front = .None
                 if st.break_clone { room += edges(bx, 1) }
-                x += bx.margin[1] + edges(bx, 1)
-                if edges(bx, 1) > 0.0 { solid = x; if x > room && begun && good is .Some(p) { return p } }
+                // The margin needs room as the border and the padding do.
+                let edge = bx.margin[1] + edges(bx, 1)
+                x += edge
+                if edge > 0.0 { solid = x; if x > room && begun && good is .Some(p) { return p } }
             }
             3 => {
                 if begun && soft && it.brk { good = .Some(if front is .Some(q) { Spot { item: q.0, glyph: 0, w: q.1 } } else { Spot { item: i, glyph: 0, w: solid } }) }
@@ -919,8 +921,8 @@ pub fn Layout.atomic_reach(l: Layout, s: Vec<Style>, f: Fonts, b: u32, up: Reach
     let bx = l.boxes[b.to_u64()]
     let st = s[bx.style.to_u64()]
     let full = bx.h + bx.margin[0] + bx.margin[2]
-    // A check box stands on the line itself, and its margin hangs below.
-    let base = if st.theme >= CHECK && st.theme <= RADIO_ON { bx.h } else if bx.kind == .Picture || (st.inner == .Root && (st.clip_x || st.clip_y)) { OPEN } else if st.inner == .Flex || st.inner == .Grid { bx.base } else { bx.last_base }
+    // A check box and a slider stand on the line itself, and their margin hangs below.
+    let base = if st.theme >= CHECK && st.theme <= RADIO_ON || st.theme == SLIDER { bx.h } else if bx.kind == .Picture || (st.inner == .Root && (st.clip_x || st.clip_y)) { OPEN } else if st.inner == .Flex || st.inner == .Grid { bx.base } else { bx.last_base }
     // A button without a line stands with the end of its content on the line, and not with its own.
     let above = if !is_open(base) { bx.margin[0] + base } else if st.presses && bx.kind == .Block { full - bx.margin[2] - edges(bx, 2) } else { full }
     let pst = s[l.boxes[parent.to_u64()].style.to_u64()]
