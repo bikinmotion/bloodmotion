@@ -25,6 +25,7 @@
 - **Grids, dots and other patterns that repeat** have the levels that they have in Chrome. See-through ones were a level off over the whole of their ground. Gradients in percent, in the content of a box and in masks lie on the same pixels as there when their box lies between two.
 - **Shadows** of cards that lie between pixels, or grow, were up to 41 of 255 levels off at their edges.
 - **Text in SVG**: `textPath`, `textLength`, `dy` and `rotate`, baselines, anchors and right to left stand as in Chrome.
+- **HTML written inside `<svg>` shows.** A `<div>`, `<p>`, `<span>`, `<img>` or another of 44 tags inside a drawing disappeared without a word. It now stands behind the drawing, as in a browser, and so does everything that follows it.
 - A drawing with more than about 200 groups inside each other no longer ends the program.
 - **Lines on text**, dotted, dashed, wavy or double, make way for letters as in Chrome. A line on a box now shows on the blocks, lists, cells and flex items inside it too. It lies where Chrome puts it and is as thick, also where the text is smaller, raised or lowered, and a wave goes on from one piece of text to the next. `text-underline-position: from-font` is read. Letters with a space between them no longer join.
 - **Text made of several pieces** stands where it stands in Chrome. Pieces after the first were up to a quarter of a pixel off, and text beside something raised could lie on another row.
@@ -34,7 +35,6 @@
 - **CSS**: variables made of other variables, `font` with all it resets, `color-mix()` and colors in every space, margins that touch, lines with nothing in them, `<wbr>`, the smallest size of grid items. A value that makes no sense no longer takes the place of a good one.
 - **Scripts**: `getComputedStyle` lists and knows every property that Chrome knows. Loops of the page's own, timers and tweens that a function in a timeline starts run as in a HyperFrames render, whichever frame a process begins with. `innerText`, money without hundredths and points along a path come out as in Chrome.
 - **SVG files** are drawn on canvases, in `<image>`, as masks on shapes and as WebGL textures, at the size that Chrome gives them.
-- **HTML written inside `<svg>` shows.** A `<div>`, `<p>`, `<span>`, `<img>` or another of 44 tags inside a drawing disappeared without a word. It now stands behind the drawing, as in a browser, and so does everything that follows it.
 
 ## 0.5.0
 
