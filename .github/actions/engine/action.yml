@@ -11,7 +11,7 @@ runs:
           brew install -q coreutils ffmpeg zstd
           # The same fonts as on Linux, where the pictures were made.
           mkdir -p ~/.local/share/fonts; while read -r sum url; do f=$RUNNER_TEMP/${url##*/}; curl -fsSL --retry 5 -o "$f" "http://archive.ubuntu.com/ubuntu/pool/$url"
-            echo "$sum  $f" | shasum -a 512 -c - > /dev/null; mkdir "$f.d"; tar -xOf "$f" 'data.tar.*' | zstd -dcq | tar -xf - -C "$f.d"; cp -R "$f.d/usr/share/fonts" ~/.local/share/fonts/"$(basename "$f" .deb)"; done < .github/fonts.sha512
+            echo "$sum  $f" | shasum -a 512 -c - > /dev/null; mkdir "$f.d"; tar -xOf "$f" 'data.tar.*' | zstd -dcq | (tar -xf - -C "$f.d" && cat > /dev/null); cp -R "$f.d/usr/share/fonts" ~/.local/share/fonts/"$(basename "$f" .deb)"; done < .github/fonts.sha512
         elif [ "$RUNNER_OS" = Windows ]; then
           # Fonts of the user need no rights there. `tar` of Windows reads zip and deb files.
           tar=/c/Windows/System32/tar.exe; to=$LOCALAPPDATA/Microsoft/Windows/Fonts; mkdir -p "$to" "$RUNNER_TEMP/get"; cd "$RUNNER_TEMP/get"
