@@ -2369,6 +2369,8 @@ const boot = () => {
   run(() => bind(info().tl));
   for (const [at, type, f] of waiting) run(() => typeof f === 'function' ? f.call(at, new Event(type)) : f.handleEvent(new Event(type)));
   if (typeof G.onload === 'function' && G.onload !== loaded) run(() => G.onload(new Event('load')));
+  // HyperFrames says so before it films the first frame. Some pages draw nothing until then.
+  G.__renderReady = true;
   run(() => G.__hfFlushSync?.());
 };
 // A composition file can be used many times, so its styles and scripts see only the element that hosts it.

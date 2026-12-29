@@ -14,6 +14,7 @@
 - Colors with a fraction of opacity (`rgba(0, 0, 0, .35)`) have the level that they have in Chrome, on canvases too, and `getComputedStyle` and `fillStyle` print them as there. `hwb(from ...)`, `hwb()` with plain numbers and `color(from ... display-p3 ...)` are read right.
 - **Pictures on 2D canvases** that lie at a fraction of a pixel are cut on whole pixels as in Chrome, also parts of pictures, SVG files, and a canvas that shows itself. Faint colors and blend modes on canvases are rounded as there, which adds up in trails and glows that draw the same thing many times.
 - A mask over a `backdrop-filter` gives the same tones as in Chrome.
+- **Pages that wait for `window.__renderReady`** before they draw are no longer blank ([#62](https://github.com/bikinmotion/bloodmotion/issues/62)). HyperFrames sets it before the first frame, and nothing set it here.
 
 ## 0.5.0
 

@@ -254,6 +254,7 @@ scripts-of-the-body-are-one 1.000000
 seek-anime 0.999998
 seek-dotlottie 1.000000
 seek-event 0.999999
+seek-event-when-ready 1.000000
 seek-frame-source 1.000000
 seek-lottie 0.999993
 seek-three 1.000000
