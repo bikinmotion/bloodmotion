@@ -470,12 +470,14 @@ class Element extends Node {
   attachShadow(o = {}) { if (this._root) throw new DOMException('Shadow root cannot be created on a host which already hosts a shadow tree.', 'NotSupportedError'); return hang(this, o); } get shadowRoot() { return this._root?.mode === 'open' ? this._root : null; } get slot() { return this.getAttribute('slot') || ''; } set slot(v) { this.setAttribute('slot', v); }
   setPointerCapture() {} releasePointerCapture() {}
   get innerText() { return shownText(this); } set innerText(v) { v = v === null ? '' : String(v); if (!/[\r\n]/.test(v)) { this.textContent = v; return; } this.textContent = ''; v.split(/\r\n?|\n/).forEach((t, i) => { if (i) this.appendChild(document.createElement('br')); if (t) this.appendChild(document.createTextNode(t)); }); }
-  checkVisibility() { return getComputedStyle(this).display !== 'none'; }
+  checkVisibility() { return standing(this); }
 }
+// Is it in the page, and nothing around it in `display: none`?
+const standing = el => { if (!el.isConnected) return false; for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return false; return true; };
 // The text of an element as it stands on the screen: spaces run together, blocks on lines of their own, letters in the case they show, and nothing of what is hidden. One without a box says all it holds.
 const BLOCKS = /^(block|flex|grid|table|list-item|flow-root|table-caption|-webkit-box)$/;
 const shownText = el => {
-  for (let e = el; e; e = e.parentElement) if (!el.isConnected || getComputedStyle(e).display === 'none') return el.textContent;
+  if (!standing(el)) return el.textContent;
   let out = '', gap = false, lines = 0;
   const say = t => { if (!t) return; if (lines) { if (out) out += '\n'.repeat(lines); lines = 0; gap = false; } else if (gap) { if (out && !out.endsWith('\n')) out += ' '; gap = false; } out += t; };
   const part = n => { gap = false; lines = Math.max(lines, n); };
@@ -1400,7 +1402,7 @@ class ResizeObserver {
     for (const [el, was] of this._m) {
       let x = 0, y = 0, w = 0, h = 0, bw = 0, bh = 0;
       if (el._svg && el._tag !== 'svg') { const b = el.getBBox?.() || new DOMRect(); w = bw = b.width; h = bh = b.height; }
-      else { const s = getComputedStyle(el), n = k => parseFloat(s.getPropertyValue(k)) || 0, on = el.isConnected && s.getPropertyValue('display') !== 'none' && s.getPropertyValue('display') !== 'inline'; if (on || el._svg || /^(img|canvas|video)$/.test(el._tag)) { x = n('padding-left'); y = n('padding-top'); const ex = x + n('padding-right') + n('border-left-width') + n('border-right-width'), ey = y + n('padding-bottom') + n('border-top-width') + n('border-bottom-width'), edge = s.getPropertyValue('box-sizing') === 'border-box'; bw = n('width') + (edge ? 0 : ex); bh = n('height') + (edge ? 0 : ey); w = Math.max(0, bw - ex); h = Math.max(0, bh - ey); } }
+      else { const s = getComputedStyle(el), n = k => parseFloat(s.getPropertyValue(k)) || 0, there = standing(el), on = there && s.getPropertyValue('display') !== 'inline'; if (on || there && (el._svg || /^(img|canvas|video)$/.test(el._tag))) { x = n('padding-left'); y = n('padding-top'); const ex = x + n('padding-right') + n('border-left-width') + n('border-right-width'), ey = y + n('padding-bottom') + n('border-top-width') + n('border-bottom-width'), edge = s.getPropertyValue('box-sizing') === 'border-box'; bw = n('width') + (edge ? 0 : ex); bh = n('height') + (edge ? 0 : ey); w = Math.max(0, bw - ex); h = Math.max(0, bh - ey); } }
       const [a, b] = was.box === 'border-box' ? [bw, bh] : [w, h]; if (a === was.w && b === was.h) continue; const first = was.w < 0; was.w = a; was.h = b; if (first && !a && !b && !el.isConnected) continue;
       l.push({ target: el, contentRect: new DOMRect(x, y, w, h), contentBoxSize: [{ inlineSize: w, blockSize: h }], borderBoxSize: [{ inlineSize: bw, blockSize: bh }], devicePixelContentBoxSize: [{ inlineSize: Math.round(w), blockSize: Math.round(h) }] });
     }
@@ -1415,7 +1417,7 @@ class IntersectionObserver {
     for (const [el, was] of this._m) {
       const b = el.getBoundingClientRect(); let c = [b.left, b.top, b.right, b.bottom]; const meet = (p, q) => [Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.min(p[2], q[2]), Math.min(p[3], q[3])];
       for (let p = el.parentElement; p && p !== this.root && p !== document.documentElement && p !== document.body; p = p.parentElement) if (!p._svg && getComputedStyle(p).getPropertyValue('overflow') !== 'visible') { const q = p.getBoundingClientRect(); c = meet(c, [q.left, q.top, q.right, q.bottom]); }
-      c = meet(c, R); const on = el.isConnected && c[2] >= c[0] && c[3] >= c[1] && getComputedStyle(el).getPropertyValue('display') !== 'none', iw = on ? c[2] - c[0] : 0, ih = on ? c[3] - c[1] : 0, area = b.width * b.height, k = !on ? 0 : area ? iw * ih / area : 1;
+      c = meet(c, R); const on = c[2] >= c[0] && c[3] >= c[1] && standing(el), iw = on ? c[2] - c[0] : 0, ih = on ? c[3] - c[1] : 0, area = b.width * b.height, k = !on ? 0 : area ? iw * ih / area : 1;
       let at = 0; if (on) { while (at < this.thresholds.length && this.thresholds[at] <= k) at++; at = Math.max(at, k > 0 || !area || this.thresholds[0] === 0 ? 1 : 0); } const now = on ? at : -1; if (now === was) continue; this._m.set(el, now);
       l.push({ target: el, isIntersecting: on && at > 0, intersectionRatio: k, boundingClientRect: b, intersectionRect: on ? new DOMRect(c[0], c[1], iw, ih) : new DOMRect(), rootBounds: new DOMRect(R[0], R[1], R[2] - R[0], R[3] - R[1]), time: filmNow });
     }

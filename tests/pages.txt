@@ -20,6 +20,7 @@ anchors-that-turn-over 0.999132
 animate-in-scripts 0.999997
 animation-edges-beside-a-moment 1.000000
 arcs-of-paths 0.999977
+asked-in-display-none 1.000000
 at-rules-of-today 1.000000
 backgrounds-masks-and-borders 0.999888
 backgrounds-swapped-in-a-film 1.000000
@@ -208,6 +209,7 @@ keyframe-matrix 0.999972
 keyframes-between-shapes 1.000000
 keyframes-in-space 0.999985
 keyframes-with-uneven-lists 0.999856
+late-scenes-in-a-wrapper 1.000000
 layer-edges-one-way 0.999353
 layers-a-hair-off-the-pixels 1.000000
 layers-that-are-only-scaled 1.000000
@@ -295,6 +297,7 @@ pictures-as-masks-on-shapes 0.999878
 pictures-cut-to-their-boxes 0.999998
 pictures-of-a-few-dots 0.998822
 pictures-on-canvases 0.999984
+pictures-shown-later 0.999998
 pictures-that-a-column-stretches 0.999262
 pictures-that-a-page-puts-together 1.000000
 pictures-that-a-row-stretches 0.999980

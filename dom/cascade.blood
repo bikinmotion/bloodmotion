@@ -72,6 +72,8 @@ pub struct Cascade {
     pub turned: Vec<u32>
     /// The styles that name a picture file and were made since the last look.
     pub pictured: Vec<u32>
+    /// Elements that are pictures and got a style since the last look. What stands in `display: none` has none, so a scene that shows later brings its pictures then.
+    pub arrived: Vec<u32>
     /// Nodes with CSS animations.
     pub moving: Vec<u32>
     /// Nodes that blend with what is under them, or once did.
@@ -81,6 +83,8 @@ pub struct Cascade {
     pub lone: bool = false
     pub gauges: Map<str, Gauge>
     pub asked: Vec<Inh>
+    /// The styles that an element in `display: none` has while a script asks about it.
+    pub lent: Option<Loaned> = .None
     /// Some value measures by the letters of a font.
     pub gauging: bool
     /// Whatever has a time of its own is still hidden, as HyperFrames has it until it has gone through the clips once.
@@ -97,16 +101,19 @@ pub struct Cascade {
     pub all_new: bool
 }
 
+/// Whose styles are lent, and how long the lists of the cascade were before.
+pub struct Loaned { way: Vec<u32>, shifted: u64, pictured: u64, moving: u64, mixers: u64, vars: u64, touched: u64, all_new: bool }
+
 pub fn Cascade.new(vw: f32, vh: f32) -> Cascade {
     let ua = Sheet.new()
     ua.parse(UA)
     ua.everywhere = true
-    Cascade { ua, sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw, vh, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: true, pictured: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
+    Cascade { ua, sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw, vh, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: true, pictured: [], arrived: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
 }
 
 /// Stands in for a cascade that is lent out.
 pub fn Cascade.none() -> Cascade {
-    Cascade { ua: Sheet.new(), sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw: 0.0, vh: 0.0, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: false, pictured: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
+    Cascade { ua: Sheet.new(), sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw: 0.0, vh: 0.0, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: false, pictured: [], arrived: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
 }
 
 /// Forget matched rules after a change of classes, attributes, tree or sheets.
@@ -117,6 +124,7 @@ pub fn Cascade.run(mut c: Cascade, d: Doc) {
     let n = d.nodes.len()
     c.pool.clear()
     c.pictured.clear()
+    c.arrived.clear()
     c.kept = 0
     c.extra.clear()
     c.free.clear()
@@ -220,7 +228,8 @@ priv fn Cascade.again(mut c: Cascade, d: Doc, n: u32, deep: bool) {
     if at != d.html {
         if !d.inside(d.html, at) { return }
         above = c.of[up.to_u64()]
-        if above == NONE || !c.pool[above.to_u64()].shown { return }
+        // Nothing of it is drawn, but scripts may ask what it looks like.
+        if above == NONE || !c.pool[above.to_u64()].shown { c.all_new = true; return }
     }
     let u = c.units_at(d, at)
     let slot = c.of[at.to_u64()]
@@ -244,7 +253,7 @@ priv fn Cascade.again(mut c: Cascade, d: Doc, n: u32, deep: bool) {
             c.visit(d, at, above, u)
             return
         }
-        if c.pool[slot.to_u64()].shown { c.pass_sight(d, at, seen) }
+        if c.pool[slot.to_u64()].shown { c.pass_sight(d, at, seen) } else { c.all_new = true }
     }
     if c.pool[slot.to_u64()].gives && c.pool[slot.to_u64()].shown {
         let k = d.nodes[at.to_u64()].first
@@ -459,6 +468,34 @@ priv fn Cascade.inner_units(c: Cascade, slot: u32, n: u32, u: Units) -> Units {
     if c.sizes.get_view(n) is .Some(s) { out.cqw = s.0; if kind == 2 { out.cqh = s.1 } }
     out
 }
+/// Elements in `display: none` have no style, as nothing of them is drawn. When a script asks for one, `lend_to` works it out with those around it, as Chrome does. `take_back` puts everything
+/// as it was, so for all others the element still has none. False when it has a style, or stands outside the page.
+pub fn Cascade.lend_to(mut c: Cascade, d: Doc, n: u32) -> bool {
+    if n.to_u64() >= c.of.len() || c.of[n.to_u64()] != NONE || !d.inside(d.html, n) { return false }
+    let (way, at): (Vec<u32>, u32) = ([], n)
+    while c.of[at.to_u64()] == NONE { way.push(at); at = d.nodes[at.to_u64()].parent }
+    let was = Loaned { way: way.clone(), shifted: c.shifted.len(), pictured: c.pictured.len(), moving: c.moving.len(), mixers: c.mixers.len(), vars: c.vars.len(), touched: c.touched.len(), all_new: c.all_new }
+    for i in 0..way.len() {
+        let k = way[way.len() - 1 - i]
+        if c.hits[k.to_u64()] is .None { c.match_up(d, k) }
+        let u = c.units_at(d, k)
+        let me = c.build(d, k, REAL, c.of[d.nodes[k.to_u64()].parent.to_u64()], u)
+        c.of[k.to_u64()] = me
+        if k == n { for which in [BEFORE, AFTER] { if c.has_pseudo(k.to_u64(), which) { let p = c.build(d, k, which, me, c.inner_units(me, k, u)); if which == BEFORE { c.before[k.to_u64()] = p } else { c.after[k.to_u64()] = p } } } }
+    }
+    c.lent = .Some(was)
+    true
+}
+pub fn Cascade.take_back(mut c: Cascade) {
+    let .Some(was) = std.mem.replace(mut c.lent, .None) else { return }
+    for k in was.way {
+        let at = k.to_u64()
+        for slot in [c.of[at], c.before[at], c.after[at]] { if slot != NONE { c.free.push(slot) } }
+        c.of[at] = NONE; c.before[at] = NONE; c.after[at] = NONE
+    }
+    c.shifted.truncate(was.shifted); c.pictured.truncate(was.pictured); c.moving.truncate(was.moving); c.mixers.truncate(was.mixers); c.vars.truncate(was.vars); c.touched.truncate(was.touched)
+    c.all_new = was.all_new
+}
 /// Forgets which rules an element matches.
 pub fn Cascade.unmatch(mut c: Cascade, n: u32) { if n.to_u64() < c.hits.len() { c.hits[n.to_u64()] = .None } }
 /// Forgets everything about a subtree that moves to another place.
@@ -472,9 +509,12 @@ pub fn Cascade.lose(mut c: Cascade, d: Doc, n: u32) {
         k = d.after(n, k, false)
     }
 }
+/// The elements that `Page.look_at` knows something about.
+priv fn bears_picture(tag: str) -> bool { match tag { "img" | "image" | "feImage" | "canvas" | "svg" | "video" => true, _ => false } }
 pub fn Cascade.visit(mut c: Cascade, d: Doc, n: u32, up: u32, u: Units) {
     let at = n.to_u64()
     if c.hits[at] is .None { c.match_up(d, n) }
+    if c.of[at] == NONE && bears_picture(d.nodes[at].tag) { c.arrived.push(n) }
     let me = c.build(d, n, REAL, up, u)
     c.of[at] = me
     if !c.pool[me.to_u64()].shown { c.forget(d, n); return }

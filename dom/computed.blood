@@ -167,7 +167,12 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, name: str) -> str needs { s
     let prop = plain_name(name)
     let at = n.to_u64()
     let sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }
-    if sid == NONE { return if prop == "display" && p.doc.inside(p.doc.html, n) { "none" } else { "" } }
+    if sid == NONE {
+        if p.cascade.lent is .Some(_) || !p.lend_to(n) { return "" }
+        let v = p.computed(n, which, name)
+        p.cascade.take_back()
+        return v
+    }
     // A layout may size containers and with them make the styles anew.
     if p.needs_boxes(n, which, prop) { p.layout(); sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }; if sid == NONE { return "" } }
     if prop.starts_with("--") { return find_var(p.cascade.vars, p.cascade.pool[sid.to_u64()].vars, prop) ?? "" }
@@ -181,7 +186,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, name: str) -> str needs { s
     let st = p.cascade.pool[sid.to_u64()].clone()
     let t = st.inh.clone()
     let now = t.color
-    let b = if which == REAL && st.shown && p.lay.of.len() > at { p.lay.of[at] } else { NONE }
+    let b = if which == REAL && st.shown && p.cascade.lent is .None && p.lay.of.len() > at { p.lay.of[at] } else { NONE }
     let has_box = b != NONE
     let bx = if has_box { p.lay.boxes[b.to_u64()].clone() } else { Bx { node: n, style: sid, kind: .Block } }
     let svg = p.doc.nodes[at].svg && p.doc.nodes[at].tag != "svg"
@@ -251,7 +256,8 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, name: str) -> str needs { s
         "letter-spacing" => if t.letter == 0.0 { "normal" } else { px_text(t.letter) }
         "word-spacing" => px_text(t.word)
         "transform" => {
-            if st.tf.len() == 0 { return "none" }
+            // Chrome names none inside of `display: none`. GSAP takes that as a sign to measure the element elsewhere, where shares count.
+            if st.tf.len() == 0 || p.cascade.lent is .Some(_) { return "none" }
             let only = Style { tf: st.tf.clone(), origin_x: Len {}, origin_y: Len {} }
             let (w, h) = if has_box { (bx.w, bx.h) } else { (0.0f32, 0.0f32) }
             mat_text(own_transform(only, 0.0, 0.0, w, h))
@@ -259,6 +265,7 @@ pub fn Page.computed(mut p: Page, n: u32, which: u8, name: str) -> str needs { s
         "transform-origin" => {
             let (w, h) = if has_box && bx.kind != .Inline { (bx.w, bx.h) } else { (0.0f32, 0.0f32) }
             if svg && !st.origin_set { return "0px 0px" }
+            if p.cascade.lent is .Some(_) { return "${len_text(st.origin_x)} ${len_text(st.origin_y)}${if st.origin_z != 0.0 { " ${px_text(st.origin_z)}" } else { "" }}" }
             // In a drawing a share counts from the picture, or from the shape itself with `fill-box`.
             if svg {
                 let v = p.svg_map(n).1
@@ -479,7 +486,7 @@ priv fn line_name(k: u8) -> str { match k { 0 => "none", 1 => "solid", 2 => "das
 /// Whether an answer waits for a layout. GSAP asks how an element is turned and about which point before every tween, mostly of what is hidden or has lengths
 /// in pixels, and something has changed each time.
 pub fn Page.needs_boxes(p: Page, n: u32, which: u8, prop: str) -> bool {
-    if !needs_layout(prop) { return false }
+    if !needs_layout(prop) || p.cascade.lent is .Some(_) { return false }
     if p.cascade.used_container { return true }
     let at = n.to_u64()
     let sid = if which == REAL { p.cascade.of[at] } else if which == BEFORE { p.cascade.before[at] } else { p.cascade.after[at] }

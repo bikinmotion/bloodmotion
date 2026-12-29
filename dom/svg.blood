@@ -196,6 +196,8 @@ pub fn Painter.local(mut o: Painter, d: Doc, c: Cascade, n: u32, v: View) -> kil
     if !st.origin_set { own.origin_x = Len {}; own.origin_y = Len {}; return m4_flat(if st.tf.len() == 0 && raw != "" { own_transform(own, 0.0, 0.0, 0.0, 0.0) } else { own_transform(own, b.l, b.t, b.w(), b.h()) }) }
     m4_flat(own_transform(own, b.l, b.t, b.w(), b.h()))
 }
+/// The map that a `transform` attribute names by itself.
+pub fn told_map(raw: str) -> kilat.geom.Mat { m4_flat(own_transform(Style { tf: read_transform(svg_turns(raw), Units {}), origin_x: Len {}, origin_y: Len {} }, 0.0, 0.0, 0.0, 0.0)) }
 /// SVG's `rotate(a cx cy)` and blank-separated numbers, written the CSS way.
 pub fn svg_turns(s: str) -> str {
     let out: str = ""

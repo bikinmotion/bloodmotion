@@ -245,6 +245,16 @@ priv fn Page.look_at_fonts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdi
     true
 }
 
+/// Lends an element in `display: none` its styles, with what its fonts measure.
+pub fn Page.lend_to(mut p: Page, n: u32) -> bool needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    for round in 0..6u64 {
+        if !p.cascade.lend_to(p.doc, n) { return false }
+        if !p.look_at_fonts() { return true }
+        p.cascade.take_back()
+    }
+    p.cascade.lend_to(p.doc, n)
+}
+
 /// The rules of the page and its fonts, not yet who gets which. A canvas needs no more, neither to draw nor to measure a text, and as in a browser what a
 /// script moved meanwhile stays unsettled: pages that measure on every turn of a timeline would settle everything each time.
 pub fn Page.rules(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } { if p.sheet_old { p.read_sheets(); p.sheet_old = false; p.style_old = true } }
@@ -271,6 +281,7 @@ pub fn Page.style(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pi
     p.run_styles()
     p.cascade.moved = false
     p.cascade.shifted.clear()
+    p.cascade.arrived.clear()
     p.style_old = false
     p.box_old = true; p.pics_old = true
 }
@@ -301,7 +312,7 @@ priv fn Page.layout_parts(mut p: Page) -> bool needs { std.sys.Fs, std.sys.Stdio
         if !units.contains(u) { units.push(u) }
     }
     while p.lay.of.len() < p.doc.nodes.len() { p.lay.of.push(NONE) }
-    if p.pics_old || p.cascade.pictured.len() > 0 { p.pictures(units); p.pics_old = false }
+    if p.pics_old || p.cascade.pictured.len() > 0 { p.pictures(units); p.pics_old = false } else { p.new_pictures() }
     for u in units {
         let nested = false
         for v in units { if v != u && p.doc.inside(v, u) { nested = true } }
@@ -339,7 +350,7 @@ pub fn Page.layout(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.P
     p.shifts.clear()
     p.rooms_old = true
     p.counts[2] += 1
-    if p.pics_old || p.cascade.pictured.len() > 0 { p.pictures([p.doc.html]); p.pics_old = false }
+    if p.pics_old || p.cascade.pictured.len() > 0 { p.pictures([p.doc.html]); p.pics_old = false } else { p.new_pictures() }
     p.boxes()
     if p.cascade.used_container {
         // Container units need the sizes of a first pass.
@@ -419,7 +430,11 @@ priv fn Page.measure_containers(mut p: Page) -> bool {
 priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
     let all: Vec<u32> = []
     for top in tops { let at = top; while at != NONE { all.push(at); at = p.doc.after(top, at, false) } }
-    for id in all {
+    p.look_at(all)
+    p.new_pictures()
+}
+priv fn Page.look_at(mut p: Page, list: Vec<u32>) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    for id in list {
         let n = id.to_u64()
         if p.cascade.of[n] == NONE { continue }
         let tag = p.doc.nodes[n].tag
@@ -444,10 +459,10 @@ priv fn Page.pictures(mut p: Page, tops: Vec<u32>) needs { std.sys.Fs, std.sys.S
             if p.paint.images.by_node.lookup(id) is .Some(q) { if q.h > 0.0 { p.nat.map.insert(id, (q.w, q.h, q.w / q.h)) } }
         }
     }
-    p.new_pictures()
 }
-/// Loads the pictures that changed styles name. A new background moves nothing, so it does not wait for a layout.
+/// Loads the pictures that changed styles name, and those that came with elements nobody saw before. A new background moves nothing, so it does not wait for a layout.
 priv fn Page.new_pictures(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
+    if p.cascade.arrived.len() > 0 { p.look_at(std.mem.replace(mut p.cascade.arrived, [])) }
     if p.cascade.pictured.len() > 0 { p.paint.images.load_styles(mut p.paint.raster, p.files, p.cascade.pool, std.mem.replace(mut p.cascade.pictured, [])) }
 }
 priv fn canvas_size(d: Doc, n: u32, name: str, other: f32) -> f32 { let v = d.attr(n, name); if v == "" { other } else { number(v) } }
@@ -970,11 +985,12 @@ priv fn Page.answer(mut p: Page) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
             if op == 27 { kilat.js.Vm.reply_num(v[0]) } else { let at: [f64; 2] = [v[1], v[2]]; kilat.js.Vm.reply_nums(at) }
         }
         29 => {
-            p.layout()
             let how = kilat.js.num(2)
             let m = kilat.geom.Mat {}
-            if how == 2.0 { let (_, v) = p.svg_map(n); m = p.paint.local(p.doc, p.cascade, n, v) }
+            // What the attribute says, whatever the styles make of it and also where there are none: in `display: none` and outside the page.
+            if how == 2.0 { m = told_map(p.doc.attr(n, "transform")) }
             else {
+                p.layout()
                 m = p.svg_map(n).0
                 let top = p.svg_top(n)
                 if how == 1.0 && top != NONE { if p.lay.of[top.to_u64()] != NONE { let (q, x, y) = p.map_of(p.lay.of[top.to_u64()]); m = kilat.geom.Mat.mul(kilat.geom.Mat.mul(m4_flat(q), kilat.geom.Mat.shift(x, y)), m) } }
@@ -1293,7 +1309,16 @@ priv fn Page.along(mut p: Page, n: u32, far: f32) -> [f64; 3] needs { std.sys.Fs
         return [p.told.1.total().to_f64(), x.to_f64(), y.to_f64()]
     }
     p.style()
+    if p.lend_to(n) {
+        // Shares of a drawing that is not there are shares of nothing.
+        let v = p.along_shape(n, View { w: 0.0, h: 0.0, base: kilat.geom.Mat {} }, far)
+        p.cascade.take_back()
+        return v
+    }
     let v = if n.to_u64() < p.lay.of.len() { p.layout(); p.svg_map(n).1 } else { View { w: 0.0, h: 0.0, base: kilat.geom.Mat {} } }
+    p.along_shape(n, v, far)
+}
+priv fn Page.along_shape(p: Page, n: u32, v: View, far: f32) -> [f64; 3] {
     if shape_path(p.doc, p.cascade, n, v) is .Some(q) { let t = kilat.gfx.course(q); let (x, y, _) = t.at(far); return [t.long.to_f64(), x.to_f64(), y.to_f64()] }
     [0.0, 0.0, 0.0]
 }

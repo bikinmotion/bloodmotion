@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;width:900px;height:560px;background:#fff}pre{margin:10px;font:13px/16px 'DejaVu Sans Mono';columns:2}
+.none{display:none;color:#123;--in:7px}.a{position:absolute;left:10%;top:2em;width:50%;height:60px;margin:1em 5% 0 auto;border:2px solid;background:#c33;opacity:.4;font-size:20px;border-radius:20px 10%;transform:translate(10px,50%);letter-spacing:.2em;gap:calc(var(--in)*2);z-index:3}.a::before{content:'q';color:lime;width:9px}.b{width:10ch;height:2em}#on{transform-origin:10px 10px}
+</style></head><body><div data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="560">
+<svg width="0" height="0" style="position:absolute"><path id="on" d="M0 0H10V10H0z" transform="rotate(90 4 5) scale(2)" style="transform:scale(3)"/></svg>
+<div class="none"><div id="a" class="a"><p id="b" class="b">x</p></div><svg viewBox="0 0 100 100"><g transform="translate(5 6)"><rect id="r" x="5" y="5" width="30" height="20" fill="#f0f" transform="rotate(90 4 5) scale(2)"/><circle id="c" cx="50" cy="50" r="20"/><circle id="s" cx="50" cy="50" r="10%"/><line id="l" x2="30" y2="40"/><polygon id="g" points="0,0 10,0 10,10"/></g></svg></div>
+<pre id="out"></pre>
+<script>
+const $ = id => document.getElementById(id), out = [], say = (...v) => out.push(v.join(' ')), m = m => [m.a, m.b, m.c, m.d, m.e, m.f].map(v => +v.toFixed(3)).join(' ');
+const ask = (id, props, part) => { const s = getComputedStyle($(id), part); for (const p of props.split(' ')) say(id + (part || ''), p, s.getPropertyValue(p)); };
+ask('a', 'display position left top width height margin-left margin-right border-top-width border-top-color border-top-left-radius background-color opacity color font-size letter-spacing transform transform-origin gap z-index --in'); ask('a', 'color width content', '::before'); ask('b', 'display color font-size width height opacity transform-origin'); ask('r', 'fill transform');
+say('on attribute', m($('on').transform.baseVal.consolidate().matrix)); say('r attribute', m($('r').transform.baseVal.consolidate().matrix)); say('r map', m($('r').getCTM()));
+const loose = $('r').cloneNode(); say('loose attribute', m(loose.transform.baseVal.consolidate().matrix));
+for (const id of 'rcslg') say(id, 'length', $(id).getTotalLength().toFixed(1)); const p = $('c').getPointAtLength(5), b = $('r').getBBox(); say('c point', p.x.toFixed(1), p.y.toFixed(1)); say('r box', b.x, b.y, b.width, b.height);
+const s = getComputedStyle($('b')); $('b').style.opacity = '.9'; say('own change', s.opacity); $('a').parentNode.style.color = 'red'; say('change around', s.color); $('a').className = ''; say('class around', s.fontSize); say('visible', $('b').checkVisibility(), $('b').offsetWidth);
+$('out').textContent = out.join('\n');
+</script></div></body></html>

@@ -160,6 +160,21 @@ test "a page that starts over styles all of its new elements" {
         assert p.computed(new, REAL, "color") == "rgb(0, 128, 0)"
     }
 }
+test "what stands in display none can be asked about, and has its size when it shows" {
+    provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
+        let p = quiet_page("<style>body{margin:0}#a{display:none;color:#080}i{opacity:.4;width:50%}</style><div id=a><i id=i></i><svg id=s viewBox=\"0 0 100 25\"><circle id=c r=10 transform=\"scale(2)\"></circle></svg></div>")
+        let (a, i, s) = (p.one("#a"), p.one("#i"), p.one("#s"))
+        assert p.computed(i, REAL, "color") == "rgb(0, 136, 0)"
+        assert p.computed(i, REAL, "opacity") == "0.4"
+        assert p.computed(i, REAL, "width") == "50%"
+        assert p.rect(s)[2] == 0.0
+        p.put(a, "style", "color:#00f")
+        assert p.computed(i, REAL, "color") == "rgb(0, 0, 255)"
+        p.put(a, "style", "display:block")
+        p.record()
+        assert p.rect(s)[2] == 200.0 && p.rect(s)[3] == 50.0
+    }
+}
 test "what lies under a point, and where its letters stand" {
     provide { std.sys.Host, std.tasks.PoolTasks, kilat.media.Pipe } {
         let p = quiet_page("<style>body{margin:0}div{position:absolute;width:50px;height:50px}</style><div id=a></div><div id=b style=\"left:40px\"></div><div id=c style=\"left:40px;pointer-events:none\"></div><p style=\"position:absolute;left:100px;top:10px;margin:0\">two words</p>")

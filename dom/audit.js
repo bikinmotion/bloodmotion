@@ -118,7 +118,7 @@ const LOOKS = { object: 1, embed: 1, marquee: 1, meter: 1, progress: 1, math: 1,
 const LIST = e => computedOf(e, 'list-style-type') !== 'none';
 const SVG = { marker: 1, switch: 1, animate: 1, animateTransform: 1, animateMotion: 1, set: 1, foreignObject: 1, textPath: 1, view: 0, mpath: 0, discard: 0, tref: 0, hatch: 0, solidcolor: 0, mesh: 0 };
 const computedOf = (e, p) => { try { return String(getComputedStyle(e).getPropertyValue(p)); } catch { return ''; } };
-const shown = e => { try { return computedOf(e, 'display') !== 'none' && !e.closest('[data-kilat-off],defs,template'); } catch { return true; } };
+const shown = e => { try { return e.checkVisibility() && !e.closest('[data-kilat-off],defs,template'); } catch { return true; } };
 const BOXES = {
   hr: '<hr>', progress: '<progress value=".5"></progress>', meter: '<meter value=".5"></meter>', input: '<input value="x">', textarea: '<textarea>x</textarea>', select: '<select><option>x</select>', iframe: '<iframe></iframe>',
 };

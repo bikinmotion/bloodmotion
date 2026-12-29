@@ -1,0 +1,14 @@
+<!doctype html><!-- at 1.5 played --><html><head><meta charset="utf-8"><style>
+body{margin:0;width:610px;height:220px;background:#fff}#r{position:relative;width:610px;height:220px}.c{position:absolute;top:10px;width:140px;height:200px;background:#dde}.late{display:none}
+</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="2" data-width="610" data-height="220">
+<div class="c" style="left:10px"><div class="late"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#c33"/></svg></div></div>
+<div class="c" style="left:160px"><div class="late"><img src="mark.svg" style="width:100%"></div></div>
+<div class="c" style="left:310px"><div class="late"><canvas width="100" height="150"></canvas></div></div>
+<div class="c" style="left:460px"><svg width="140" height="200"><g class="late"><image href="of-frame.svg" width="140" height="140"/></g></svg></div>
+</div>
+<script>
+const c = document.querySelector('canvas').getContext('2d'); c.fillStyle = '#383'; c.fillRect(10, 10, 80, 130);
+// The page is laid out once while they are hidden.
+const seek = t => { for (const e of document.querySelectorAll('.late')) e.style.display = t < 1 ? 'none' : 'inline'; document.body.offsetHeight; };
+window.__timelines = { main: { duration: () => 2, totalDuration: () => 2, time: () => 0, paused: () => true, pause() {}, play() {}, seek } };
+</script></body></html>
