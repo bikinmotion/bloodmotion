@@ -2,6 +2,8 @@
 
 # bloodmotion: HTML to video without a browser
 
+[![BloodPkg](https://bloodpkg.org/badge/bikinmotion/bloodmotion.svg)](https://bloodpkg.org/pkg/bikinmotion/bloodmotion/)
+
 **Render HTML, CSS, SVG, canvas, WebGL and GSAP animations to MP4, WebM, MOV or GIF from the command line. No Chrome, no Puppeteer, no GPU needed.**
 
 [![CI](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/bikinmotion/bloodmotion/actions/workflows/ci.yml)
