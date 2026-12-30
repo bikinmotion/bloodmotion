@@ -16,3 +16,5 @@ curl -fsSLO https://launchpad.net/ubuntu/+archive/primary/+files/libjavascriptco
 dpkg-deb -x libjavascriptcoregtk-4.1-0_2.52.6-0ubuntu0.24.04.2_amd64.deb x
 sha256sum x/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.1.so.0 js/vendor/jsc/libjavascriptcoregtk-4.1.so
 ```
+
+The archive for older Linux (`tools/older`) has the library of Ubuntu 22.04 in its place, also unchanged: WebKitGTK 2.50.4, package `libjavascriptcoregtk-4.1-0_2.50.4-0ubuntu0.22.04.1_amd64.deb`, source [webkit2gtk 2.50.4-0ubuntu0.22.04.1](https://launchpad.net/ubuntu/+source/webkit2gtk/2.50.4-0ubuntu0.22.04.1). Its checksum stands in `js/vendor/older.sha256`, with those of the other packages that archive is made from.

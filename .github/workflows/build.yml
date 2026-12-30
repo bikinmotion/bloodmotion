@@ -54,6 +54,32 @@ jobs:
         if: "!cancelled() && runner.os == 'macOS'"
         run: FROM="file://$PWD/files" bash tests/install.sh
 
+  # The second archive for x86-64: Linux from glibc 2.35 on, and processors without AVX2.
+  older:
+    name: older Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/engine
+      - run: |
+          tools/older files; cp install.sh install.ps1 files/; (cd files; sha256sum -- * > ../sums; mv ../sums SHA256SUMS; cat SHA256SUMS)
+          mkdir /tmp/program; tar -xzf files/*.tar.gz -C /tmp/program; echo "APP=/tmp/program/bloodmotion/bloodmotion" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: bloodmotion-older, path: files, if-no-files-found: error, compression-level: 0 }
+      - run: sudo apt-get install -qy --no-install-recommends qemu-user-static > /dev/null; tests/older
+      - if: '!cancelled()'
+        env: { JOBS: 4 }
+        run: tools/pages; tests/pages-hold
+      # ubuntu:24.04 gets a processor that says it has no AVX2, so the installer has to take this archive there too.
+      - name: Install on empty Linux machines
+        if: '!cancelled()'
+        run: |
+          sed 's/ avx2 / /' /proc/cpuinfo > /tmp/cpuinfo; bad=0
+          for m in ubuntu:22.04 debian:12 ubuntu:24.04; do (more=; [ $m != ubuntu:24.04 ] || more='-v /tmp/cpuinfo:/proc/cpuinfo:ro'; docker run --rm $more -v "$PWD:/src:ro" -e FROM=file:///src/files $m bash /src/tests/install.sh > /tmp/$m.log 2>&1 && r=0 || r=$?; echo $r > /tmp/$m.code) & done; wait
+          for m in ubuntu:22.04 debian:12 ubuntu:24.04; do echo "== $m: exit $(cat /tmp/$m.code)"; cat /tmp/$m.log; [ "$(cat /tmp/$m.code)" = 0 ] || bad=1; done; exit $bad
+
   # Windows without WSL. What stands on tools that only Linux has (perf, taskset, graphics cards) is left out.
   windows:
     runs-on: windows-2025

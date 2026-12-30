@@ -15,9 +15,12 @@ main() {
   esac
   case $kind in
     linux-*) libc=$(getconf GNU_LIBC_VERSION 2> /dev/null | cut -d' ' -f2) || libc=
-      [ -n "$libc" ] || stop "this Linux has no glibc (Alpine, for example). Ubuntu 24.04, Debian 13 and Fedora 40 or newer work."
-      newer "$libc" 2.39 || stop "glibc $libc is too old, 2.39 is needed: Ubuntu 24.04, Debian 13, Fedora 40 or newer."
-      [ "$kind" != linux-x86_64 ] || grep -qw avx2 /proc/cpuinfo || stop "this processor has no AVX2.";;
+      [ -n "$libc" ] || stop "this Linux has no glibc (Alpine, for example). Ubuntu 22.04, Debian 12 and Fedora 36 or newer work on x86-64."
+      if [ "$kind" = linux-x86_64 ]; then
+        newer "$libc" 2.35 || stop "glibc $libc is too old, 2.35 is needed: Ubuntu 22.04, Debian 12, Fedora 36 or newer."
+        # A second archive for older systems and for processors without AVX2. It draws the same pictures and takes a little longer.
+        newer "$libc" 2.39 && grep -qw avx2 /proc/cpuinfo || kind=linux-x86_64-older
+      else newer "$libc" 2.39 || stop "glibc $libc is too old, 2.39 is needed on arm64: Ubuntu 24.04, Debian 13, Fedora 40 or newer."; fi;;
     macos-*) newer "$(sw_vers -productVersion)" 15.0 || stop "macOS 15 or newer is needed.";;
   esac
   v=${BLOODMOTION_VERSION:-}; v=${v#v}
@@ -25,7 +28,7 @@ main() {
   from=${BLOODMOTION_FROM:-$repo/releases/download/v$v}; file=bloodmotion-$v-$kind.tar.gz
   mkdir -p "$home" "$bin"; t=$(mktemp -d "$home/.new-XXXXXX"); trap 'rm -rf "$t"' EXIT
   echo "bloodmotion $v for $kind"
-  curl -fL --progress-bar -o "$t/$file" "$from/$file"; curl -fsSL -o "$t/SHA256SUMS" "$from/SHA256SUMS"
+  curl -fL --progress-bar -o "$t/$file" "$from/$file" || stop "$file could not be fetched.$([ $kind != linux-x86_64-older ] || echo " Versions up to 0.5.0 need glibc 2.39 and AVX2.")"; curl -fsSL -o "$t/SHA256SUMS" "$from/SHA256SUMS"
   want=$(awk -v f="$file" '$2 == f { print $1 }' "$t/SHA256SUMS")
   got=$( (command -v sha256sum > /dev/null && sha256sum "$t/$file" || shasum -a 256 "$t/$file") | cut -d' ' -f1)
   [ -n "$want" ] && [ "$got" = "$want" ] || stop "the checksum of $file is wrong, nothing was installed."

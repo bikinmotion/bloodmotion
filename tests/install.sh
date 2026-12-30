@@ -13,5 +13,6 @@ export PATH=$HOME/.local/bin:$PATH
 bloodmotion doctor || true
 cp -r "$here/tests/export/page" "$t/page"; cd "$t"
 bloodmotion render page/ -o film.mp4 --format mp4 --quality draft; bloodmotion render page/ -o film.webm --format webm || [ -f /etc/fedora-release ]
+bloodmotion render page/ -o film.mov --format mov --quality draft
 n=$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 film.mp4 | tr -d ,); [ "$n" = 24 ] || { echo "$n frames, wanted 24"; exit 1; }
 bloodmotion snapshot page/ --at 0.5 --no-end -o shots; echo "installed and rendered on $(uname -sm)"

@@ -79,5 +79,7 @@ fn Order.join_command(o: Order, s: Shape, list: Vec<str>, sound: bool, to: str) 
     }
     // Pieces in a container carry rounded times. The number of the picture gives the exact one.
     let step = "${s.den}/(${s.num}*TB)"
-    "$pieces$tail -c:v copy$heard -bsf:v 'setts=pts=N*$step:dts=N*$step:duration=$step'${if o.codec == "vp9" { " -metadata:s:v:0 alpha_mode=1" } else { "" }} -y $into 2>&1"
+    // The setts of ffmpeg 4.4 (Ubuntu 22.04) sets no lengths and stops at the word.
+    let lasts = "lasts=$$(ffmpeg -v error -h bsf=setts | grep -q duration && echo ':duration=$step' || true)"
+    "$lasts && $pieces$tail -c:v copy$heard -bsf:v \"setts=pts=N*$step:dts=N*$step$$lasts\"${if o.codec == "vp9" { " -metadata:s:v:0 alpha_mode=1" } else { "" }} -y $into 2>&1"
 }
