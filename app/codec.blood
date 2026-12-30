@@ -79,7 +79,9 @@ fn Order.join_command(o: Order, s: Shape, list: Vec<str>, sound: bool, to: str) 
     }
     // Pieces in a container carry rounded times. The number of the picture gives the exact one.
     let step = "${s.den}/(${s.num}*TB)"
-    // The setts of ffmpeg 4.4 (Ubuntu 22.04) sets no lengths and stops at the word.
-    let lasts = "lasts=$$(ffmpeg -v error -h bsf=setts | grep -q duration && echo ':duration=$step' || true)"
-    "$lasts && $pieces$tail -c:v copy$heard -bsf:v \"setts=pts=N*$step:dts=N*$step$$lasts\"${if o.codec == "vp9" { " -metadata:s:v:0 alpha_mode=1" } else { "" }} -y $into 2>&1"
+    // Before 6.1 ffmpeg took the numbers of setts for ticks of the file, whatever TB says, and 4.4 knows no lengths. A film with the wrong ones lasts a tenth of a second.
+    let ticks = if o.codec == "vp9" { 1000u64 } else { let t = s.num; while t < 10000 { t *= 2 }; t }
+    let old = "ffmpeg -version | awk -F'[ .]+' '/^libavformat/ { old = $$2 * 1000 + $$3 < 60016 } END { exit !old }'"
+    let how = "if $old; then how='setts=pts=N*${s.den}*$ticks/${s.num}:dts=N*${s.den}*$ticks/${s.num}'; else how='setts=pts=N*$step:dts=N*$step:duration=$step'; fi"
+    "$how && $pieces$tail -c:v copy$heard -bsf:v \"$$how\"${if o.codec == "vp9" { " -metadata:s:v:0 alpha_mode=1" } else { " -video_track_timescale $ticks" }} -y $into 2>&1"
 }

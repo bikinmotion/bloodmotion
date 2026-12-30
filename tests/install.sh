@@ -15,4 +15,6 @@ cp -r "$here/tests/export/page" "$t/page"; cd "$t"
 bloodmotion render page/ -o film.mp4 --format mp4 --quality draft; bloodmotion render page/ -o film.webm --format webm || [ -f /etc/fedora-release ]
 bloodmotion render page/ -o film.mov --format mov --quality draft
 n=$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 film.mp4 | tr -d ,); [ "$n" = 24 ] || { echo "$n frames, wanted 24"; exit 1; }
+# ffmpeg before 6.1 counts time in another way when it joins these two.
+for f in film.webm film.mov; do [ ! -e $f ] || { s=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $f); [ "${s%0000}" = 0.80 ] || { echo "$f lasts $s s, wanted 0.8"; exit 1; }; }; done
 bloodmotion snapshot page/ --at 0.5 --no-end -o shots; echo "installed and rendered on $(uname -sm)"
