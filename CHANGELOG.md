@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Older Linux on x86-64, and processors without AVX2.** A second archive runs on Ubuntu 22.04, Debian 12 and others from glibc 2.35 on, and on virtual machines whose processor does not name AVX2. The installer takes it by itself. It draws the same pixels, for about a quarter more processor time. Pages with WebGPU still need glibc 2.38.
+- **WebM and MOV with an older ffmpeg.** With ffmpeg 5.0 to 6.0 they lasted a fraction of a second, because these versions count time in another way when they join the pieces. With 4.4 (Ubuntu 22.04) they could not be made at all.
 - **Files from the web that left a full cache are fetched again.** When the cache was full, or the disk nearly so, fonts, pictures and clips from the web were taken out of it first, because they have the date of their server. The marks that say how long a file is good for stayed, so every later film went without these files, for up to a year. Now such a file is fetched again, and the parts of old films leave the cache first.
 - **Soft edges of boxes, circles and clips** have the tones that they have in HyperFrames. Boxes in SVG and on canvases, thin frames, `overflow: hidden` and `clip-path` were up to 115 of 255 levels off along an edge when they lay at a fraction of a pixel, so thin lines and cards that move slowly looked a little different. Circles and round clips were up to 13 levels off in single pixels.
 - **Filters that move or turn a picture** (`feOffset`, `drop-shadow`, a filter on a turned box) have the edges that they have in HyperFrames. A shift by parts of a pixel faded rows that stay whole there, and turned filters had edges that were soft twice.

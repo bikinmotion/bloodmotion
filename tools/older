@@ -1,0 +1,26 @@
+#!/bin/bash
+# older [folder]: the program for older Linux on x86-64, from glibc 2.35 on and also for processors without AVX2. Builds out/older/bloodmotion and puts what a user needs into dist/bloodmotion/, with a folder also the archive of a release.
+# The engine is the same and draws the same pixels, for about a quarter more processor time. The headers, libraries and JavaScriptCore come from the packages of Ubuntu 22.04 that js/vendor/older.sha256 names.
+. "$(dirname "$0")/env.sh"; cd "$TOP"; set -e
+[ "$(uname -sm)" = "Linux x86_64" ] || { echo "this runs on Linux on x86-64 only"; exit 1; }
+O=$TOP/out/older; R=$O/root; list=$TOP/js/vendor/older.sha256
+if ! cmp -s "$list" "$R/list"; then
+  rm -rf "$R"; mkdir -p "$O/debs" "$R/usr/lib" "$R/usr/lib64"; ln -s usr/lib "$R/lib"; ln -s usr/lib64 "$R/lib64"
+  # Launchpad keeps old versions, the mirrors do not.
+  (cd "$O/debs"; sha256sum -c --quiet "$list" > /dev/null 2>&1 || awk '{ print $2 }' "$list" | xargs -P 5 -I{} curl -fsSL --retry 5 -o {} "https://launchpad.net/ubuntu/+archive/primary/+files/{}"; sha256sum -c --quiet "$list")
+  for d in $(awk '{ print $2 }' "$list"); do dpkg-deb --fsys-tarfile "$O/debs/$d" | tar -x --keep-directory-symlink -C "$R"; done
+  # This link names a place on the machine itself.
+  ln -sf ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 "$R/usr/lib64/ld-linux-x86-64.so.2"
+  rm -r "$O/debs"; cp "$list" "$R/list"
+fi
+ln -sf "$R/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.1.so.0" "$O/libjavascriptcoregtk-4.1.so"
+# Blood asks the linker for DT_RELR, which glibc reads from 2.36 on.
+cat > "$O/cc" <<C
+#!/bin/bash
+a=(); for x in "\$@"; do [ "\$x" != -Wl,-z,pack-relative-relocs ] || x=-Wl,-z,nopack-relative-relocs; a+=("\$x"); done
+exec clang --sysroot=$R --gcc-install-dir=$R/usr/lib/gcc/x86_64-linux-gnu/11 -Wno-unused-command-line-argument -L$O -Wl,--allow-shlib-undefined "\${a[@]}"
+C
+chmod +x "$O/cc"; export CC=$O/cc BLOOD_CC=$O/cc BLOOD_CPU=generic
+TO=$O sh js/vendor/build.sh; TO=$O sh gl/build.sh
+tools/build out/older/bloodmotion
+OLDER=$R tools/package "$@"

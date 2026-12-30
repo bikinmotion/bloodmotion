@@ -1,0 +1,13 @@
+#!/bin/bash
+# older: whether the program of tools/older keeps its two promises: nothing in it asks for a glibc after 2.35, and it draws the same pixels on a processor without AVX2. That processor is qemu's oldest one. It holds for pictures only, because qemu starts the drawing processes of a render on the real processor.
+cd "$(dirname "$0")/.." || exit 1; APP=${APP:-dist/bloodmotion/bloodmotion}; Q=${QEMU:-qemu-x86_64-static}; bad=0
+# The drivers of WebGPU and of graphics cards need glibc 2.38. Without them the program says that there is none.
+for f in "$APP" "${APP%/*}"/lib/*.so* "${APP%/*}"/lib/gl/lib{EGL,GLESv2,vk_swiftshader,vulkan}.so*; do
+  v=$(objdump -p "$f" | grep -oE 'GLIBC_(ABI|2\.)[0-9A-Z_]*' | sort -V | tail -1); [ "$(printf '%s\n' GLIBC_2.35 "$v" | sort -V | tail -1)" = GLIBC_2.35 ] || { echo "BAD ${f##*/} needs $v"; bad=1; }; done
+n=$(objdump -d --no-show-raw-insn "$APP" | grep -c '%ymm'); [ "$n" = 0 ] || { echo "BAD $n instructions of AVX in the program"; bad=1; }
+one() { local t p=tests/pages/$1.html pl=; t=$(grep -oE '<!-- at [0-9.]+' "$p" | head -1 | cut -d' ' -f3); ! grep -qE '<!-- at [0-9.]+ played' "$p" || pl=--played
+  sums() { BLOOD_THREADS=1 BLOODMOTION_CACHE=off timeout 300 "$@" "$p" --sums $pl --at "${t:-0}" 2>&1 | grep -oE 'pixels \w+'; }
+  a=$(sums "$APP"); b=$(sums "$Q" -cpu qemu64 "$APP"); [ -n "$a" ] && [ "$a" = "$b" ] && echo "same $1" || { echo "BAD $1: ${a:-nothing}, without AVX2 ${b:-nothing}"; return 1; }; }
+export -f one; export APP Q
+printf '%s\n' webgl-clears webgl-calls-with-mistakes backgrounds-masks-and-borders container-queries gradient-inside-a-border image-cover-turned letters-measured-on-canvases noise-turned seek-anime svg-pattern text-stroke-shadow what-shows-through-glass | xargs -P 4 -I{} bash -c 'one {}' || bad=1
+exit $bad
