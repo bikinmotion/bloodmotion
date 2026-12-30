@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Lines that boxes hand on</title>
+<!-- A line on a box shows on all text inside, also in blocks, flex items, lists and cells, but not in floats, placed boxes and inline blocks. -->
+<style>body{margin:0;width:960px;height:600px;background:#fff;color:#444;position:relative;overflow:hidden}p,ul{margin:0;padding:0}li{margin-left:20px}td{padding:0 6px 0 0}table{border-spacing:0;font:inherit}.c{position:absolute;width:150px;font:400 20px/1.25 Inter,sans-serif;white-space:nowrap}img{vertical-align:baseline}</style></head><body>
+<div id="root" data-composition-id="main" data-width="960" data-height="600" data-start="0" data-duration="1" style="position:relative;width:960px;height:600px;overflow:hidden">
+<div class="c" style="left:8px;top:10px"><div style="text-decoration:underline overline line-through #d33;"><p>Dalam p</p></div></div>
+<div class="c" style="left:168px;top:10.5px"><div style="text-decoration:underline overline line-through #d33;font-size:30px"><p style="font-size:15px">Kecil p</p></div></div>
+<div class="c" style="left:328px;top:10.9px"><a style="text-decoration:underline #d33;">satu<div>dua</div>tiga</a></div>
+<div class="c" style="left:488px;top:10.25px"><div style="text-decoration:underline overline line-through #d33;display:flex;gap:8px"><b>Flex</b><i style="font-size:.7em">item</i></div></div>
+<div class="c" style="left:648px;top:10.6px"><div style="text-decoration:underline overline line-through #d33;">luar <span style="display:inline-block">dalam</span></div></div>
+<div class="c" style="left:808px;top:10.125px"><div style="text-decoration:underline overline line-through #d33;"><span style="float:right">float</span>teks</div></div>
+<div class="c" style="left:8px;top:85.4px"><ul style="text-decoration:underline overline line-through #d33;"><li>Butir</li></ul></div>
+<div class="c" style="left:168px;top:85.75px"><table style="text-decoration:underline overline line-through #d33;"><tr><td>Sel</td><td>dua</td></tr></table></div>
+<div class="c" style="left:328px;top:85px"><div style="text-decoration:underline #d33;"><p style="text-decoration:line-through #292;">Dua garis</p></div></div>
+<div class="c" style="left:488px;top:85.5px"><div style="text-decoration:underline overline line-through #d33;"><p style="text-decoration:none">Tetap</p></div></div>
+<div class="c" style="left:648px;top:85.9px"><div style="text-decoration:underline overline line-through #d33;display:grid"><div><div>Grid</div></div></div></div>
+<div class="c" style="left:808px;top:85.25px"><div style="text-decoration:underline overline line-through #d33;"><p style="position:absolute;margin:0">abs</p><br>teks</div></div>
+<div class="c" style="left:8px;top:160.6px"><span style="text-decoration:underline overline line-through #d33;"><img src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2720%27 height=%2726%27%3E%3Crect width=%2720%27 height=%2726%27 fill=%27%23fc6%27/%3E%3C/svg%3E"> gambar</span></div>
+<div class="c" style="left:168px;top:160.125px"><div style="text-decoration:underline overline line-through #d33;"><img src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2720%27 height=%2726%27%3E%3Crect width=%2720%27 height=%2726%27 fill=%27%23fc6%27/%3E%3C/svg%3E"> gambar</div></div>
+<div class="c" style="left:328px;top:160.4px"><span style="text-decoration:underline overline line-through #d33;background:#ffc"><img src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2720%27 height=%2726%27%3E%3Crect width=%2720%27 height=%2726%27 fill=%27%23fc6%27/%3E%3C/svg%3E"> gambar</span></div>
+<div class="c" style="left:488px;top:160.75px"><span style="text-decoration:underline overline line-through #d33;"><small>$</small>49</span></div>
+<div class="c" style="left:648px;top:160px"><span style="text-decoration:underline overline line-through #d33;">49<small>.99</small></span></div>
+<div class="c" style="left:808px;top:160.5px"><span style="text-decoration:underline overline line-through #d33;background:#ffc"><small>$</small>49</span></div>
+<div class="c" style="left:8px;top:235.9px"><span style="text-decoration:underline overline line-through #d33;"><sup>$</sup>49</span></div>
+<div class="c" style="left:168px;top:235.25px"><span style="text-decoration:underline overline line-through #d33;">49<sup>99</sup></span></div>
+<div class="c" style="left:328px;top:235.6px"><span style="text-decoration:underline overline line-through #d33;background:#ffc"><sup>$</sup>49</span></div>
+<div class="c" style="left:488px;top:235.125px"><span style="text-decoration:underline overline line-through #d33;"><big style="font-size:1.6em">B</big>esar</span></div>
+<div class="c" style="left:648px;top:235.4px"><span style="text-decoration:underline overline line-through #d33;position:relative"><small>$</small>49</span></div>
+<div class="c" style="left:808px;top:235.75px"><span style="text-decoration:underline overline line-through #d33;"><span style="text-decoration:line-through #292;font-size:.6em">dua</span> luar</span></div>
+<div class="c" style="left:8px;top:310px"><span style="text-decoration:underline #d33;">luar <span style="text-decoration:underline #26c">dalam</span></span></div>
+<div class="c" style="left:168px;top:310.5px"><span style="text-decoration:underline #d33;">luar <span style="text-decoration:underline #26c;font-size:1.4em">dalam</span></span></div>
+<div class="c" style="left:328px;top:310.9px"><span style="text-decoration:line-through #292;">luar <span style="text-decoration:line-through #d33">dalam</span></span></div>
+<div class="c" style="left:488px;top:310.25px"><span style="text-decoration:overline #26c;">luar <span style="text-decoration:overline #d33;font-size:.7em">dalam</span></span></div>
+<div class="c" style="left:648px;top:310.6px"><div style="text-decoration:underline overline line-through #d33;width:90px;white-space:normal">satu <small>dua</small> tiga <small>empat</small> lima</div></div>
+<div class="c" style="left:808px;top:310.125px"><span style="text-decoration:underline overline line-through #d33;"><span style="font-size:.7em">satu</span><br>dua <small>tiga</small></span></div>
+<div class="c" style="left:8px;top:385.4px"><div style="text-decoration:underline #d33;text-decoration-thickness:12%"><p style="font-size:30px">Per</p></div></div>
+<div class="c" style="left:168px;top:385.75px"><div style="text-decoration:underline #d33;text-decoration-thickness:.1em;font-size:40px"><p style="font-size:16px">Em luar</p></div></div>
+<div class="c" style="left:328px;top:385px"><div style="text-decoration:underline #d33;text-underline-offset:.3em;font-size:30px"><p style="font-size:14px">Jarak</p></div></div>
+<div class="c" style="left:488px;top:385.5px"><div style="text-decoration:underline #d33;text-underline-offset:20%;font-size:30px"><p style="font-size:14px">Jarak</p></div></div>
+<div class="c" style="left:648px;top:385.9px"><span style="text-decoration:underline #d33;text-decoration-thickness:from-font">Dari font</span></div>
+<div class="c" style="left:808px;top:385.25px"><span style="text-decoration:underline #d33;text-underline-position:from-font">Dari font</span></div>
+<div class="c" style="left:8px;top:460.6px"><div style="text-decoration:underline overline line-through #d33;"><button style="font:inherit;border:0;padding:0;background:none">Tombol</button> x</div></div>
+<div class="c" style="left:168px;top:460.125px"><div style="text-decoration:underline overline line-through #d33;"><label>Label <input value="isi" style="font:inherit;border:0;padding:0;width:40px"></label></div></div>
+<div class="c" style="left:328px;top:460.4px"><div style="text-decoration:underline overline line-through #d33;"><span style="display:inline-flex"><b>If</b></span> x</div></div>
+<div class="c" style="left:488px;top:460.75px"><div style="text-decoration:underline overline line-through #d33;"><fieldset style="border:0;margin:0;padding:0">Set</fieldset></div></div>
+<div class="c" style="left:648px;top:460px"><details open style="text-decoration:underline overline line-through #d33;"><summary>Judul</summary>isi</details></div>
+<div class="c" style="left:808px;top:460.5px"><div style="text-decoration:underline overline line-through #d33;column-count:2;width:120px;white-space:normal">satu dua tiga empat</div></div>
+<div class="c" style="left:8px;top:535.9px"><div style="text-decoration:underline overline line-through #d33;letter-spacing:2px">Jarak huruf</div></div>
+<div class="c" style="left:168px;top:535.25px"><div style="text-decoration:underline overline line-through #d33;direction:rtl;width:140px"><small>a</small> אב גד</div></div>
+<div class="c" style="left:328px;top:535.6px"><span style="text-decoration:underline overline line-through #d33;direction:rtl"><small>אב</small> abc</span></div>
+<div class="c" style="left:488px;top:535.125px"><span style="text-decoration:underline overline line-through #d33;vertical-align:6px">naik</span> rata</div>
+<div class="c" style="left:648px;top:535.4px"><div style="text-decoration:underline overline line-through #d33;"><span style="vertical-align:top;font-size:.6em">atas</span> rata</div></div>
+<div class="c" style="left:808px;top:535.75px"><span style="text-decoration:underline overline line-through #d33;"><span style="vertical-align:bottom;font-size:.6em">bawah</span> rata</span></div>
+</div><script>window.__timelines={}</script>
+</body></html>

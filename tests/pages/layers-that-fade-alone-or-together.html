@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:960px;height:540px;overflow:hidden;background:#30343c}
+#root>div{position:absolute;width:52px;height:42px;background:#e8d0b0;font:700 20px/40px sans-serif;color:#fff;text-align:right}i,b{width:12px;height:20px;background:#2050c0}i{position:absolute;right:4px;top:8px}b{display:block;margin-left:30px}canvas{display:block}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="540"></div><script>
+// A layer that fades alone is laid down in one go and rounded once. Two layers that fade together are drawn on a surface first, which fades and is rounded, and then laid down and rounded again.
+const root = document.getElementById('root'), W = 'will-change:transform;', O = 'will-change:opacity;';
+const canvas = d => { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 52; c.height = 42; x.fillStyle = '#e8d0b0'; x.fillRect(0, 0, 52, 42); x.fillStyle = '#2050c0'; x.fillRect(36, 8, 12, 20); d.style.background = 'none'; d.append(c); };
+[[W, .6], [W, .05], [W, .3], [O, .6], [O, .05], [O, .3], [W + 'isolation:isolate;', .6], [O, 1], [W + 'transform:translate(.3px,.4px);', .6]].forEach(([css, o], y) =>
+  ['<i></i>', 'x', '', ['', 'border-radius:9px'], ['', 'background:rgba(200,40,80,.5)'], ['x', 'background:rgba(200,40,80,.5)'], ['', 'background:linear-gradient(#e8d0b0,#c04060)'], '<b></b>', '<i style="will-change:transform"></i>', '<i style="will-change:transform"></i><i style="right:24px;will-change:transform"></i>', '<i style="mix-blend-mode:multiply"></i>', canvas].forEach((inner, x) => {
+    const d = document.createElement('div'); d.style.cssText = `left:${10 + x * 80}px;top:${9 + y * 59}px;${css}opacity:${o};${Array.isArray(inner) ? inner[1] : ''}`;
+    if (typeof inner == 'function') inner(d); else d.innerHTML = Array.isArray(inner) ? inner[0] : inner;
+    root.append(d);
+  }));
+window.__timelines = {};
+</script></body></html>

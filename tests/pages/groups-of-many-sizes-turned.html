@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:1000px;height:720px;overflow:hidden;background:#fff}#root>div{position:absolute}p{position:absolute;margin:0;inset:0;background:#000;will-change:transform}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="1000" data-height="720"></div><script>
+// The picture of a group is a multiple of 64 pixels wide and high. What the group does not fill is empty, and a turned group mixes with it on the right and below. One of just 64 pixels has nothing there, and one with a filter has a picture of its own size.
+['rotate(9deg)', 'skewX(12deg)', 'rotate(9deg) scale(1.2)', 'rotate(-20deg)', 'rotate(45deg) scale(.8)', 'skewY(7deg)'].forEach((turn, y) =>
+  ['opacity:.7', 'overflow:hidden', 'filter:brightness(1)', 'mix-blend-mode:multiply'].forEach((css, x) => [60, 64].forEach((n, k) => {
+    const d = document.createElement('div'); d.style.cssText = `left:${20 + x * 246 + k * 118}px;top:${22 + y * 117}px;width:${n}px;height:${n}px;transform:${turn};${css}`; d.innerHTML = '<p></p><p></p>'; document.getElementById('root').append(d);
+  })));
+window.__timelines = {};
+</script></body></html>

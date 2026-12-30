@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<!-- at 1.4 played -->
+<!-- HyperFrames draws a large blur that nothing changes once, on a canvas of a quarter or half of the size. What lies over it gets layers of its own. -->
+<script src="../clips/assets/gsap.min.js"></script>
+<style>
+html,body{margin:0;background:#10131a}
+#root{position:relative;width:960px;height:640px;overflow:hidden;background:#10131a}
+.c{position:absolute;width:300px;height:196px;overflow:hidden;background:linear-gradient(120deg,#1b2433,#2b1f38)}
+.g{position:absolute;left:-190px;top:-150px;width:680px;height:500px;border-radius:50%;background:radial-gradient(circle,rgba(255,170,80,.8),rgba(255,120,60,0) 70%);filter:blur(48px)}
+.h{filter:blur(30px);width:760px;height:680px;left:-230px;top:-240px;background:conic-gradient(#48f,#f4a,#4fa,#48f);opacity:.6}
+.v{position:absolute;inset:0;background:radial-gradient(circle,rgba(0,0,0,0) 30%,rgba(0,0,0,.62))}
+.t{position:absolute;left:20px;bottom:16px;font:600 22px/1.2 Inter;color:rgba(255,255,255,.86)}
+.on .t{color:#fd8}
+</style></head><body>
+<div id="root" data-composition-id="main" data-width="960" data-height="640" data-start="0" data-duration="2">
+<div class="c" style="left:10px;top:10px"><div class="g"></div><div class="v"></div><div class="t">a quarter</div></div>
+<div class="c" style="left:330px;top:10px"><div class="g h"></div><div class="v"></div><div class="t">half</div></div>
+<div class="c" style="left:650px;top:10px"><div class="g" id="moves"></div><div class="v"></div><div class="t">moves</div></div>
+<div class="c" style="left:10px;top:218px"><div class="g" id="dyed"></div><div class="v"></div><div class="t">changes color</div></div>
+<div class="c clip" data-start="1" data-duration="1" data-track-index="1" style="left:330px;top:218px"><div class="g h"></div><div class="v"></div><div class="t">comes later</div></div>
+<div class="c" id="named" style="left:650px;top:218px"><div class="g"></div><div class="v"></div><div class="t">another class</div></div>
+<div class="c" style="left:10px;top:426px"><div class="g" style="filter:blur(20px)"></div><div class="v"></div><div class="t">a small blur</div></div>
+<div class="c" style="left:330px;top:426px"><div class="g" style="mix-blend-mode:screen"></div><div class="v"></div><div class="t">screen</div></div>
+<div class="c" style="left:650px;top:426px"><div class="g">.</div><div class="v"></div><div class="t">not empty</div></div>
+</div>
+<script>
+window.__timelines = window.__timelines || {};
+const tl = gsap.timeline({ paused: true });
+tl.to('#moves', { x: 60, y: 24, scale: 1.15, duration: 2, ease: 'none' }, 0);
+tl.to('#dyed', { backgroundColor: 'rgba(40,120,255,.4)', duration: 2, ease: 'none' }, 0);
+tl.call(() => document.getElementById('named').classList.add('on'), null, 1);
+window.__timelines.main = tl;
+</script>
+</body></html>

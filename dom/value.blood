@@ -248,340 +248,10 @@ pub fn read_num(s: str, u: Units) -> Option<f32> {
 }
 pub fn num_or(s: str, u: Units, other: f32) -> f32 { read_num(s, u) ?? other }
 
-// Colors
-
-pub const NAMED: str = " aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff firebrick b22222 floralwhite fffaf0 forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080 honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd lightblue add8e6 lightcoral f08080 lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3 lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32 linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000 rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32 "
-
-pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> kilat.gfx.Color { kilat.gfx.Color { r, g, b, a } }
-/// Stands for `currentcolor` until paint.
-pub fn current() -> kilat.gfx.Color { rgba(0.0, 0.0, 0.0, -1.0) }
-pub fn is_current(c: kilat.gfx.Color) -> bool { c.a < 0.0 }
-/// Where the word `currentcolor` stands next in a text, in letters of any size.
-pub fn ink_at(s: str, from: u64) -> Option<u64> {
-    let i = from
-    while i + 12 <= s.len() {
-        if (s.byte(i) | 32) == 'c' && (s.byte(i + 7) | 32) == 'c' && lower(s[i..i + 12].clone()) == "currentcolor" { return .Some(i) }
-        i += 1
-    }
-    .None
-}
-pub fn solid(c: kilat.gfx.Color, now: kilat.gfx.Color) -> kilat.gfx.Color { if is_current(c) { now } else { c } }
-
-priv fn hex_color(h: str) -> Option<kilat.gfx.Color> {
-    for i in 0..h.len() { let b = h.byte(i); if !is_digit(b) && !((b | 32) >= 'a' && (b | 32) <= 'f') { return .None } }
-    if h.len() == 3 || h.len() == 4 {
-        let a = if h.len() == 4 { hex_digit(h.byte(3)).to_f32() / 15.0 } else { 1.0 }
-        return .Some(rgba(hex_digit(h.byte(0)).to_f32() / 15.0, hex_digit(h.byte(1)).to_f32() / 15.0, hex_digit(h.byte(2)).to_f32() / 15.0, a))
-    }
-    if h.len() == 6 || h.len() == 8 { return .Some(rgba(hex_pair(h, 0), hex_pair(h, 2), hex_pair(h, 4), if h.len() == 8 { hex_pair(h, 6) } else { 1.0 })) }
-    .None
-}
-priv fn hex_pair(h: str, i: u64) -> f32 { (hex_digit(h.byte(i)) * 16 + hex_digit(h.byte(i + 1))).to_f32() / 255.0 }
-
-priv fn unit(v: f32) -> f32 { std.f32.min(1.0, std.f32.max(0.0, v)) }
-
-priv fn from_hsl(h: f32, s: f32, l: f32, a: f32) -> kilat.gfx.Color {
-    let hue = std.f32.rem_euclid(h, 360.0) / 30.0
-    let m = s * std.f32.min(l, 1.0 - l)
-    let (r, g, b) = (hsl_part(hue, 0.0, l, m), hsl_part(hue, 8.0, l, m), hsl_part(hue, 4.0, l, m))
-    rgba(r, g, b, a)
-}
-priv fn hsl_part(hue: f32, n: f32, l: f32, m: f32) -> f32 {
-    let k = std.f32.rem_euclid(n + hue, 12.0)
-    l - m * std.f32.max(-1.0, std.f32.min(std.f32.min(k - 3.0, 9.0 - k), 1.0))
-}
-priv fn to_hsl(c: kilat.gfx.Color) -> (f32, f32, f32) {
-    let hi = std.f32.max(c.r, std.f32.max(c.g, c.b))
-    let lo = std.f32.min(c.r, std.f32.min(c.g, c.b))
-    let l = (hi + lo) / 2.0
-    let d = hi - lo
-    if d == 0.0 { return (0.0, 0.0, l) }
-    let s = d / (1.0 - std.f32.abs(2.0 * l - 1.0))
-    let h = if hi == c.r { std.f32.rem_euclid((c.g - c.b) / d, 6.0) } else if hi == c.g { (c.b - c.r) / d + 2.0 } else { (c.r - c.g) / d + 4.0 }
-    (h * 60.0, s, l)
-}
-priv fn lin(v: f32) -> f32 {
-    let a = std.f32.abs(v)
-    let r = if a <= 0.04045 { a / 12.92 } else { std.f32.pow((a + 0.055) / 1.055, 2.4) }
-    std.f32.copysign(r, v)
-}
-priv fn unlin(v: f32) -> f32 {
-    let a = std.f32.abs(v)
-    let r = if a <= 0.0031308 { a * 12.92 } else { 1.055 * std.f32.pow(a, 1.0 / 2.4) - 0.055 }
-    std.f32.copysign(r, v)
-}
-priv fn to_oklab(c: kilat.gfx.Color) -> (f32, f32, f32) {
-    let (r, g, b) = (lin(c.r), lin(c.g), lin(c.b))
-    let l = std.f32.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
-    let m = std.f32.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
-    let s = std.f32.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
-    (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
-}
-priv fn from_oklab(lab: (f32, f32, f32), alpha: f32) -> kilat.gfx.Color {
-    let l = lab.0 + 0.3963377774 * lab.1 + 0.2158037573 * lab.2
-    let m = lab.0 - 0.1055613458 * lab.1 - 0.0638541728 * lab.2
-    let s = lab.0 - 0.0894841775 * lab.1 - 1.2914855480 * lab.2
-    let (l3, m3, s3) = (l * l * l, m * m * m, s * s * s)
-    rgba(unlin(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3), unlin(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3), unlin(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3), alpha)
-}
-priv fn from_lab(l: f32, a: f32, b: f32, alpha: f32) -> kilat.gfx.Color {
-    let fy = (l + 16.0) / 116.0
-    let (x, y, z) = (lab_part(fy + a / 500.0) * 0.96422, lab_part(fy), lab_part(fy - b / 200.0) * 0.82521)
-    from_d50(x, y, z, alpha)
-}
-/// The curve of BT.2020.
-priv fn film_lin(v: f32) -> f32 { if v < 0.08124286 { v / 4.5 } else { std.f32.pow((v + 0.09929683) / 1.0992968, 1.0 / 0.45) } }
-priv fn from_d50(x: f32, y: f32, z: f32, alpha: f32) -> kilat.gfx.Color {
-    rgba(unlin(3.1338561 * x - 1.6168667 * y - 0.4906146 * z), unlin(-0.9787684 * x + 1.9161415 * y + 0.0334540 * z), unlin(0.0719453 * x - 0.2289914 * y + 1.4052427 * z), alpha)
-}
-priv fn lab_part(t: f32) -> f32 { if t > 0.20689655 { t * t * t } else { (t - 0.13793103) * 0.12841855 } }
-
-/// The channels of a color function: numbers, with a percentage scaled by `full`.
-priv fn channels(arg: str, full: [f32; 4]) -> Vec<f32> {
-    let out: Vec<f32> = []
-    let u = Units {}
-    let i: u64 = 0
-    while i < arg.len() && out.len() < 4 {
-        let b = arg.byte(i)
-        if is_space(b) || b == ',' || b == '/' { i += 1; continue }
-        if arg.matches_at(i, "none") { out.push(0.0); i += 4; continue }
-        let .Some(n) = read_dim(arg, mut i, u) else { break }
-        out.push(if n.pct != 0.0 { (n.pct / 100.0 * full[out.len()].to_f64()).to_f32() } else { n.a.to_f32() })
-    }
-    while out.len() < 3 { out.push(0.0) }
-    if out.len() < 4 { out.push(1.0) }
-    out[3] = unit(out[3])
-    out
-}
-
-/// A color as a stylesheet gives it. Blink keeps the numbers as they are written. Only the alpha of rgb() with commas becomes a byte, as in hex colors.
-pub fn read_color(text: str) -> Option<kilat.gfx.Color> { if read_wide(text) is .Some(c) { .Some(clipped(c)) } else { .None } }
-/// A color as a script gives it to a canvas. Blink has a quick reader for that, which takes rgb() and hsl() of plain numbers and makes bytes of the alpha of both and of the channels of rgb().
-pub fn read_ink(text: str) -> Option<kilat.gfx.Color> {
-    let .Some(c) = read_color(text) else { return .None }
-    let s = lower(text.trim())
-    let rgb = s.starts_with("rgb")
-    if !(rgb || s.starts_with("hsl")) || s.contains("none") || s.contains("from ") { return .Some(c) }
-    let open = (std.text.find(s, "(") ?? 0) + 1
-    if s[open..].contains("(") { return .Some(c) }
-    // Four numbers, the last one in percent?
-    let (n, i) = (0u64, open)
-    while i < s.len() { if is_digit(s.byte(i)) || s.byte(i) == '.' { n += 1; while i < s.len() && !(is_space(s.byte(i)) || s.byte(i) == ',' || s.byte(i) == '/') { i += 1 } } else { i += 1 } }
-    if n > 3 && s.ends_with("%)") { return .Some(c) }
-    let a = byte(c.a * 255.0)
-    .Some(if rgb { rgba(byte(c.r * 255.0), byte(c.g * 255.0), byte(c.b * 255.0), a) } else { rgba(c.r, c.g, c.b, a) })
-}
-/// Is a color written in one of the old ways: a name, hex, rgb(), hsl() or hwb()? Between two of those Blink mixes in sRGB, between all others in Oklab.
-pub fn is_old(text: str) -> bool {
-    let s = lower(text.trim())
-    if s.starts_with("light-dark(") { return is_old(split(s[11..s.len() - 1].clone(), ',')[0]) }
-    !(s.starts_with("ok") || s.starts_with("lab(") || s.starts_with("lch(") || s.starts_with("color") || s.contains("(from ") || (s.contains("(") && s.contains("none")))
-}
-pub fn clipped(c: kilat.gfx.Color) -> kilat.gfx.Color { rgba(unit(c.r), unit(c.g), unit(c.b), c.a) }
-/// The same without a limit: colors beyond sRGB keep what is too much, since they are mixed that way.
-pub fn read_wide(text: str) -> Option<kilat.gfx.Color> {
-    let s = text.trim()
-    if s.len() == 0 { return .None }
-    if s.byte(0) == '#' { return hex_color(s[1..].clone()) }
-    let name = lower(s)
-    let open = std.text.find(name, "(") ?? name.len()
-    if open == name.len() {
-        if name == "transparent" { return .Some(rgba(0.0, 0.0, 0.0, 0.0)) }
-        if name == "currentcolor" { return .Some(current()) }
-        for i in 0..name.len() { if !is_alpha(name.byte(i)) { return .None } }
-        let at = std.text.find(NAMED, " $name ") ?? NAMED.len()
-        if at == NAMED.len() { return .None }
-        return hex_color(NAMED[at + name.len() + 2..at + name.len() + 8].clone())
-    }
-    if !name.ends_with(")") { return .None }
-    let arg = name[open + 1..name.len() - 1].clone()
-    if arg.starts_with("from ") { return from_other(name[0..open].clone(), arg) }
-    match name[0..open] {
-        "rgb" | "rgba" => { let c = channels(arg, [255.0, 255.0, 255.0, 1.0]); .Some(rgba(unit(c[0] / 255.0), unit(c[1] / 255.0), unit(c[2] / 255.0), if arg.contains(",") { byte(c[3] * 255.0) } else { c[3] })) }
-        "hsl" | "hsla" => { let c = channels(arg, [360.0, 100.0, 100.0, 1.0]); .Some(from_hsl(c[0], unit(c[1] / 100.0), unit(c[2] / 100.0), c[3])) }
-        "hwb" => { let c = channels(arg, [360.0, 100.0, 100.0, 1.0]); .Some(from_space(unit(c[1] / 100.0), unit(c[2] / 100.0), c[0], c[3], 7)) }
-        "oklch" => { let c = channels(arg, [1.0, 0.4, 360.0, 1.0]); let h = c[2] * 0.017453292; .Some(from_oklab((c[0], c[1] * std.f32.cos(h), c[1] * std.f32.sin(h)), c[3])) }
-        "oklab" => { let c = channels(arg, [1.0, 0.4, 0.4, 1.0]); .Some(from_oklab((c[0], c[1], c[2]), c[3])) }
-        "lab" => { let c = channels(arg, [100.0, 125.0, 125.0, 1.0]); .Some(from_lab(c[0], c[1], c[2], c[3])) }
-        "lch" => { let c = channels(arg, [100.0, 150.0, 360.0, 1.0]); let h = c[2] * 0.017453292; .Some(from_lab(c[0], c[1] * std.f32.cos(h), c[1] * std.f32.sin(h), c[3])) }
-        "color" => {
-            let sp = std.text.find(arg, " ") ?? 0
-            let c = channels(arg[sp..].clone(), [1.0, 1.0, 1.0, 1.0])
-            if arg.starts_with("display-p3") { let v = from_wide("display-p3", lin(c[0]), lin(c[1]), lin(c[2])); return .Some(rgba(unlin(v.0), unlin(v.1), unlin(v.2), c[3])) }
-            if arg.starts_with("rec2020") { let v = from_wide("rec2020", film_lin(c[0]), film_lin(c[1]), film_lin(c[2])); return .Some(rgba(unlin(v.0), unlin(v.1), unlin(v.2), c[3])) }
-            if arg.starts_with("a98-rgb") {
-                let (r, g, b) = (std.f32.pow(c[0], 2.19921875), std.f32.pow(c[1], 2.19921875), std.f32.pow(c[2], 2.19921875))
-                return .Some(rgba(unlin(1.3982832 * r - 0.3982831 * g), unlin(g), unlin(1.0429383 * b - 0.0429383 * g), c[3]))
-            }
-            if arg.starts_with("prophoto-rgb") {
-                let (r, g, b) = (std.f32.pow(c[0], 1.8), std.f32.pow(c[1], 1.8), std.f32.pow(c[2], 1.8))
-                return .Some(from_d50(0.7977605 * r + 0.1351858 * g + 0.0313493 * b, 0.2880711 * r + 0.7118432 * g + 0.0000857 * b, 0.8251046 * b, c[3]))
-            }
-            if arg.starts_with("xyz-d50") { return .Some(from_d50(c[0], c[1], c[2], c[3])) }
-            if arg.starts_with("xyz") && !arg.starts_with("xyz-d50") { let v = from_wide("xyz", c[0], c[1], c[2]); return .Some(rgba(unlin(v.0), unlin(v.1), unlin(v.2), c[3])) }
-            if arg.starts_with("srgb-linear") { .Some(rgba(unlin(c[0]), unlin(c[1]), unlin(c[2]), c[3])) } else { .Some(rgba(c[0], c[1], c[2], c[3])) }
-        }
-        "color-mix" => mix(arg)
-        "light-dark" => read_wide(split(arg, ',')[0])
-        _ => .None
-    }
-}
-priv fn byte(v: f32) -> f32 { std.f32.floor(v + 0.5) / 255.0 }
-
-priv fn mix(arg: str) -> Option<kilat.gfx.Color> {
-    let list = split(arg, ',')
-    if list.len() < 3 { return .None }
-    let (a, pa) = weighted(list[1])
-    let (b, pb) = weighted(list[2])
-    let .Some(ca) = a else { return .None }
-    let .Some(cb) = b else { return .None }
-    if is_current(ca) || is_current(cb) { return .Some(if is_current(ca) { cb } else { ca }) }
-    let p1 = pa ?? (1.0 - (pb ?? 0.5))
-    let p2 = pb ?? (1.0 - p1)
-    let sum = p1 + p2
-    if sum <= 0.0 { return .None }
-    let t = p2 / sum
-    let shrink = std.f32.min(1.0, sum)
-    let alpha = ca.a * (1.0 - t) + cb.a * t
-    if alpha <= 0.0 { return .Some(rgba(0.0, 0.0, 0.0, 0.0)) }
-    let out = mix_in(read_space(list[0]), ca, cb, t)
-    out.a *= shrink
-    .Some(out)
-}
-/// A color space to mix in, and which way round the hue goes: 0 the shorter arc, 1 the longer, 2 up, 3 down.
-@derive(Copy, Eq)
-pub struct Mixing { pub space: u8 = 0, pub hue: u8 = 0 }
-/// Reads `in oklch longer hue`, wherever it stands. sRGB when nothing is said.
-pub fn read_space(s: str) -> Mixing {
-    let m = Mixing {}
-    let w = words(s)
-    for i in 0..w.len() {
-        if w[i] != "in" || i + 1 >= w.len() { continue }
-        m.space = match w[i + 1] { "srgb-linear" => 1, "oklab" => 2, "oklch" => 3, "lab" => 4, "lch" => 5, "hsl" => 6, "hwb" => 7, "xyz" | "xyz-d65" | "xyz-d50" => 1, _ => 0 }
-        if i + 2 < w.len() { m.hue = match w[i + 2] { "longer" => 1, "increasing" => 2, "decreasing" => 3, _ => 0 } }
-    }
-    m
-}
-/// The three channels of a color in a space, a hue last. The bool says that it has no hue.
-priv fn to_space(c: kilat.gfx.Color, space: u8) -> (f32, f32, f32, bool) {
-    match space {
-        1 => (lin(c.r), lin(c.g), lin(c.b), false)
-        2 => { let v = to_oklab(c); (v.0, v.1, v.2, false) }
-        3 => { let v = to_oklab(c); let n = std.f32.hypot(v.1, v.2); (v.0, n, std.f32.atan2(v.2, v.1) * 57.29578, n < 0.0001) }
-        4 => { let v = to_lab(c); (v.0, v.1, v.2, false) }
-        5 => { let v = to_lab(c); let n = std.f32.hypot(v.1, v.2); (v.0, n, std.f32.atan2(v.2, v.1) * 57.29578, n < 0.02) }
-        6 => { let v = to_hsl(clipped(c)); (v.1, v.2, v.0, v.1 < 0.00001) }
-        7 => { let c = clipped(c); let v = to_hsl(c); (std.f32.min(c.r, std.f32.min(c.g, c.b)), 1.0 - std.f32.max(c.r, std.f32.max(c.g, c.b)), v.0, v.1 < 0.00001) }
-        8 => { let (r, g, b) = (lin(c.r), lin(c.g), lin(c.b)); (unlin(0.8224621 * r + 0.1775380 * g), unlin(0.0331941 * r + 0.9668058 * g), unlin(0.0170827 * r + 0.0723974 * g + 0.9105199 * b), false) }
-        _ => (c.r, c.g, c.b, false)
-    }
-}
-priv fn from_space(x: f32, y: f32, z: f32, a: f32, space: u8) -> kilat.gfx.Color {
-    let r = z * 0.017453292
-    match space {
-        1 => rgba(unlin(x), unlin(y), unlin(z), a)
-        2 => from_oklab((x, y, z), a)
-        3 => from_oklab((x, y * std.f32.cos(r), y * std.f32.sin(r)), a)
-        4 => from_lab(x, y, z, a)
-        5 => from_lab(x, y * std.f32.cos(r), y * std.f32.sin(r), a)
-        6 => { let c = from_hsl(z, x, y, a); rgba(unit(c.r), unit(c.g), unit(c.b), a) }
-        7 => {
-            if x + y >= 1.0 { let g = x / (x + y); return rgba(g, g, g, a) }
-            let c = from_hsl(z, 1.0, 0.5, a)
-            let k = 1.0 - x - y
-            rgba(unit(c.r * k + x), unit(c.g * k + x), unit(c.b * k + x), a)
-        }
-        _ => rgba(x, y, z, a)
-    }
-}
-/// The color a part `t` of the way from `a` to `b`. Channels count by their alpha, the hue does not.
-pub fn mix_in(m: Mixing, a: kilat.gfx.Color, b: kilat.gfx.Color, t: f32) -> kilat.gfx.Color {
-    let alpha = a.a * (1.0 - t) + b.a * t
-    if alpha <= 0.0 { return rgba(0.0, 0.0, 0.0, 0.0) }
-    let (wa, wb) = (a.a * (1.0 - t) / alpha, b.a * t / alpha)
-    let (p, q) = (to_space(a, m.space), to_space(b, m.space))
-    let z = p.2 * wa + q.2 * wb
-    if m.space == 3 || m.space >= 5 {
-        let h1 = std.f32.rem_euclid(if p.3 { q.2 } else { p.2 }, 360.0)
-        let h2 = std.f32.rem_euclid(if q.3 { if p.3 { q.2 } else { p.2 } } else { q.2 }, 360.0)
-        let d = h2 - h1
-        match m.hue {
-            0 => if d > 180.0 { h1 += 360.0 } else if d < -180.0 { h2 += 360.0 }
-            1 => if d > 0.0 && d < 180.0 { h1 += 360.0 } else if d > -180.0 && d <= 0.0 { h2 += 360.0 }
-            2 => if d < 0.0 { h2 += 360.0 }
-            _ => if d > 0.0 { h1 += 360.0 }
-        }
-        z = h1 + (h2 - h1) * t
-    }
-    from_space(p.0 * wa + q.0 * wb, p.1 * wa + q.1 * wb, z, alpha, m.space)
-}
-/// CIE Lab on the D50 white.
-priv fn to_lab(c: kilat.gfx.Color) -> (f32, f32, f32) {
-    let (r, g, b) = (lin(c.r), lin(c.g), lin(c.b))
-    let x = lab_root((0.4360747 * r + 0.3850649 * g + 0.1430804 * b) / 0.96422)
-    let y = lab_root(0.2225045 * r + 0.7168786 * g + 0.0606169 * b)
-    let z = lab_root((0.0139322 * r + 0.0971045 * g + 0.7141733 * b) / 0.82521)
-    (116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z))
-}
-priv fn lab_root(t: f32) -> f32 { if t > 0.008856452 { std.f32.cbrt(t) } else { t * 7.787037 + 0.13793103 } }
-
-/// `oklch(from red l c h)`: the channels of the first color stand in for their names.
-priv fn from_other(name: str, arg: str) -> Option<kilat.gfx.Color> {
-    let w = pieces(arg)
-    if w.len() < 3 { return .None }
-    let .Some(c) = read_wide(w[1]) else { return .None }
-    let space: u8 = match name { "oklab" => 2, "oklch" => 3, "lab" => 4, "lch" => 5, "hsl" | "hsla" => 6, "hwb" => 7, _ => if name == "color" && w.len() > 2 && w[2] == "srgb-linear" { 1 } else if name == "color" && w.len() > 2 && w[2] == "display-p3" { 8 } else { 0 } }
-    let v = to_space(c, space)
-    let k: f32 = if name.starts_with("rgb") { 255.0 } else if space == 6 || space == 7 { 100.0 } else { 1.0 }
-    let hue = std.f32.rem_euclid(v.2, 360.0)
-    let out: str = ""
-    let text = rest_of(w, 2)
-    let i: u64 = 0
-    while i < text.len() {
-        if !is_alpha(text.byte(i)) { let from = i; let _ = next_char(text, mut i); out.push(text[from..i]); continue }
-        let from = i
-        while i < text.len() && (is_alpha(text.byte(i)) || text.byte(i) == '-' || is_digit(text.byte(i))) { i += 1 }
-        let id = text[from..i]
-        let n: Option<f32> = match id {
-            "alpha" => .Some(c.a)
-            "r" | "x" => .Some(v.0 * k)
-            "g" | "y" => .Some(v.1 * k)
-            "z" => .Some(v.2 * k)
-            "b" => if space == 7 { .Some(v.1 * k) } else if space == 2 || space == 4 { .Some(v.2) } else { .Some(v.2 * k) }
-            "a" => .Some(v.1)
-            "l" => .Some(if space == 6 { v.1 * k } else { v.0 })
-            "s" | "w" => .Some(v.0 * k)
-            "c" => .Some(v.1)
-            "h" => .Some(hue)
-            _ => .None
-        }
-        if n is .Some(q) { out.push(tidy(q)) } else { out.push(id) }
-    }
-    // rgb() holds its channels within bounds otherwise.
-    if name.starts_with("rgb") { let u = channels(out, [255.0, 255.0, 255.0, 1.0]); return .Some(rgba(u[0] / 255.0, u[1] / 255.0, u[2] / 255.0, if out.contains("/") { u[3] } else { c.a })) }
-    let got = read_wide("$name($out)")
-    if got is .Some(x) && !out.contains("/") { return .Some(rgba(x.r, x.g, x.b, c.a)) }
-    got
-}
-/// Linear light on the primaries of another screen, as linear sRGB.
-priv fn from_wide(name: str, r: f32, g: f32, b: f32) -> (f32, f32, f32) {
-    if name.starts_with("display-p3") { return (1.2249402 * r - 0.2249404 * g, -0.0420569 * r + 1.0420571 * g, -0.0196376 * r - 0.0786361 * g + 1.0982735 * b) }
-    if name.starts_with("rec2020") { return (1.6604910 * r - 0.5876411 * g - 0.0728499 * b, -0.1245505 * r + 1.1328999 * g - 0.0083494 * b, -0.0181508 * r - 0.1005789 * g + 1.1187297 * b) }
-    (3.2409699 * r - 1.5373832 * g - 0.4986108 * b, -0.9692436 * r + 1.8759675 * g + 0.0415551 * b, 0.0556301 * r - 0.2039770 * g + 1.0569715 * b)
-}
-priv fn weighted(s: str) -> (Option<kilat.gfx.Color>, Option<f32>) {
-    let c: Option<kilat.gfx.Color> = .None
-    let p: Option<f32> = .None
-    for w in pieces(s) {
-        if w.ends_with("%") || w.starts_with("calc(") { p = read_num(w, Units {}) } else { c = read_wide(w) }
-    }
-    (c, p)
-}
-
 // Images
 
 @derive(Copy, Eq)
-pub struct GradStop { pub color: kilat.gfx.Color, pub at: Len, pub hint: bool }
+pub struct GradStop { pub color: kilat.gfx.Color, pub at: Len, pub hint: bool = false, pub dye: Dye = Dye {} }
 
 @derive(Copy, Eq)
 pub enum Curve { Linear, Radial, Conic }
@@ -602,7 +272,9 @@ pub struct Grad {
     pub x: Len = Len { pct: 50.0 }
     pub y: Len = Len { pct: 50.0 }
     pub stops: Vec<GradStop> = []
+    /// What its colors mix in, and what the page names for that. Hints go by the name, and by sRGB when there is none.
     pub mixing: Mixing = Mixing {}
+    pub named: Mixing = Mixing {}
 }
 
 @derive(Eq)
@@ -610,104 +282,142 @@ pub enum Img { None, Url(str), Grad(Grad) }
 
 pub fn read_image(text: str, u: Units) -> Img {
     let s = text.trim()
-    if s.starts_with("url(") { return .Url(url_of(s)) }
-    if s.starts_with("image-set(") || s.starts_with("-webkit-image-set(") { return .Url(url_of(s)) }
+    if s.starts_with("url(") || s.starts_with("image-set(") || s.starts_with("-webkit-image-set(") { return .Url(url_of(s)) }
     let open = std.text.find(s, "(") ?? s.len()
     if open == s.len() { return .None }
     let name = lower(s[0..open].clone())
-    if !name.contains("gradient") { return .None }
     let args = split(s[open + 1..s.len() - 1].clone(), ',')
     let g = Grad { curve: if name.contains("linear") { Curve.Linear } else if name.contains("radial") { Curve.Radial } else { Curve.Conic }, repeat: name.contains("repeating") }
-    if g.curve == .Conic { g.angle = 0.0 }
-    let from: u64 = 0
-    // Colors from outside the old sRGB notations mix in Oklab when nothing else is said.
-    for one in args { for w in pieces(one) { if !is_old(w) { g.mixing.space = 2 } } }
-    if args.len() > 0 && (" ${args[0]} ").contains(" in ") {
-        g.mixing = read_space(args[0])
-        let kept: str = ""
-        let w = pieces(args[0])
-        let i: u64 = 0
-        while i < w.len() {
-            if w[i] == "in" { i += 2; if i + 1 < w.len() && w[i + 1] == "hue" { i += 2 }; continue }
-            if kept.len() > 0 { kept.push(" ") }
-            kept.push(w[i])
-            i += 1
-        }
-        args[0] = kept
-    }
-    if args.len() > 0 && !(stop_color(args[0]) is .Some(_)) {
-        from = 1
-        match g.curve {
-            .Linear => if args[0] != "" { read_direction(args[0], mut g, name.starts_with("-webkit-")) }
-            .Radial => read_radial(args[0], u, mut g)
-            .Conic => {
-                let w = pieces(args[0])
-                for i in 0..w.len() {
-                    if w[i] == "from" && i + 1 < w.len() { g.angle = num_or(w[i + 1], u, 0.0) }
-                    if w[i] == "at" { let (x, y) = read_position(rest_of(w, i + 1), u); g.x = x; g.y = y }
-                }
-            }
-        }
-    }
-    for i in from..args.len() { read_stop(args[i], u, g.curve == .Conic, mut g.stops) }
-    .Grad(g)
+    // `image(red)` is a picture of one color.
+    if name == "image" && args.len() == 1 && read_stops(args, 0, u, mut g) { return .Grad(g) }
+    if !name.ends_with("-gradient") || name == "-webkit-gradient" || args.len() == 0 { return .None }
+    if read_gradient(args, u, name.starts_with("-"), mut g) { .Grad(g) } else { .None }
 }
 priv fn rest_of(w: Vec<str>, from: u64) -> str {
     let out: str = ""
     for i in from..w.len() { if i > from { out.push(" ") }; out.push(w[i]) }
     out
 }
-priv fn stop_color(s: str) -> Option<kilat.gfx.Color> {
-    for w in pieces(s) { if read_color(w) is .Some(c) { return .Some(c) } }
-    .None
-}
-priv fn read_direction(s: str, mut g: Grad, old: bool) {
-    let list = words(s)
-    if s.starts_with("to ") || old {
-        for w in list {
-            let k: i32 = if old { -1 } else { 1 }
-            match w { "left" => g.to_x = -k, "right" => g.to_x = k, "top" => g.to_y = -k, "bottom" => g.to_y = k, _ => () }
-        }
-        if g.to_x == 0 && g.to_y == 0 { return }
-        if g.to_x == 0 { g.angle = if g.to_y < 0 { 0.0 } else { 180.0 }; g.to_y = 0 }
-        else if g.to_y == 0 { g.angle = if g.to_x < 0 { 270.0 } else { 90.0 }; g.to_x = 0 }
-        return
+/// Reads what stands between the brackets of a gradient. One word that makes no sense, and all of it counts for nothing. `old` ones have a prefix and an order of their own.
+priv fn read_gradient(args: Vec<str>, u: Units, old: bool, mut g: Grad) -> bool {
+    if g.curve == .Conic { g.angle = 0.0 }
+    let w = pieces(lower(args[0]))
+    let from: u64 = 0
+    let named = false
+    if old && g.curve == .Radial && !is_strange_place(w) {
+        // The place comes first there, and the shape is an argument of its own.
+        let _ = read_place(w, u, mut g)
+        from = 1
+        w = pieces(lower(if args.len() > 1 { args[1].clone() } else { "" }))
     }
-    for w in pieces(s) { if read_num(w, Units {}) is .Some(v) { g.angle = v } }
+    if w.len() == 0 { return false }
+    if !is_hue(w[0]) {
+        from += 1
+        // `in oklch longer hue` stands before the rest or behind it.
+        for i in 0..w.len() {
+            if w[i] != "in" { continue }
+            let .Some((m, n)) = read_space(w, i) else { return false }
+            if i > 0 && i + n < w.len() { return false }
+            g.mixing = m
+            g.named = m
+            named = true
+            w = if i > 0 { w.slice(0, i) } else { w.slice(n, w.len()) }
+            break
+        }
+        if w.len() > 0 && !(match g.curve { .Linear => read_direction(w, old, mut g), .Radial => read_radial(w, u, old, mut g), .Conic => read_start(w, u, mut g) }) { return false }
+    }
+    if !read_stops(args, from, u, mut g) { return false }
+    // Colors that are not written the old way mix in Oklab when nothing else is said.
+    if !named { for x in g.stops { if !x.dye.is_old() { g.mixing = in_oklab() } } }
+    true
 }
-priv fn read_radial(s: str, u: Units, mut g: Grad) {
-    let w = pieces(s)
+/// An angle. Zero needs no unit.
+priv fn is_angle(w: str) -> bool { if w.contains("(") { read_num(w, Units {}) is .Some(_) } else if read_channel(w) is .Some(c) { c.kind == 2 || (c.kind == 0 && c.v == 0.0) } else { false } }
+priv fn read_direction(list: Vec<str>, old: bool, mut g: Grad) -> bool {
+    if list.len() == 1 && is_angle(list[0]) { let v = num_or(list[0], Units {}, 0.0); g.angle = if old { 90.0 - v } else { v }; return true }
+    let w = list.clone()
+    if !old { if w[0] != "to" { return false }; w = w.slice(1, w.len()) }
+    if w.len() == 0 || w.len() > 2 { return false }
+    // The old ones name the side where it begins.
+    let k: i32 = if old { -1 } else { 1 }
+    for x in w {
+        let (way, side): (bool, i32) = match x { "left" => (true, -k), "right" => (true, k), "top" => (false, -k), "bottom" => (false, k), _ => return false }
+        if (if way { g.to_x } else { g.to_y }) != 0 { return false }
+        if way { g.to_x = side } else { g.to_y = side }
+    }
+    if g.to_x == 0 { g.angle = if g.to_y < 0 { 0.0 } else { 180.0 }; g.to_y = 0 }
+    else if g.to_y == 0 { g.angle = if g.to_x < 0 { 270.0 } else { 90.0 }; g.to_x = 0 }
+    true
+}
+priv fn read_radial(w: Vec<str>, u: Units, old: bool, mut g: Grad) -> bool {
     let sizes: Vec<Len> = []
+    let (shape, extent): (u8, bool) = (0, false)
     for i in 0..w.len() {
-        match w[i] {
-            "circle" => g.circle = true
-            "ellipse" => ()
-            "farthest-corner" => g.extent = 0
-            "closest-side" => g.extent = 1
-            "farthest-side" => g.extent = 2
-            "closest-corner" => g.extent = 3
-            "at" => { let (x, y) = read_position(rest_of(w, i + 1), u); g.x = x; g.y = y; break }
-            _ => if read_len(w[i], u) is .Some(l) { sizes.push(l) }
-        }
+        if w[i] == "at" && !old { if !read_place(w.slice(i + 1, w.len()), u, mut g) { return false }; break }
+        if w[i] == "circle" || w[i] == "ellipse" { if shape != 0 { return false }; shape = if w[i] == "circle" { 1 } else { 2 }; continue }
+        let far: u8 = match w[i] { "farthest-corner" => 0, "closest-side" => 1, "farthest-side" => 2, "closest-corner" => 3, "cover" if old => 0, "contain" if old => 1, _ => 9 }
+        if far != 9 { if extent { return false }; extent = true; g.extent = far; continue }
+        if w[i].starts_with("-") || !(w[i].ends_with("%") || is_size(w[i])) { return false }
+        let l = len_or(w[i], u, Len {})
+        if l.px != 0.0 && l.pct != 0.0 { return false }
+        sizes.push(l)
     }
-    if sizes.len() > 0 {
-        g.extent = 4
-        g.rx = sizes[0]
-        g.ry = if sizes.len() > 1 { sizes[1] } else { sizes[0] }
-        if sizes.len() == 1 { g.circle = true }
-    }
+    g.circle = shape == 1 || (shape == 0 && sizes.len() == 1)
+    if sizes.len() == 0 { return true }
+    if extent || sizes.len() > 2 || (sizes.len() == 2) == g.circle || (g.circle && sizes[0].pct != 0.0) { return false }
+    g.extent = 4
+    g.rx = sizes[0]
+    g.ry = sizes[sizes.len() - 1]
+    true
 }
-priv fn read_stop(s: str, u: Units, turn: bool, mut stops: Vec<GradStop>) {
-    let color: Option<kilat.gfx.Color> = .None
-    let at: Vec<Len> = []
-    for w in pieces(s) {
-        if read_len(w, u) is .Some(l) { at.push(if turn && l.pct == 0.0 { pct(l.px / 3.6) } else { l }) }
-        else if read_wide(w) is .Some(c) { color = .Some(c) }
+/// Where a cone begins: `from 45deg at 10% 20%`.
+priv fn read_start(w: Vec<str>, u: Units, mut g: Grad) -> bool {
+    let i: u64 = 0
+    if w[0] == "from" { if w.len() < 2 || !is_angle(w[1]) { return false }; g.angle = num_or(w[1], u, 0.0); i = 2 }
+    i == w.len() || (w[i] == "at" && read_place(w.slice(i + 1, w.len()), u, mut g))
+}
+priv fn read_place(w: Vec<str>, u: Units, mut g: Grad) -> bool {
+    if is_strange_place(w) { return false }
+    let (x, y) = read_position(rest_of(w, 0), u)
+    g.x = x
+    g.y = y
+    true
+}
+/// Reads the colors: each with none, one or two places, and between two of them a place alone, where one is halfway to the other.
+priv fn read_stops(args: Vec<str>, from: u64, u: Units, mut g: Grad) -> bool {
+    let turn = g.curve == .Conic
+    let hint = true
+    for i in from..args.len() {
+        let w = pieces(args[i])
+        let color: Option<kilat.gfx.Color> = if w.len() > 0 { read_color(w[0]) } else { .None }
+        let first: u64 = if color is .Some(_) { 1 } else { 0 }
+        if first == 0 && (hint || w.len() != 1) || w.len() > 3 { return false }
+        hint = first == 0
+        let at: Vec<Len> = []
+        for k in first..w.len() {
+            let x = lower(w[k])
+            if !(x.ends_with("%") || (if turn { is_angle(x) } else { is_size(x) })) { return false }
+            let l = len_or(x, u, Len {})
+            at.push(if turn { pct(l.pct + l.px / 3.6) } else { l })
+        }
+        if color is .Some(c) {
+            let dye = read_dye(w[0], Dye {}) ?? Dye {}
+            if at.len() == 0 { g.stops.push(GradStop { color: c, at: auto(), dye }) }
+            for l in at { g.stops.push(GradStop { color: c, at: l, dye }) }
+        } else { g.stops.push(GradStop { color: rgba(0.0, 0.0, 0.0, 0.0), at: at[0], hint: true }) }
     }
-    if color is .Some(c) {
-        if at.len() == 0 { stops.push(GradStop { color: c, at: auto(), hint: false }) }
-        for l in at { stops.push(GradStop { color: c, at: l, hint: false }) }
-    } else if at.len() > 0 { stops.push(GradStop { color: rgba(0.0, 0.0, 0.0, 0.0), at: at[0], hint: true }) }
+    !hint
+}
+/// Whether the words of a place make no sense together. It takes one or two of them, or a side and a distance for both ways.
+pub fn is_strange_place(w: Vec<str>) -> bool {
+    let kinds: Vec<u8> = []
+    for x in w { kinds.push(match x { "left" | "right" => 1, "top" | "bottom" => 2, "center" => 3, _ => if x.ends_with("%") || is_size(x) { 4 } else { return true } }) }
+    match w.len() {
+        1 => false
+        2 => (kinds[0] == 4 && kinds[1] == 1) || (kinds[0] == 2 && kinds[1] == 4) || (kinds[0] < 3 && kinds[0] == kinds[1])
+        4 => kinds[0] + kinds[2] != 3 || kinds[1] != 4 || kinds[3] != 4
+        _ => true
+    }
 }
 
 /// `background-position` and friends: x and y, where 100% means flush right or bottom.
@@ -747,6 +457,13 @@ pub enum Tf {
 
 /// The turning and sizing part of a map: a, b, c, d, with all the digits Chrome has.
 pub fn lin_mul(x: [f64; 4], y: [f64; 4]) -> [f64; 4] { [x[0] * y[0] + x[2] * y[1], x[1] * y[0] + x[3] * y[1], x[0] * y[2] + x[2] * y[3], x[1] * y[2] + x[3] * y[3]] }
+/// Does a map only size, without a turn? Chrome counts such maps, and all that stand in them, in 32 bits (`AxisTransform2d`), and in 64 as soon as something turns.
+pub fn sizes_only(l: [f64; 4]) -> bool { l[1] == 0.0 && l[2] == 0.0 }
+/// How `own` turns and sizes inside `up`, with Chrome's digits.
+pub fn lin_inside(up: [f64; 4], own: [f64; 4]) -> [f64; 4] {
+    let m = lin_mul(up, own)
+    if sizes_only(up) && sizes_only(own) { [m[0].to_f32().to_f64(), 0.0, 0.0, m[3].to_f32().to_f64()] } else { m }
+}
 /// Chrome folds the angle into 0..45 degrees before it takes the sine, which moves the last digits.
 pub fn lin_turn(deg: f64) -> [f64; 4] {
     let q = if deg > -90000000.0 && deg < 90000000.0 { deg } else { deg - std.f64.trunc(deg / 360.0) * 360.0 }
@@ -919,6 +636,7 @@ pub fn read_filters(s: str, u: Units) -> Vec<Fx> {
             "drop-shadow" => if read_shadow(arg, u) is .Some(v) { out.push(.Shadow(v)) }
             "url" => out.push(.Url(unquote(arg)))
             "hue-rotate" => out.push(.Tone { name, k: num_or(arg, u, 0.0) })
+            "grayscale" | "invert" | "opacity" | "sepia" => out.push(.Tone { name, k: std.f32.min(num_or(arg, u, 1.0), 1.0) })
             _ => out.push(.Tone { name, k: num_or(arg, u, 1.0) })
         }
     }
@@ -1033,16 +751,7 @@ test "lengths, math and colors" {
     let c = len_or("clamp(10px, 5vw, 30px)", u, Len {})
     assert c.of(0.0) == 30.0
     assert read_color("#f00") == .Some(rgba(1.0, 0.0, 0.0, 1.0))
-    // Commas make a byte of the alpha. A canvas does that to more.
     assert read_color("rgba(255, 0, 0, .5)") == .Some(rgba(1.0, 0.0, 0.0, 128.0 / 255.0))
-    assert read_color("rgb(255 0 0 / .5)") == .Some(rgba(1.0, 0.0, 0.0, 0.5)) && read_ink("rgb(255 0 0 / .5)") == .Some(rgba(1.0, 0.0, 0.0, 128.0 / 255.0))
-    assert read_color("hsla(0, 100%, 50%, .3)") == .Some(rgba(1.0, 0.0, 0.0, 0.3)) && read_ink("hsla(0, 100%, 50%, .3)") == .Some(rgba(1.0, 0.0, 0.0, 77.0 / 255.0))
-    assert read_ink("rgb(255 0 0 / 30%)") == .Some(rgba(1.0, 0.0, 0.0, 0.3)) && read_ink("rgb(40% 0% 100%)") == read_ink("rgb(102 0 255)")
-    assert read_color("hwb(0 80% 60%)") == read_color("hwb(120 80 60)")
-    let same = read_color("hwb(from #336699 h w b)") ?? current()
-    assert std.f32.abs(same.r - 0.2) < 0.001 && std.f32.abs(same.g - 0.4) < 0.001 && std.f32.abs(same.b - 0.6) < 0.001
-    assert ink_at("color-mix(in srgb, CurrentColor 5%, red)", 0) == .Some(19) && ink_at("url(current.png)", 0) is .None
-    assert is_old("#fff") && is_old("hsl(0 0% 0%)") && is_old("light-dark(red, oklch(1 0 0))") && !is_old("oklch(1 0 0)") && !is_old("rgb(from red r g b)") && !is_old("rgb(none 0 0)")
     assert read_color("rgb(0 0 255 / 50%)") == .Some(rgba(0.0, 0.0, 1.0, 0.5))
     assert read_color("tomato") == read_color("#ff6347")
     assert read_color("solid") == .None
@@ -1054,4 +763,12 @@ test "lengths, math and colors" {
     assert g.stops.len() == 4 && g.angle == 45.0 && g.repeat
     let (x, y) = read_position("right 10px bottom", u)
     assert x == Len { px: -10.0, pct: 100.0 } && y == pct(100.0)
+}
+test "maps that only size have 32 bits, and those that turn 64" {
+    let k = 1.2f32
+    let m = lin_inside([k.to_f64(), 0.0, 0.0, k.to_f64()], [k.to_f64(), 0.0, 0.0, 0.7f32.to_f64()])
+    assert m[0] == (k * k).to_f64() && m[3] == (k * 0.7f32).to_f64() && m[0] != k.to_f64() * k.to_f64()
+    let turn: [f64; 4] = [0.8, 0.6, -0.6, 0.8]
+    let n = lin_inside(turn, [k.to_f64(), 0.0, 0.0, k.to_f64()])
+    assert n[0] == 0.8 * k.to_f64() && n[1] == 0.6 * k.to_f64() && n[3] == n[0]
 }

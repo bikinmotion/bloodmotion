@@ -172,11 +172,23 @@ fn conic_depth(a: Dot, b: Dot, c: Dot, w: f32, scale: f32) -> u32 {
     }
     depth
 }
-/// The inner handles of the two halves of a conic, and their weight. The halves meet between the handles.
-fn cut_conic(a: Dot, b: Dot, c: Dot, w: f32) -> (Dot, Dot, f32) {
+/// The two halves of a conic: the handle of the first, where they meet, the handle of the second, and their weight.
+/// The sums go in Skia's order, because a last bit decides which quarter of a row the middle falls on.
+fn cut_conic(a: Dot, b: Dot, c: Dot, w: f32) -> (Dot, Dot, Dot, f32) {
     let k = 1.0 / (1.0 + w)
-    (Dot { x: (a.x + w * b.x) * k, y: (a.y + w * b.y) * k }, Dot { x: (c.x + w * b.x) * k, y: (c.y + w * b.y) * k }, std.f32.sqrt(0.5 + w * 0.5))
+    let (x, y) = (w * b.x, w * b.y)
+    let p = Dot { x: (a.x + x) * k, y: (a.y + y) * k }
+    let m = Dot { x: (a.x + (x + x) + c.x) * k * 0.5, y: (a.y + (y + y) + c.y) * k * 0.5 }
+    let q = Dot { x: (x + c.x) * k, y: (y + c.y) * k }
+    // A conic that runs one way stays so.
+    if amid(a.y, b.y, c.y) {
+        if !amid(a.y, m.y, c.y) { m.y = if std.f32.abs(m.y - a.y) < std.f32.abs(m.y - c.y) { a.y } else { c.y } }
+        if !amid(a.y, p.y, m.y) { p.y = a.y }
+        if !amid(m.y, q.y, c.y) { q.y = c.y }
+    }
+    (p, m, q, std.f32.sqrt(0.5 + w * 0.5))
 }
+priv fn amid(a: f32, v: f32, b: f32) -> bool { (a - v) * (b - v) <= 0.0 }
 /// A conic of weight `w` in pixels, as the quads Skia makes of it.
 fn arc(a: Dot, b: Dot, c: Dot, w: f32, mut out: Vec<Mono>) { arc_part(a, b, c, w, conic_depth(a, b, c, w, 1.0), mut out) }
 fn arc_part(a: Dot, b: Dot, c: Dot, w: f32, depth: u32, mut out: Vec<Mono>) {
@@ -184,19 +196,10 @@ fn arc_part(a: Dot, b: Dot, c: Dot, w: f32, depth: u32, mut out: Vec<Mono>) {
         quad(a, b, c, mut out)
         return
     }
-    let (p, q, half) = cut_conic(a, b, c, w)
-    let k = 1.0 / (1.0 + w)
-    let m = Dot { x: (a.x + 2.0 * (w * b.x) + c.x) * k * 0.5, y: (a.y + 2.0 * (w * b.y) + c.y) * k * 0.5 }
-    // Where rounding puts a point past an end, the parts would turn. Skia takes the end then.
-    if amid(a.y, b.y, c.y) {
-        if !amid(a.y, m.y, c.y) { m.y = if std.f32.abs(m.y - a.y) < std.f32.abs(m.y - c.y) { a.y } else { c.y } }
-        if !amid(a.y, p.y, m.y) { p.y = a.y }
-        if !amid(m.y, q.y, c.y) { q.y = c.y }
-    }
+    let (p, m, q, half) = cut_conic(a, b, c, w)
     arc_part(a, p, m, half, depth - 1, mut out)
     arc_part(m, q, c, half, depth - 1, mut out)
 }
-fn amid(a: f32, b: f32, c: f32) -> bool { (a - b) * (c - b) <= 0.0 }
 
 /// Appends the edges of a rounded box, clockwise in its own space, or the other way round when `back`.
 fn outline_box(raw: RRect, m: kilat.geom.Mat, back: bool, mut out: Vec<Mono>) {

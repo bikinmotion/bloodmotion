@@ -34,6 +34,7 @@ pub fn Cascade.control(mut c: Cascade, d: Doc, n: u32, list: Vec<Decl>, mut st: 
     st.off = is_off(d, n)
     if tag == "button" || tag == "select" || tag == "input" { if st.align_content == .Normal { st.align_content = .Center } }
     st.holds = tag != "button"
+    st.presses = tag == "button"
     st.snug = tag == "button" || kind == "submit" || kind == "reset" || kind == "button"
     // It is a block of its own, whatever its display says, unless that is a row or a grid.
     if st.snug && st.inner != .Flex && st.inner != .Grid { st.inner = .Root }

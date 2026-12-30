@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- A place alone between two colors of a gradient: Chrome puts nine colors there, seven on the longer side, and goes straight from one to the next. They mix in the space the gradient names, and in sRGB when it names none. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; background: #fff; }
+  #root { position: relative; width: 900px; height: 600px; overflow: hidden; }
+  .line { height: 20px; margin-bottom: 4px; }
+  #round { position: absolute; left: 0; top: 440px; display: flex; gap: 12px; padding: 0 12px; }
+  #round div { width: 164px; height: 140px; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="600">
+  <div id="lines"></div>
+  <div id="round">
+    <div style="background: radial-gradient(circle, #f97316, 20%, #0f172a)"></div>
+    <div style="background: radial-gradient(farthest-side at 30% 40%, #fff, 70%, #2563eb 90%, transparent)"></div>
+    <div style="background: conic-gradient(from 90deg, #f97316, 60deg, #38bdf8, 300deg, #f97316)"></div>
+    <div style="background: repeating-linear-gradient(45deg, #0f172a, 6px, #38bdf8 24px)"></div>
+    <div style="background: linear-gradient(to bottom, transparent, 20%, #0f172a), linear-gradient(90deg, #f97316, #38bdf8)"></div>
+  </div>
+</div>
+<script>
+  for (const v of ['red, 25%, blue', 'red, 75%, blue', 'red, 50%, blue', 'red, 10%, blue', 'red, 97%, lime', 'red 20%, 20%, blue 60%', 'red 20%, 60%, blue 60%', 'red, 25%, blue 50%, 80%, lime', 'rgba(255, 0, 0, .2), 30%, blue', '#0f172a, 240px, #f8fafc', 'red, 25%, color(srgb 0 0 1)', 'oklch(.7 .15 200), 25%, oklch(.6 .2 20)', 'in oklab, red, 25%, blue', 'in oklab, red, 75%, blue', 'in oklch, red, 25%, blue', 'in srgb-linear, red, 25%, blue', 'in hsl longer hue, #f97316, 30%, #38bdf8', 'in display-p3, red, 80%, lime']) {
+    const d = document.createElement('div');
+    d.className = 'line';
+    d.style.background = `linear-gradient(90deg${v.startsWith('in ') ? ' ' : ', '}${v})`;
+    document.getElementById('lines').append(d);
+  }
+  window.__timelines = window.__timelines || {};
+</script>
+</body>
+</html>

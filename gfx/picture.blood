@@ -4,8 +4,8 @@ namespace kilat.gfx
 /// A registered image with the smaller ones made from it so far. `halves` halve again and again and round down.
 /// `levels` have the sizes Chrome decodes to, which round up, and are blank where a half has that size.
 /// `opaque` is worked out when a step first asks. `version` stands for the pixels: the same number, the same picture. `held` has the numbers from
-/// before the last list closed the `left` clips that a script still has open. A `sheet` is a layer of the page, which Chrome never makes smaller first.
-struct Pic { base: Image, halves: Vec<Image>, levels: Vec<Image>, version: u64, opaque: Option<bool>, sum: Sum, painted: u64, held: (u64, Sum), left: u64, sheet: bool }
+/// before the last list closed the `left` clips that a script still has open. A `sheet` is a layer of the page, which Chrome never makes smaller first, or the part of it on `grid`.
+struct Pic { base: Image, halves: Vec<Image>, levels: Vec<Image>, version: u64, opaque: Option<bool>, sum: Sum, painted: u64, held: (u64, Sum), left: u64, sheet: bool, grid: Grid }
 
 fn Image.blank(w: u32, h: u32) -> Image { Image { w, h, px: Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4) } }
 fn Image.key(m: Image) -> u64 { mix_bytes(blank_key(m.w, m.h), m.px) }
@@ -49,7 +49,7 @@ fn Image.widened(m: Image) -> Image {
     }
     out
 }
-fn Pic.new(move base: Image, version: u64) -> Pic { Pic { base: move base, halves: [], levels: [], version, opaque: .None, sum: Sum.of(version), painted: version, held: (version, Sum.of(version)), left: 0, sheet: false } }
+fn Pic.new(move base: Image, version: u64) -> Pic { Pic { base: move base, halves: [], levels: [], version, opaque: .None, sum: Sum.of(version), painted: version, held: (version, Sum.of(version)), left: 0, sheet: false, grid: Grid {} } }
 fn Pic.hides(mut p: Pic) -> bool {
     if p.opaque is .Some(known) { return known }
     let v = p.base.is_opaque()
@@ -189,6 +189,8 @@ enum Walk {
     Coarse
     /// Bilinear with 256 steps per texel: Skia's pipeline.
     Fine
+    /// Bilinear with 65536 steps per texel and one rounding at the end: the stage of that pipeline for pictures that hold their edge (`bilerp_clamp_8888`).
+    Keen
 }
 /// What lies beyond an edge of the texels.
 @derive(Copy, Eq)
@@ -285,6 +287,12 @@ fn Tex.back(t: Tex) -> i32 { if t.mixes() { 32768 } else { 1 } }
     let m = t.inv
     let py = y.to_f32() + 0.5
     let px = f8(x.to_f32()) + std.simd.f32x8.from_array([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
+    if t.walk == .Keen {
+        return Spots {
+            x: keen8(std.simd.f32x8.fma(px, f8(m.a), f8(std.f32.fma(py, m.c, m.e))))
+            y: keen8(std.simd.f32x8.fma(px, f8(m.b), f8(std.f32.fma(py, m.d, m.f))))
+        }
+    }
     Spots { x: fixed8(f8(m.a) * px + f8(m.c * py + m.e), t.back()), y: fixed8(f8(m.b) * px + f8(m.d * py + m.f), t.back()) }
 }
 /// Through a perspective the places are divided in doubles.
@@ -293,7 +301,8 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
     let py = y.to_f64() + 0.5
     let (a, b) = deep4(m, x.to_f64(), py)
     let (c, e) = deep4(m, x.to_f64() + 4.0, py)
-    Spots { x: deep8(std.simd.f32x8.from_array([a[0], a[1], a[2], a[3], c[0], c[1], c[2], c[3]]), t.back()), y: deep8(std.simd.f32x8.from_array([b[0], b[1], b[2], b[3], e[0], e[1], e[2], e[3]]), t.back()) }
+    let more: f32 = if t.walk == .Keen { 0.5 } else { 0.0 }
+    Spots { x: places8(std.simd.f32x8.from_array([a[0], a[1], a[2], a[3], c[0], c[1], c[2], c[3]]), more, t.back()), y: places8(std.simd.f32x8.from_array([b[0], b[1], b[2], b[3], e[0], e[1], e[2], e[3]]), more, t.back()) }
 }
 @inline(always) fn deep4(m: kilat.geom.Mat, x: f64, y: f64) -> ([f32; 4], [f32; 4]) {
     let px = d4(x) + std.simd.f64x4.from_array([0.5, 1.5, 2.5, 3.5])
@@ -303,28 +312,44 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
 @inline(always) fn d4(v: f64) -> simd<f64, 4> { std.simd.f64x4.splat(v) }
 @inline(always) fn less4(v: simd<f64, 4>) -> [f32; 4] { let a = std.simd.f64x4.to_array(v); [a[0].to_f32(), a[1].to_f32(), a[2].to_f32(), a[3].to_f32()] }
 /// `fixed16` of eight points, less `back`: the whole product is cut, so what lies a hair below a texel stays below it.
-@inline(always) @overflow(wrap) fn deep8(v: simd<f32, 8>, back: i32) -> simd<i32, 8> {
-    let all = floor8(hi8(lo8(v, f8(32000.0)), f8(-32000.0)) * f8(65536.0))
+@inline(always) @overflow(wrap) fn deep8(v: simd<f32, 8>, back: i32) -> simd<i32, 8> { places8(v, 0.0, back) }
+/// `places8` with the rounding of `Keen`: half a step more before the cut, and all of it in 32 bits.
+@inline(always) fn keen8(v: simd<f32, 8>) -> simd<i32, 8> { places8(v, 0.5, 32768) }
+@inline(always) @overflow(wrap) fn places8(v: simd<f32, 8>, more: f32, back: i32) -> simd<i32, 8> {
+    let all = floor8(hi8(lo8(v, f8(32000.0)), f8(-32000.0)) * f8(65536.0) + f8(more))
     let (up, high) = cut8(all * f8(1.0 / 65536.0))
     let (_, low) = cut8(all - up * f8(65536.0))
     (high << i8x(16)) + low - i8x(back)
 }
 
-/// Mixes 8 groups of four texels. `fx` and `fy` are weights of the right and lower texels out of 256.
-@inline(always) @overflow(wrap) fn mix4(tl: Px, tr: Px, bl: Px, br: Px, fx: simd<u16, 16>, fy: simd<u16, 16>) -> Px {
-    let gx = w16(256) - fx
-    let gy = w16(256) - fy
-    let h = w16(128)
-    let e = w16(8)
-    let top = Px { rb: (tl.rb * gx + tr.rb * fx + h) >> e, ag: (tl.ag * gx + tr.ag * fx + h) >> e }
-    let low = Px { rb: (bl.rb * gx + br.rb * fx + h) >> e, ag: (bl.ag * gx + br.ag * fx + h) >> e }
-    Px { rb: (top.rb * gy + low.rb * fy + h) >> e, ag: (top.ag * gy + low.ag * fy + h) >> e }
+/// Mixes 8 groups of four texels for `Keen`, where `x` and `y` are the places themselves: across to 128 parts of a level, then down with one rounding for all.
+@inline(always) @overflow(wrap) fn keen4(tl: Px, tr: Px, bl: Px, br: Px, x: simd<i32, 8>, y: simd<i32, 8>) -> Px {
+    let (fx, fy) = (rest8(x), rest8(y))
+    let top = Px { rb: keen_across(tl.rb, tr.rb, fx), ag: keen_across(tl.ag, tr.ag, fx) }
+    let low = Px { rb: keen_across(bl.rb, br.rb, fx), ag: keen_across(bl.ag, br.ag, fx) }
+    Px { rb: keen_down(top.rb, low.rb, fy), ag: keen_down(top.ag, low.ag, fy) }
 }
-@inline(always) @overflow(wrap) fn weight8(v: simd<i32, 8>) -> simd<u16, 16> {
-    let w = (v >> std.simd.i32x8.splat(8)) & std.simd.i32x8.splat(255)
+/// What lies behind the point of a place.
+@inline(always) fn rest8(v: simd<i32, 8>) -> simd<u32, 8> {
     let t: [u8; 32] = [0; 32]
-    std.simd.i32x8.store(w | (w << std.simd.i32x8.splat(16)), mut t, 0)
-    std.simd.u16x16.load(t, 0)
+    std.simd.i32x8.store(v & i8x(65535), mut t, 0)
+    std.simd.u32x8.load(t, 0)
+}
+/// Skia reckons `scaled_mult(f - 32768, (r - l) * 128) + (r + l) * 128 + 1`, and half of that. This is the same number.
+@inline(always) @overflow(wrap) fn keen_across(l: simd<u16, 16>, r: simd<u16, 16>, f: simd<u32, 8>) -> simd<u16, 16> {
+    let (a, b, low) = (as32(l), as32(r), w32(65535))
+    let (p, q) = (a & low, a >> w32(16))
+    let even = ((p << w32(16)) + f * ((b & low) - p) + w32(384)) >> w32(9)
+    let odd = ((q << w32(16)) + f * ((b >> w32(16)) - q) + w32(384)) >> w32(9)
+    as16(even | (odd << w32(16)))
+}
+/// And here `(scaled_mult(f - 32768, low - top) + low + top + 128) >> 8`.
+@inline(always) @overflow(wrap) fn keen_down(top: simd<u16, 16>, low: simd<u16, 16>, f: simd<u32, 8>) -> simd<u16, 16> {
+    let (a, b, half) = (as32(top), as32(low), w32(65535))
+    let (p, q) = (a & half, a >> w32(16))
+    let even = ((p << w32(16)) + f * ((b & half) - p) + w32(4210688)) >> w32(23)
+    let odd = ((q << w32(16)) + f * ((b >> w32(16)) - q) + w32(4210688)) >> w32(23)
+    as16(even | (odd << w32(16)))
 }
 /// The texels at two places and their right neighbours: both left ones, then both right ones.
 @inline(always) fn pairs2(d: [u8], a: u64, b: u64) -> [u32; 4] {
@@ -354,14 +379,14 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
         let at = std.simd.i32x8.to_array(texel8(s.y) * i8x(m.w.to_i32()) + texel8(s.x))
         let (tl, tr) = pairs8(m.px, 0, at)
         let (bl, br) = pairs8(m.px, stride, at)
-        let c = mix4(tl, tr, bl, br, weight8(s.x), weight8(s.y))
+        let c = keen4(tl, tr, bl, br, s.x, s.y)
         px_store(t.dim(c), mut out, i * 4)
         i += 8
     }
 }
 /// Texels as faint as the picture is. Skia's older path and its pipeline round this in two ways.
 @inline(always) @overflow(wrap) fn Tex.dim(t: Tex, p: Px) -> Px {
-    if t.alpha == 255 { return p }
+    if t.alpha == 255 || t.rounding is .Once { return p }
     if t.rounding == .New { let k = w16(t.alpha.to_u16()); return Px { rb: div255(p.rb * k), ag: div255(p.ag * k) } }
     let k = w16((t.alpha + 1).to_u16())
     Px { rb: p.rb * k >> w16(8), ag: p.ag * k >> w16(8) }
@@ -378,32 +403,81 @@ fn Tex.deep_spots(t: Tex, x: i32, y: i32) -> Spots {
         let v = texel8(s.y)
         let l = wrap8(u, t.part.x0, t.part.x1, t.rim_x)
         let up = wrap8(v, t.part.y0, t.part.y1, t.rim_y)
-        let c = if t.wide {
-            let at = std.simd.i32x8.to_array(up * i8x(m.w.to_i32()) + l)
-            let (tl, tr) = pairs8(m.px, 0, at)
-            let (bl, br) = pairs8(m.px, m.w.to_u64() * 4, at)
-            mix4(tl, tr, bl, br, weight8(s.x), weight8(s.y))
-        } else if t.mixes() && std.simd.boolx8.all((u >= i8x(t.part.x0)) & (u < i8x(t.part.x1 - 3)) & (v >= i8x(t.part.y0)) & (v < i8x(t.part.y1 - 1))) {
+        let c = if t.mixes() && std.simd.boolx8.all((u >= i8x(t.part.x0)) & (u < i8x(t.part.x1 - 3)) & (v >= i8x(t.part.y0)) & (v < i8x(t.part.y1 - 1))) {
             // All inside, with two more to the right.
             let at = std.simd.i32x8.to_array(v * i8x(m.w.to_i32()) + u)
             let (tl, tr) = pairs8(m.px, 0, at)
             let (bl, br) = pairs8(m.px, m.w.to_u64() * 4, at)
-            mix4(tl, tr, bl, br, weight8(s.x), weight8(s.y))
+            keen4(tl, tr, bl, br, s.x, s.y)
         } else if t.mixes() {
             let r = wrap8(u + i8x(1), t.part.x0, t.part.x1, t.rim_x)
             let low = wrap8(v + i8x(1), t.part.y0, t.part.y1, t.rim_y)
-            mix4(m.at8(l, up), m.at8(r, up), m.at8(l, low), m.at8(r, low), weight8(s.x), weight8(s.y))
+            keen4(m.at8(l, up), m.at8(r, up), m.at8(l, low), m.at8(r, low), s.x, s.y)
         } else { m.at8(l, up) }
         px_store(t.dim(c), mut out, i * 4)
         i += 8
     }
 }
 /// The texels at eight places, clear where a coordinate is negative.
-@inline(always) @overflow(wrap) fn Texels.at8(m: Texels, x: simd<i32, 8>, y: simd<i32, 8>) -> Px {
+@inline(always) fn Texels.at8(m: Texels, x: simd<i32, 8>, y: simd<i32, 8>) -> Px { split(m.all8(x, y)) }
+@inline(always) @overflow(wrap) fn Texels.all8(m: Texels, x: simd<i32, 8>, y: simd<i32, 8>) -> simd<u32, 8> {
     let at = std.simd.i32x8.to_array(std.simd.i32x8.select((x | y) < i8x(0), i8x(-1), y * i8x(m.w.to_i32()) + x))
-    split(std.simd.u32x8.from_array([m.one(at[0]), m.one(at[1]), m.one(at[2]), m.one(at[3]), m.one(at[4]), m.one(at[5]), m.one(at[6]), m.one(at[7])]))
+    std.simd.u32x8.from_array([m.one(at[0]), m.one(at[1]), m.one(at[2]), m.one(at[3]), m.one(at[4]), m.one(at[5]), m.one(at[6]), m.one(at[7])])
 }
 @inline(always) fn Texels.one(m: Texels, at: i32) -> u32 { if at < 0 { 0 } else { std.bytes.load_u32_le(m.px, at.to_u64() * 4) } }
+
+/// The four texels around each of eight places, the upper two first, and how much the right and the lower ones count. Without `across` or `down` those count for nothing.
+@derive(Copy)
+struct Nearby { a: simd<u32, 8>, b: simd<u32, 8>, c: simd<u32, 8>, d: simd<u32, 8>, fx: simd<f32, 8>, fy: simd<f32, 8>, across: bool, down: bool }
+/// Eight samples in floats: each texel counts by the part of the pixel it lies under. Skia mixes them so where a picture repeats or ends, and adds up all four in one go.
+/// Half a pixel lies in the middle between two levels, so another order would show.
+@inline(always) fn Nearby.even(q: Nearby) -> Px8 {
+    let (gx, gy) = (f8(1.0) - q.fx, f8(1.0) - q.fy)
+    let p = Px8.of(q.a).times(gx * gy)
+    if q.across { p = p.plus(Px8.of(q.b), q.fx * gy) }
+    if q.down { p = p.plus(Px8.of(q.c), gx * q.fy) }
+    if q.across && q.down { p = p.plus(Px8.of(q.d), q.fx * q.fy) }
+    p
+}
+/// Is there nothing around all eight places?
+@inline(always) fn Nearby.clear(q: Nearby) -> bool { std.simd.boolx8.all((q.a | q.b | q.c | q.d) == w32(0)) }
+/// Are the four texels around each place the same and opaque? Then the sample is that texel, which most of a card is.
+@inline(always) fn Nearby.flat(q: Nearby) -> bool { std.simd.boolx8.all((((q.a ^ q.b) | (q.a ^ q.c) | (q.a ^ q.d)) == w32(0)) & (q.a >= w32(0xff000000))) }
+@inline(always) @overflow(wrap) fn Tex.around(t: Tex, m: Texels, x: i32, y: i32) -> Nearby {
+    let (u, v) = t.places(x, y)
+    let ((l, fx), (up, fy)) = (even8(u), even8(v))
+    // All inside, with two more to the right.
+    let inside = !t.wide && std.simd.boolx8.all((l >= i8x(t.part.x0)) & (l < i8x(t.part.x1 - 3)) & (up >= i8x(t.part.y0)) & (up < i8x(t.part.y1 - 1)))
+    let (left, high) = if inside { (l, up) } else { (wrap8(l, t.part.x0, t.part.x1, t.rim_x), wrap8(up, t.part.y0, t.part.y1, t.rim_y)) }
+    let ((a, b), (c, d)) = if inside || t.wide {
+        let at = std.simd.i32x8.to_array(high * i8x(m.w.to_i32()) + left)
+        (beside8(m.px, 0, at), beside8(m.px, m.w.to_u64() * 4, at))
+    } else {
+        let right = wrap8(l + i8x(1), t.part.x0, t.part.x1, t.rim_x)
+        let low = wrap8(up + i8x(1), t.part.y0, t.part.y1, t.rim_y)
+        ((m.all8(left, high), m.all8(right, high)), (m.all8(left, low), m.all8(right, low)))
+    }
+    Nearby { a, b, c, d, fx, fy, across: true, down: true }
+}
+/// Where the middles of eight pixels fall, in texels.
+@inline(always) fn Tex.places(t: Tex, x: i32, y: i32) -> (simd<f32, 8>, simd<f32, 8>) {
+    let m = t.inv
+    if kilat.geom.Mat.affine(m) {
+        let py = y.to_f32() + 0.5
+        let px = f8(x.to_f32()) + std.simd.f32x8.from_array([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
+        return (std.simd.f32x8.fma(px, f8(m.a), f8(std.f32.fma(py, m.c, m.e))), std.simd.f32x8.fma(px, f8(m.b), f8(std.f32.fma(py, m.d, m.f))))
+    }
+    let ((a, b), (c, d)) = (deep4(m, x.to_f64(), y.to_f64() + 0.5), deep4(m, x.to_f64() + 4.0, y.to_f64() + 0.5))
+    (std.simd.f32x8.from_array([a[0], a[1], a[2], a[3], c[0], c[1], c[2], c[3]]), std.simd.f32x8.from_array([b[0], b[1], b[2], b[3], d[0], d[1], d[2], d[3]]))
+}
+/// The first of the two texels around each place, and how much the second one counts.
+@inline(always) @overflow(wrap) fn even8(v: simd<f32, 8>) -> (simd<i32, 8>, simd<f32, 8>) {
+    let w = hi8(lo8(v, f8(4000000.0)), f8(-4000000.0)) + f8(0.5)
+    let (low, at) = cut8(w)
+    (at - i8x(1), w - low)
+}
+@inline(always) fn Px8.times(p: Px8, k: simd<f32, 8>) -> Px8 { Px8 { r: p.r * k, g: p.g * k, b: p.b * k, a: p.a * k } }
+@inline(always) fn Px8.plus(p: Px8, q: Px8, k: simd<f32, 8>) -> Px8 { Px8 { r: std.simd.f32x8.fma(q.r, k, p.r), g: std.simd.f32x8.fma(q.g, k, p.g), b: std.simd.f32x8.fma(q.b, k, p.b), a: std.simd.f32x8.fma(q.a, k, p.a) } }
 
 /// The pixels of `n` from `x` whose texel position `u + du * x` surely lies in [lo, hi).
 fn steps_in(u: f32, du: f32, lo: f32, hi: f32, n: u64) -> (u64, u64) {
@@ -428,7 +502,7 @@ fn Tex.inside(t: Tex, x: i32, y: i32, n: u64) -> (u64, u64) {
 
 /// Writes the samples of `n` pixels from (x, y), rounded up to whole eights.
 fn Tex.row(t: Tex, m: Texels, x: i32, y: i32, n: u64, mut out: [u8]) {
-    let (first, b): (u64, u64) = if t.mixes() && !t.wide && kilat.geom.Mat.affine(t.inv) { t.inside(x, y, n) } else { (0, 0) }
+    let (first, b): (u64, u64) = if t.mixes() && kilat.geom.Mat.affine(t.inv) { t.inside(x, y, n) } else { (0, 0) }
     let a = (first + 7) / 8 * 8
     if a + 8 > b {
         t.points(m, x, y, 0, n, mut out)
@@ -454,7 +528,7 @@ fn test_sample(t: Tex, x: i32, y: i32) -> u32 {
     let texels = Texels { w: m.w, px: m.px }
     let a = Taps.new()
     a.aim(t, x, 1)
-    if t.mixes() { a.mix(t, texels, y, mut o) } else { t.row(texels, x, y, 1, mut o) }
+    if t.walk == .Fine { std.simd.u32x8.store(t.around(texels, x, y).even().bytes(), mut o, 0) } else if t.mixes() { a.mix(t, texels, y, mut o) } else { t.row(texels, x, y, 1, mut o) }
     std.bytes.load_u32_le(out, 0)
 }
 
@@ -469,15 +543,16 @@ test "the points of eight pixels in a perspective are those of one after the oth
     for k in 0..60 {
         let q = k.to_f32()
         let m = kilat.geom.Mat { a: 0.9 - q * 0.02, b: q * 0.013, c: -0.3 + q * 0.01, d: 0.8, e: 30.0 - q * 40.0, f: q * 9.1 - 300.0, g: 0.0004 * (q - 30.0), h: 0.0003 * (20.0 - q), i: 1.0 + q * 0.01 }
-        let t = test_tex(.Fine, m, .Hold)
+        let (t, n) = (test_tex(.Keen, m, .Hold), test_tex(.Nearest, m, .Hold))
         for y in -20i32..20 { for x in -30i32..30 {
-            let s = t.deep_spots(x * 40, y * 61)
+            let (s, r) = (t.deep_spots(x * 40, y * 61), n.deep_spots(x * 40, y * 61))
             let qy = (y * 61).to_f64() + 0.5
             for i in 0i32..8 {
                 let px = (x * 40 + i).to_f64() + 0.5
                 let w = 1.0 / (m.g.to_f64() * px + m.h.to_f64() * qy + m.i.to_f64())
-                assert std.simd.i32x8.lane(s.x, i.to_u64()) == fixed16(((m.a.to_f64() * px + m.c.to_f64() * qy + m.e.to_f64()) * w).to_f32()) - 32768
-                assert std.simd.i32x8.lane(s.y, i.to_u64()) == fixed16(((m.b.to_f64() * px + m.d.to_f64() * qy + m.f.to_f64()) * w).to_f32()) - 32768
+                let (u, v) = (((m.a.to_f64() * px + m.c.to_f64() * qy + m.e.to_f64()) * w).to_f32(), ((m.b.to_f64() * px + m.d.to_f64() * qy + m.f.to_f64()) * w).to_f32())
+                assert std.simd.i32x8.lane(s.x, i.to_u64()) == keen16(u) && std.simd.i32x8.lane(s.y, i.to_u64()) == keen16(v)
+                assert std.simd.i32x8.lane(r.x, i.to_u64()) == fixed16(u) - 1 && std.simd.i32x8.lane(r.y, i.to_u64()) == fixed16(v) - 1
             }
         } }
     }
@@ -488,16 +563,32 @@ test "a turned image samples the same with and without the check at its rim" {
     let texels = Texels { w: 40, px: m.px }
     let slow: Vec<u8> = Vec.zeroed_u8(100 * 4 + PAD)
     let quick: Vec<u8> = Vec.zeroed_u8(100 * 4 + PAD)
-    for rim in [Rim.Hold, Rim.Repeat, Rim.Empty] {
-        for turn in [0.4f32, -0.7, 3.0] {
-            let inv = kilat.geom.Mat { a: std.f32.cos(turn), b: std.f32.sin(turn), c: -std.f32.sin(turn), d: std.f32.cos(turn), e: 20.3, f: 14.6 }
-            let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Fine, part: Area { x0: 0, y0: 0, x1: 40, y1: 30 }, rim_x: rim, rim_y: rim, alpha: 200, opaque: false, rounding: .New }
-            for y in -40i32..40 {
-                let q = quick.view_of_mut()
-                let s = slow.view_of_mut()
-                t.row(texels, -50, y, 100, mut q)
-                t.points(texels, -50, y, 0, 100, mut s)
-                for i in 0..400u64 { assert quick[i] == slow[i] }
+    for turn in [0.4f32, -0.7, 3.0] {
+        let inv = kilat.geom.Mat { a: std.f32.cos(turn), b: std.f32.sin(turn), c: -std.f32.sin(turn), d: std.f32.cos(turn), e: 20.3, f: 14.6 }
+        let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Keen, part: Area { x0: 0, y0: 0, x1: 40, y1: 30 }, rim_x: .Hold, rim_y: .Hold, alpha: 200, opaque: false, rounding: .New }
+        for y in -40i32..40 {
+            let q = quick.view_of_mut()
+            let s = slow.view_of_mut()
+            t.row(texels, -50, y, 100, mut q)
+            t.points(texels, -50, y, 0, 100, mut s)
+            for i in 0..400u64 { assert quick[i] == slow[i] }
+        }
+    }
+}
+test "a turned image is mixed like single points" {
+    let m = Image.blank(40, 30)
+    for i in 0..(40u64 * 30 * 4) { m.px[i] = (i * 37 % 251).to_u8() }
+    let texels = Texels { w: 40, px: m.px }
+    let row: Vec<u8> = Vec.zeroed_u8(80 * 4 + PAD)
+    for turn in [0.4f32, -0.7, 3.0] {
+        let inv = kilat.geom.Mat { a: std.f32.cos(turn), b: std.f32.sin(turn), c: -std.f32.sin(turn), d: std.f32.cos(turn), e: 20.3, f: 14.6 }
+        let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Keen, part: Area { x0: 0, y0: 0, x1: 40, y1: 30 }, rim_x: .Hold, rim_y: .Hold, alpha: 255, opaque: false, rounding: .New }
+        for y in -40i32..40 {
+            let o = row.view_of_mut()
+            t.row(texels, -40, y, 80, mut o)
+            for i in 0..80u64 {
+                let (x, py) = (i.to_f32() - 39.5, y.to_f32() + 0.5)
+                assert std.bytes.load_u32_le(row, i * 4) == test_point(t, texels, keen16(std.f32.fma(x, inv.a, std.f32.fma(py, inv.c, inv.e))), keen16(std.f32.fma(x, inv.b, std.f32.fma(py, inv.d, inv.f))))
             }
         }
     }
@@ -509,7 +600,7 @@ test "a picture of a few texels, much larger" {
         let (slow, quick): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(100 * 4 + PAD), Vec.zeroed_u8(100 * 4 + PAD))
         for turn in [0.0f32, 0.002, -0.3] {
             let inv = kilat.geom.Mat { a: w.to_f32() / 90.0, b: turn / 90.0, c: turn / 50.0, d: h.to_f32() / 50.0, e: 0.0, f: 0.0 }
-            let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Fine, part: Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }, rim_x: .Hold, rim_y: .Hold, alpha: 255, opaque: true, rounding: .New }
+            let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Keen, part: Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }, rim_x: .Hold, rim_y: .Hold, alpha: 255, opaque: true, rounding: .New }
             for y in -5i32..55 {
                 let (q, s) = (quick.view_of_mut(), slow.view_of_mut())
                 t.row(texels, -5, y, 100, mut q)
@@ -519,23 +610,69 @@ test "a picture of a few texels, much larger" {
         }
     } }
 }
-test "a widened tile gives the same samples" {
-    let small = test_ramp(5, 3)
+/// Eight samples of `t` from (x, y), one by one and straight from the definition.
+fn test_even(t: Tex, m: Texels, x: i32, y: i32) -> [u32; 8] {
+    let o: [u32; 8] = [0; 8]
+    for i in 0..8u64 {
+        let (px, py) = (x.to_f32() + i.to_f32() + 0.5, y.to_f32() + 0.5)
+        let (u, v) = (std.f32.fma(px, t.inv.a, std.f32.fma(py, t.inv.c, t.inv.e)) + 0.5, std.f32.fma(px, t.inv.b, std.f32.fma(py, t.inv.d, t.inv.f)) + 0.5)
+        let (l, k) = (std.f32.floor(u), std.f32.floor(v))
+        let (fx, fy) = (u - l, v - k)
+        for c in 0u32..4 {
+            let sum = 0.0f32
+            for (a, b, part) in [(-1i32, -1i32, (1.0 - fx) * (1.0 - fy)), (0, -1, fx * (1.0 - fy)), (-1, 0, (1.0 - fx) * fy), (0, 0, fx * fy)] { sum += ((t.texel(m, l.to_i32() + a, k.to_i32() + b) >> (c * 8)) & 255).to_f32() * part }
+            o[i] |= std.f32.floor(sum + 0.5).to_u32() << (c * 8)
+        }
+    }
+    o
+}
+test "a picture that repeats or ends between the pixels is mixed in floats, by every way there is" {
+    let small = Image.blank(5, 3)
+    for i in 0..60u64 { small.px[i] = (i * 37 % 251).to_u8() }
     let big = small.widened()
     assert big.w == 133 && big.h == 130
-    for walk in [Walk.Fine, Walk.Coarse] { for k in 0..12 {
-        let turn = k.to_f32() * 0.4
-        let inv = kilat.geom.Mat { a: std.f32.cos(turn) * 0.9, b: std.f32.sin(turn) * 0.9, c: -std.f32.sin(turn), d: std.f32.cos(turn), e: 3.3 - k.to_f32() * 40.0, f: k.to_f32() * 9.1 }
-        let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk, part: Area { x0: 0, y0: 0, x1: 5, y1: 3 }, rim_x: .Repeat, rim_y: .Repeat, alpha: 200, opaque: true, rounding: .New }
-        let u = Tex { part: Area { x0: 0, y0: 0, x1: 130, y1: 129 }, wide: true, ..t }
-        let (a, b): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(800), Vec.zeroed_u8(800))
-        for y in 0..9i32 {
-            let (o, q) = (a.view_of_mut(), b.view_of_mut())
-            t.row(Texels { w: 5, px: small.px }, -40, y * 7, 200, mut o)
-            u.row(Texels { w: big.w, px: big.px }, -40, y * 7, 200, mut q)
-            assert a == b
-        }
+    let (few, many) = (Texels { w: 5, px: small.px }, Texels { w: big.w, px: big.px })
+    let a = Taps.new()
+    for k in 0..12 { for rim in [Rim.Repeat, Rim.Empty] {
+        let turn = if k < 4 { 0.0f32 } else { k.to_f32() * 0.4 }
+        let inv = kilat.geom.Mat { a: std.f32.cos(turn) * (0.6 + k.to_f32() * 0.13), b: std.f32.sin(turn) * 0.9, c: -std.f32.sin(turn), d: std.f32.cos(turn), e: 3.3 - k.to_f32() * 40.0, f: k.to_f32() * 9.1 }
+        let t = Tex { home: .Pic { id: 0, level: 0 }, inv, walk: .Fine, part: Area { x0: 0, y0: 0, x1: 5, y1: 3 }, rim_x: rim, rim_y: rim, alpha: 255, opaque: false, rounding: .Once { fade: 1.0 } }
+        let wide = Tex { part: Area { x0: 0, y0: 0, x1: 130, y1: 129 }, wide: true, ..t }
+        if t.upright() { a.aim(t, -40, 200) }
+        for y in 0..9i32 { for x in 0..25i32 {
+            let (px, py) = (x * 8 - 40, y * 7)
+            let q = t.around(few, px, py)
+            let (want, got) = (test_even(t, few, px, py), std.simd.u32x8.to_array(q.even().bytes()))
+            for i in 0..8u64 { for c in 0u32..4 {
+                // A sum in the middle between two levels may fall either way.
+                let (p, q) = (((want[i] >> (c * 8)) & 255).to_i32(), ((got[i] >> (c * 8)) & 255).to_i32())
+                assert p - q <= 1 && q - p <= 1
+            } }
+            if rim == .Repeat { assert got == std.simd.u32x8.to_array(wide.around(many, px, py).even().bytes()) }
+            if t.upright() { let l = a.even_row(t, few, py); assert got == std.simd.u32x8.to_array(a.around(l, (x * 8).to_u64()).even().bytes()) }
+            if q.clear() { assert got == [0u32; 8] }
+        } }
     } }
+}
+test "flat and empty places need no mixing, and a step straight down or aside takes two texels" {
+    // A card with a line in it.
+    let m = Image.blank(40, 30)
+    for y in 4..26u64 { for x in 4..36u64 { std.bytes.store_u32_le(mut m.px.items, (y * 40 + x) * 4, if y == 15 { 0xff2080c0 } else { 0xffe0a010 }) } }
+    let (texels, a) = (Texels { w: 40, px: m.px }, Taps.new())
+    let flat: u64 = 0
+    let clear: u64 = 0
+    for (e, f) in [(0.0f32, 0.0f32), (0.3, 0.0), (0.0, 0.7), (0.3, 0.7)] {
+        let t = Tex { home: .Pic { id: 0, level: 0 }, inv: kilat.geom.Mat.shift(e, f), walk: .Fine, part: Area { x0: 0, y0: 0, x1: 40, y1: 30 }, rim_x: .Empty, rim_y: .Empty, alpha: 255, opaque: false, rounding: .Once { fade: 1.0 } }
+        a.aim(t, -8, 56)
+        for y in -4i32..34 { let l = a.even_row(t, texels, y); for k in 0..7u64 {
+            let (p, q) = (t.around(texels, k.to_i32() * 8 - 8, y), a.around(l, k * 8))
+            let got = std.simd.u32x8.to_array(q.even().bytes())
+            assert got == std.simd.u32x8.to_array(p.even().bytes())
+            if q.flat() { flat += 1; assert got == std.simd.u32x8.to_array(q.a) }
+            if q.clear() { clear += 1; assert got == [0u32; 8] }
+        } }
+    }
+    assert flat > 100 && clear > 100
 }
 test "levels halve and cut the average" {
     let m = halve(test_ramp(4, 2))

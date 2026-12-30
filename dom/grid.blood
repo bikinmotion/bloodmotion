@@ -111,7 +111,7 @@ pub fn Layout.grid_cells(l: Layout, s: Vec<Style>, st: Style, kids: Vec<u32>, co
 @derive(Copy)
 priv struct Ask {
     at: u64, n: u64, lo: f32, hi: f32
-    /// How much more it needs to show all of it, for one that cuts off what sticks out and asks for nothing by itself.
+    /// How much more it needs to show all of it, for one that may be smaller than its content.
     cut: f32 = 0.0
 }
 
@@ -291,6 +291,13 @@ priv fn Layout.hand_down(mut l: Layout, s: Vec<Style>, c: Cell, cw: f32, widths:
     l.boxes[n].given_r = c.r
     l.boxes[n].done = false
 }
+/// How small an item may get before its track has to give way. One without a size of its own, or with a share of the track as its size, holds the track open by its content (`full`), but not when it cuts off what sticks out or has a `min-width` or `min-height`: then only by that and by its edges.
+priv fn bare_size(size: Len, min: Len, clips: bool, edges: f32, border_box: bool, full: f32) -> f32 {
+    if !size.is_auto() && size.pct == 0.0 && size.kind != FIT_CONTENT { return full }
+    if min.is_auto() { return if clips { least(edges, full) } else { full } }
+    let v = size_of(min, 0.0, edges, border_box)
+    if is_open(v) { full } else { least(v, full) }
+}
 pub fn Layout.col_asks(mut l: Layout, s: Vec<Style>, f: Fonts, st: Style, gap: f32, cells: Vec<Cell>) -> Vec<Ask> {
     let asks: Vec<Ask> = []
     for c in cells {
@@ -316,8 +323,8 @@ pub fn Layout.col_asks(mut l: Layout, s: Vec<Style>, f: Fonts, st: Style, gap: f
         let (lo, hi) = l.intrinsic(s, f, c.box)
         let x = l.boxes[c.box.to_u64()]
         let m = x.margin[1] + x.margin[3]
-        let clips = s[x.style.to_u64()].clip_x && s[x.style.to_u64()].w.is_auto()
-        asks.push(Ask { at: c.c, n: c.cn, lo: if clips { m + wide(x) } else { lo + m }, hi: hi + m, cut: if clips { lo - wide(x) } else { 0.0 } })
+        let least_w = bare_size(cst.w, cst.min_w, cst.clip_x, wide(x), cst.border_box, lo)
+        asks.push(Ask { at: c.c, n: c.cn, lo: least_w + m, hi: hi + m, cut: lo - least_w })
     }
     asks
 }
@@ -327,10 +334,13 @@ pub fn Layout.grid_width(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, kids: V
     if cols.len() == 0 { return (0.0, 0.0) }
     let asks = l.col_asks(s, f, st, st.gap_x.px, cells)
     let gap = st.gap_x.px
+    // At its smallest a grid shows all of its items, but a track in `fr` takes nothing beyond its own minimum.
     let small_asks: Vec<Ask> = []
-    for a in asks { small_asks.push(Ask { hi: a.lo, ..a }) }
+    for a in asks { small_asks.push(Ask { lo: a.lo + a.cut, hi: a.lo + a.cut, cut: 0.0, ..a }) }
+    let small: Vec<Track> = []
+    for t in cols { small.push(if t.fr > 0.0 { Track { fr: 0.0, hi: if t.lo.kind == FIXED { t.lo } else { Len { kind: MIN_CONTENT } }, ..t } } else { t.clone() }) }
     let (lo, hi) = (gap * (cols.len() - 1).to_f32(), gap * (cols.len() - 1).to_f32())
-    for v in size_tracks(cols, small_asks, OPEN, gap, false) { lo += v }
+    for v in size_tracks(small, small_asks, OPEN, gap, false) { lo += v }
     for v in size_tracks(cols, asks, OPEN, gap, false) { hi += v }
     (lo, hi)
 }
@@ -385,10 +395,8 @@ pub fn Layout.grid(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f3
         }
         l.boxes[n].asks = l.boxes[n].h
         let v = l.boxes[n].h + l.boxes[n].margin[0] + l.boxes[n].margin[2]
-        // A box that cuts off what sticks out does not hold its row open.
-        let clips = cst.clip_y && cst.h.is_auto()
-        let least_h = if clips { tall(l.boxes[n]) + l.boxes[n].margin[0] + l.boxes[n].margin[2] } else { v }
-        asks.push(Ask { at: c.r, n: c.rn, lo: least_h, hi: v, cut: v - least_h })
+        let cut = l.boxes[n].h - bare_size(cst.h, cst.min_h, cst.clip_y, tall(l.boxes[n]), cst.border_box, l.boxes[n].h)
+        asks.push(Ask { at: c.r, n: c.rn, lo: v - cut, hi: v, cut })
     }
     let heights = if sub_y && given_y.len() == rows.len() { given_y } else { size_tracks(rows, asks, h, gy, st.align_content == .Normal || st.align_content == .Stretch) }
     let sum_h = gy * (if rows.len() > 0 { rows.len() - 1 } else { 0u64 }).to_f32()

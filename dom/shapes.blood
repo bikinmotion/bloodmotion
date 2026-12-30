@@ -125,7 +125,7 @@ priv fn steps_path(list: Vec<Step>, x: f32, y: f32, w: f32, h: f32) -> kilat.geo
                 let (a, b) = if last == 'c' || last == 's' { (2.0 * px0 - cx, 2.0 * py0 - cy) } else { (px0, py0) }
                 p.cubic_to(a, b, v[0], v[1], v[2], v[3]); cx = v[0]; cy = v[1]; px0 = v[2]; py0 = v[3]
             }
-            'a' => { arc_to(mut p, px0, py0, v[0], v[1], s.turn, s.large, s.sweep, v[2], v[3]); px0 = v[2]; py0 = v[3] }
+            'a' => { arc_to(mut p, px0, py0, v[0], v[1], s.turn, s.large, s.sweep, v[2], v[3], false); px0 = v[2]; py0 = v[3] }
             _ => { p.close(); px0 = sx; py0 = sy }
         }
         last = s.kind
@@ -261,12 +261,12 @@ pub fn Way.at(w: Way, ox: f32, oy: f32, cw: f32, ch: f32) -> (f32, f32, f32) {
     let inner = w.shape is .Path { .. }
     let shape = if w.kind == 3 { Shape.Inset { t: Len {}, r: Len {}, b: Len {}, l: Len {}, round: [] } } else { w.shape.clone() }
     let .Some(got) = outline_of(shape, if inner { 0.0 } else { -ox }, if inner { 0.0 } else { -oy }, cw, ch) else { return (0.0, 0.0, 0.0) }
-    let r = measure(got.0)
-    let total = r.total()
+    let r = kilat.gfx.course(got.0)
+    let total = r.long
     let d = w.dist.of(total)
     let closed = got.0.verbs.len() > 0 && got.0.verbs[got.0.verbs.len() - 1] == kilat.geom.CLOSE
     if closed && total > 0.0 { d = std.f32.rem_euclid(d, total) }
-    let (px0, py0, rad) = r.point(d)
+    let (px0, py0, rad) = r.at(d)
     (px0, py0, rad * 57.29578 * own + w.turn)
 }
 /// The part of a transform that a motion path makes. `(tx, ty)` is the transform origin.

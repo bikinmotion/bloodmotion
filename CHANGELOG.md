@@ -14,6 +14,30 @@
 - Colors with a fraction of opacity (`rgba(0, 0, 0, .35)`) have the level that they have in Chrome, on canvases too, and `getComputedStyle` and `fillStyle` print them as there. `hwb(from ...)`, `hwb()` with plain numbers and `color(from ... display-p3 ...)` are read right.
 - **Pictures on 2D canvases** that lie at a fraction of a pixel are cut on whole pixels as in Chrome, also parts of pictures, SVG files, and a canvas that shows itself. Faint colors and blend modes on canvases are rounded as there, which adds up in trails and glows that draw the same thing many times.
 - A mask over a `backdrop-filter` gives the same tones as in Chrome.
+- **What grows under `will-change` is as soft as in HyperFrames.** Chrome fills such a layer once, as large as it is when it first shows, and only stretches it from then on. Letters on it glide in place of jumping from pixel to pixel.
+- **Large blurs that stand still** look as in HyperFrames, which draws them ahead at a smaller size.
+- **Glass** (`backdrop-filter`) has the colors that it has in Chrome, step for step, also where it fades or has a mask, and what lies behind it is no longer cut by clips around it. It ends on the same pixels as there when it lies between two, grows or turns, where its edge could be a whole pixel off, and the `filter` of the element goes over it as well.
+- **Layers and groups that turn, grow, fade or move by parts of a pixel** are put together as Chrome does it: which of them are drawn on a picture of their own first, how their pixels are mixed, where they end, and how often they are rounded. Edges of layers that only grow or shrink were up to 183 of 255 levels off, those of turned cards up to 100, and what fades a level or two all over.
+- **Cards with a filter that are turned or scaled** have the edges and letters that they have in HyperFrames, also when the filter does nothing any more (`blur(0)`, with which most tweens of a blur end) or may only come (`will-change: filter`). Edges of such cards were up to 149 of 255 levels off, and letters on scaled ones mixed with the pixels beside them.
+- **Round borders** have the edges and tones that they have in Chrome, in every width, also `ridge`, `groove`, `inset`, `outset` and `double`, and on cards with a border one can see through.
+- **Letters** have the edges that they have in Chrome: their points stand where its font scaler puts them. Clips inside each other with nothing drawn between them cut once, so an edge that both have is no longer fainter.
+- **Gradients** begin their fine pattern where Chrome begins it, in every layer, group and tile. Hard stops fall on the same pixels.
+- **Grids, dots and other patterns that repeat** have the levels that they have in Chrome. See-through ones were a level off over the whole of their ground. Gradients in percent, in the content of a box and in masks lie on the same pixels as there when their box lies between two.
+- **Shadows** of cards that lie between pixels, or grow, were up to 41 of 255 levels off at their edges.
+- **Text in SVG**: `textPath`, `textLength`, `dy` and `rotate`, baselines, anchors and right to left stand as in Chrome.
+- **HTML written inside `<svg>` shows.** A `<div>`, `<p>`, `<span>`, `<img>` or another of 44 tags inside a drawing disappeared without a word. It now stands behind the drawing, as in a browser, and so does everything that follows it.
+- A drawing with more than about 200 groups inside each other no longer ends the program.
+- **Scenes that start late inside a plain wrapper** no longer end the program or come out tiny. Pictures in anything that is hidden at first have their right size when they show, and tweens in it start from the real values.
+- **Lines on text**, dotted, dashed, wavy or double, make way for letters as in Chrome. A line on a box now shows on the blocks, lists, cells and flex items inside it too. It lies where Chrome puts it and is as thick, also where the text is smaller, raised or lowered, and a wave goes on from one piece of text to the next. `text-underline-position: from-font` is read. Letters with a space between them no longer join.
+- **Text made of several pieces** stands where it stands in Chrome. Pieces after the first were up to a quarter of a pixel off, and text beside something raised could lie on another row.
+- **Pictures** with round corners, with `object-fit` or with a color behind them have the edges that they have in Chrome when they lie between pixels, and `overflow: visible` lets a picture reach out of its box. A `clip-path` that is a box no longer makes the edge of the card around it fainter, and round clips that are turned have the tones of Chrome.
+- **Lines that draw themselves** (`stroke-dasharray` with `stroke-dashoffset`) show the dot at their end that Chrome shows while they wait, and dots and dashes have hard edges where Chrome draws them as boxes. Arcs of SVG paths have the edges of Chrome.
+- A link without `href` looks like the text around it, as in a browser.
+- **CSS**: variables made of other variables, `font` with all it resets, `color-mix()` and colors in every space, margins that touch, lines with nothing in them, `<wbr>`, the smallest size of grid items. A value that makes no sense no longer takes the place of a good one.
+- **Scripts**: `getComputedStyle` lists and knows every property that Chrome knows. Loops of the page's own, timers and tweens that a function in a timeline starts run as in a HyperFrames render, whichever frame a process begins with. `innerText`, money without hundredths and points along a path come out as in Chrome.
+- **SVG files** are drawn on canvases, in `<image>`, as masks on shapes and as WebGL textures, at the size that Chrome gives them.
+- The report of `check` names a clip that cannot be read as `not readable: clip.mp4`. The first letter was missing.
+- `NOTICE.md` says from which package of Ubuntu JavaScriptCore comes, with its checksums and its source.
 - **Pages that wait for `window.__renderReady`** before they draw are no longer blank ([#62](https://github.com/bikinmotion/bloodmotion/issues/62)). HyperFrames sets it before the first frame, and nothing set it here.
 
 ## 0.5.0

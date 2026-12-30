@@ -55,23 +55,23 @@ pub fn Font.at(f: Font, coords: [Coord]) -> Inst {
     Inst { coords: pos, hvar, gdef, mvar, advances, plans: [], run: Run.new() }
 }
 
-/// The normalised 2.14 position on axis `k`, `avar` applied.
+/// The normalised 2.14 position on axis `k`, `avar` applied. Chrome's font scaler goes there in steps of 1/65536 and rounds to 1/16384 only at the end.
 fn Font.axis_position(f: Font, k: u64, coords: [Coord]) -> i32 {
     let a: view Axis = f.axes[k]
     let v = a.def
     for c in coords {
         if c.tag == a.tag { v = std.f32.clamp(c.value, a.min, a.max) }
     }
-    let n: f64 = 0.0
-    if v < a.def { n = (v.to_f64() - a.def.to_f64()) / (a.def.to_f64() - a.min.to_f64()) }
-    if v > a.def { n = (v.to_f64() - a.def.to_f64()) / (a.max.to_f64() - a.def.to_f64()) }
-    let fine = round_half_up(n * 65536.0) / 4.0
-    round_half_up(f.avar_map(k, round_half_up(fine))).to_i32()
+    let (at, def) = (sixteens_of(v), sixteens_of(a.def))
+    let n = if at < def { 0 - share(def - at, 65536, def - sixteens_of(a.min)) } else if at > def { share(at - def, 65536, sixteens_of(a.max) - def) } else { 0i64 }
+    ((f.avar_map(k, n) + 2) >> 2).to_i32()
 }
+priv fn sixteens_of(v: f32) -> i64 { std.f64.round(v.to_f64() * 65536.0).to_i64() }
 
 priv fn round_half_up(x: f64) -> f64 { std.f64.floor(x + 0.5) }
 
-fn Font.avar_map(f: Font, k: u64, v: f64) -> f64 {
+/// A place on axis `k` as `avar` bends it, both in 1/65536.
+fn Font.avar_map(f: Font, k: u64, v: i64) -> i64 {
     let d: [u8] = f.data
     let t = f.t.avar
     if !t.has() || k >= be16(d, t.at + 6) { return v }
@@ -80,15 +80,17 @@ fn Font.avar_map(f: Font, k: u64, v: f64) -> f64 {
     let count = fit(d, at + 2, be16(d, at), 4)
     for i in 1..count {
         let row = at + 2 + i * 4
-        let from = si16(d, row).to_f64()
+        let from = quarters(d, row)
         if v > from { continue }
-        let from0 = si16(d, row - 4).to_f64()
-        let to0 = si16(d, row - 2).to_f64()
+        let (from0, to0) = (quarters(d, row - 4), quarters(d, row - 2))
         if from <= from0 { return to0 }
-        return to0 + (si16(d, row + 2).to_f64() - to0) * (v - from0) / (from - from0)
+        return to0 + share(quarters(d, row + 2) - to0, v - from0, from - from0)
     }
     v
 }
+
+/// A number of 1/16384 in 1/65536.
+priv fn quarters(d: [u8], at: u64) -> i64 { si16(d, at).to_i64() * 4 }
 
 /// How far one axis lets a region count, from 0 to 1.
 @inline

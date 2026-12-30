@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:960px;height:640px;overflow:hidden;background:#ededef}section{position:absolute;width:400px;height:300px}p{position:absolute;margin:0;left:0;top:0;transform-origin:0 0;box-sizing:border-box;border:2px solid #555;background:#fff;will-change:transform}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="640"></div><script>
+// Two layers in a group that is only scaled share a surface. Where it comes to lie on whole pixels its sides are cut hard, anywhere else they are soft.
+const at = [[-80, -60], [250, -45], [600, -30], [-20, 300], [280, 290], [680, 330]], size = [.5, .625, .7, .8, .71, 1.25];
+at.forEach(([x, y], i) => {
+  const s = document.createElement('section'); s.style.cssText = `left:${x}px;top:${y}px;transform:scale(${size[i]})`;
+  s.innerHTML = [[13.3675, 11.6475, 600, .3], [97.22, 71.5, 800, .19]].map(([x, y, w, k]) => `<p style="width:${w}px;height:${w * .8}px;transform:translate(${x}px,${y}px) scale(${k})"></p>`).join('');
+  document.getElementById('root').append(s);
+});
+window.__timelines = {};
+</script></body></html>

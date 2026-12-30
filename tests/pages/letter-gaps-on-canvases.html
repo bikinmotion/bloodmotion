@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:640px;height:300px;overflow:hidden;background:#fff}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="300">
+<canvas id="c" width="640" height="300"></canvas>
+</div>
+<script>
+const x = document.getElementById('c').getContext('2d'); let y = 34;
+const row = (font, gap, word) => { x.font = font; x.letterSpacing = gap; x.wordSpacing = word; x.fillStyle = '#222'; x.fillText('Gaps in em', 10, y); x.fillStyle = '#06c'; x.fillRect(10, y + 6, x.measureText('Gaps in em').width, 3); x.fillStyle = '#888'; x.fillText(x.letterSpacing + ' ' + x.wordSpacing, 370, y); y += 44; };
+row('700 28px Inter', '0px', '0px'); row('700 28px Inter', '.1em', '0px'); row('700 28px Inter', '0px', '1em'); row('700 28px Inter', '-.05em', '.5em'); row('700 18px Inter', '.2em', '.5em'); row('700 28px Inter', '1ex', '1ch');
+window.__timelines = {};
+</script></body></html>

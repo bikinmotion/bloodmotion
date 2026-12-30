@@ -1,0 +1,17 @@
+<!-- Lines whose edges run through the centers of pixels. The last digit of a sum decides on which side a pixel falls, and Chrome counts pixels from the corner of a tile of 254, not from the page. So the lines change their width from tile to tile. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff}div{position:absolute}
+.r{background:repeating-linear-gradient(0deg,#000 0 1px,transparent 1px 3px)}.c{background:repeating-linear-gradient(90deg,#063 0 1px,transparent 1px 3px)}
+.s{background:repeating-linear-gradient(180deg,#a30 0 2px,#fd8 2px 5px)}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="920" style="position:relative;width:960px;height:920px;overflow:hidden">
+<div class="r" style="left:0;top:-20px;width:150px;height:960px;transform:translateY(3.5px)"></div>
+<div class="r" style="left:160px;top:-20px;width:100px;height:960px;transform:translate3d(0,10.5px,0)"></div>
+<div class="c" style="left:270px;top:10px;width:680px;height:120px;transform:translateX(.5px)"></div>
+<div class="c" style="left:270px;top:140px;width:680px;height:120px;transform:translate3d(7.5px,0,0)"></div>
+<div class="s" style="left:270px;top:270px;width:200px;height:640px;margin-top:.5px"></div>
+<div style="left:480px;top:270px;width:201px;height:201px;background:linear-gradient(90deg,#03c 50%,#fc0 50%)"></div>
+<div style="left:700px;top:270px;width:201px;height:201px;background:linear-gradient(#03c 50%,#fc0 50%);will-change:transform"></div>
+<div style="left:480px;top:480px;width:201px;height:201px;background:linear-gradient(45deg,#03c 50%,#fc0 50%)"></div>
+<div style="left:700px;top:480px;width:201px;height:201px;background:conic-gradient(#03c 25%,#fc0 0 50%,#0a6 0 75%,#e33 0)"></div>
+<div class="r" style="left:480px;top:690px;width:200px;height:200px;transform:translateY(.5px) scale(1.5);transform-origin:0 0"></div>
+</div></body></html>

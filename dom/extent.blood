@@ -72,7 +72,7 @@ pub fn span_of(ops: Vec<kilat.gfx.Op>, from: u64, end: u64, space: kilat.geom.Ma
     let i = from
     while i < end {
         match ops[i] {
-            .Fill { path, even_odd: _, mat, paint: _, blend: _ } => now.path(seen_in(space, back, mat), path, 0.0)
+            .Fill { path, mat, .. } => now.path(seen_in(space, back, mat), path, 0.0)
             .Line { path, stroke, mat, paint: _, blend: _ } => now.path(seen_in(space, back, mat), path, if pad >= 0.0 { pad } else { stroke.width / 2.0 })
             .Box { rect, mat, paint: _ } => now.rect(seen_in(space, back, mat), rect.x, rect.y, rect.w, rect.h)
             .Ring { outer, inner: _, mat, paint: _ } => now.rect(seen_in(space, back, mat), outer.x, outer.y, outer.w, outer.h)
@@ -84,7 +84,7 @@ pub fn span_of(ops: Vec<kilat.gfx.Op>, from: u64, end: u64, space: kilat.geom.Ma
             .Picture { image: _, sx: _, sy: _, sw: _, sh: _, to, smooth: _, alpha: _, mat, blend: _ } => now.rect(seen_in(space, back, mat), to.x, to.y, to.w, to.h)
             .Shadow { rect, hole: _, sigma, inset, color: _, mat } => if !inset { let p = sigma * 3.0; now.rect(seen_in(space, back, mat), rect.x - p, rect.y - p, rect.w + p * 2.0, rect.h + p * 2.0) }
             .Clip { path: _, even_odd: _, mat: _, crisp: _ } => marks.push(0)
-            .ClipBox { rect: _, mat: _ } => marks.push(0)
+            .ClipBox { .. } => marks.push(0)
             .Push { layer } => { marks.push(i + 1); held.push(now); now = Hull {} }
             .Pop => {
                 if marks.len() == 0 { break }

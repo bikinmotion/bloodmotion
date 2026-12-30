@@ -1,0 +1,16 @@
+<!doctype html><!-- at 1.5 --><html><head><meta charset="utf-8"><title>Whatever has a time of its own is hidden until HyperFrames has gone through the clips, so scripts and first tweens find no text and no opacity there</title><script src="../clips/assets/gsap.min.js"></script><style>
+@font-face{font-family:Mono;src:url(jetbrains-mono.woff2)}
+body{margin:0}#root{position:relative;width:760px;height:470px;background:#fff;font:13px/18px Mono;color:#223}.u{text-transform:uppercase}.n{display:none}.pre{white-space:pre}p,ul{margin:4px 0}
+#in{white-space:pre;position:absolute;left:250px;top:10px;font-size:11px;line-height:15px}.box{position:absolute;top:420px;width:40px;height:40px;background:#e67}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="4" data-width="760" data-height="470">
+<div id="a" class="t">Some   words
+ here</div><div id="b" class="t u">upper <b>case</b></div><div id="c" class="t">one<br>two</div><div id="d" class="t"><p>para</p><p>graph</p><div>div</div>tail</div><div id="e" class="t n">not shown</div><div id="f" class="t pre">keeps   this
+line</div><div id="g" class="t"><span style="display:none">gone</span>left <span style="visibility:hidden">veil</span><i style="visibility:visible">seen</i></div><ul id="h" class="t"><li>x</li><li>y</li></ul><table id="i" class="t"><tr><td>1</td><td>2</td></tr><tr><td>3</td></tr></table><div id="j" class="t" data-start="0" data-duration="4">clip <span style="visibility:visible">shown</span></div>
+<div id="n1">10</div><div id="n2">50</div><div id="n3">70</div><div id="n4">1,000</div>
+<div id="in"></div><div class="box" id="p" style="left:250px"></div><div class="box" id="q" style="left:310px;opacity:.4"></div><div class="box" id="r" style="left:370px"></div><div class="box" id="s" style="left:430px"></div></div><script>
+const said = [], out = document.getElementById('in'), wrap = s => s.replace(/(.{70})/g, '$1\n   ');
+const look = w => said.push(w + ': ' + [...document.querySelectorAll('.t')].map(e => e.id + JSON.stringify(e.innerText)).join(' ') + ' ' + getComputedStyle(document.getElementById('p')).visibility);
+look('script'); const tl = gsap.timeline({ paused: true }); let n = 0;
+tl.to('#n1', { innerText: 0, snap: { innerText: 1 }, duration: 4, ease: 'none' }, 0); tl.to('#n2', { innerText: 100, snap: { innerText: 1 }, duration: 3, ease: 'none' }, 1); tl.to('#n3', { textContent: 100, snap: { textContent: 1 }, duration: 4, ease: 'none' }, 0); tl.to('#n4', { innerText: 2000, snap: { innerText: 1 }, duration: 3, ease: 'none' }, 1);
+tl.to('#p', { autoAlpha: 1, duration: 4, ease: 'none' }, 0); tl.to('#q', { autoAlpha: 1, duration: 4, ease: 'none' }, 0); tl.to('#r', { opacity: .2, duration: 4, ease: 'none' }, 0); tl.from('#s', { autoAlpha: 0, duration: 4, ease: 'none' }, 0);
+tl.to({ v: 0 }, { v: 1, duration: 4, onUpdate() { if (n++ < 1 || (tl.time() > 1.4 && n < 9000)) { look('update ' + tl.time().toFixed(1)); if (n > 2) n = 9000; } out.textContent = said.map(wrap).join('\n\n'); } }, 0); window.__timelines = { main: tl };</script></body></html>

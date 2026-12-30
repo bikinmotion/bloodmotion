@@ -63,6 +63,11 @@ struct Rung {
     if h == 0 { MOST } else { quick_div(dx >> 10, h) }
 }
 
+/// Moves all of the edge by whole pixels.
+fn Rung.carry(mut e: Rung, x: i32, y: i32) {
+    e.x += x; e.ux += x; e.px += x; e.ex += x; e.sx += x
+    e.y += y; e.uy += y; e.ly += y; e.py += y; e.ey += y; e.sy += y
+}
 /// Moves the edge to row `y`.
 @inline @overflow(wrap) fn Rung.go(mut e: Rung, y: i32) {
     if y == e.y + ONE {

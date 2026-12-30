@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:760px;height:420px;overflow:hidden;background:#fff}svg.o{position:absolute;overflow:visible}#o{position:absolute;left:10px;top:290px;font:14px/20px 'JetBrains Mono',monospace;white-space:pre}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="760" data-height="420">
+<svg width="0" height="0"><defs><linearGradient id="g"><stop offset=".3" stop-color="#fff"/><stop offset=".7" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="m" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#g)"/></mask><filter id="f" x="0" y="0" width="1" height="1"><feFlood flood-color="#fc3"/><feComposite in2="SourceGraphic" operator="over"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter><clipPath id="c" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs></svg>
+<svg class="o" style="left:10px;top:10px" width="170" height="120"><svg x="20" y="15" width="120" height="90" viewBox="0 0 60 45" mask="url(#m)"><rect x="5" y="5" width="40" height="30" fill="#06c"/></svg></svg>
+<svg class="o" style="left:200px;top:10px" width="170" height="120"><svg x="20" y="15" width="120" height="90" viewBox="0 0 60 45" filter="url(#f)"><circle cx="30" cy="20" r="12" fill="#06c"/></svg></svg>
+<svg class="o" style="left:390px;top:10px" width="170" height="120"><svg x="20" y="15" width="120" height="90" viewBox="0 0 60 45" clip-path="url(#c)"><rect x="5" y="5" width="40" height="30" fill="#06c"/></svg></svg>
+<svg class="o" style="left:580px;top:10px" width="170" height="120"><g mask="url(#m)"><svg x="20" y="15" width="120" height="90" viewBox="0 0 60 45"><rect x="5" y="5" width="40" height="30" fill="#06c"/></svg><rect x="10" y="100" width="20" height="10" fill="#c33"/></g></svg>
+<svg class="o" style="left:10px;top:150px" width="170" height="120"><svg id="a" x="20" y="15" width="120" height="90" viewBox="0 0 60 45"><rect x="5" y="5" width="40" height="30" fill="#06c"/></svg></svg>
+<svg class="o" style="left:200px;top:150px" width="170" height="120"><g id="b"><svg x="20" y="15" width="120" height="90" viewBox="0 0 60 45"><rect x="5" y="5" width="40" height="30" fill="#06c"/></svg></g></svg>
+<svg class="o" style="left:390px;top:150px" width="170" height="120"><svg id="c1" x="20" y="15"><rect x="5" y="5" width="40" height="30" fill="#06c"/><svg x="50" y="10" width="40" height="40" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#c33"/></svg></svg></svg>
+<div id="o"></div>
+</div>
+<script>
+const n = r => [r.x, r.y, r.width, r.height].map(v => +v.toFixed(2)).join(' ');
+document.getElementById('o').textContent = ['a', 'b', 'c1'].map(i => { const e = document.getElementById(i); return i + '  box ' + n(e.getBBox()) + '  on the page ' + n(e.getBoundingClientRect()); }).join('\n'); window.__timelines = {};
+</script></body></html>

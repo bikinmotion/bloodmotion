@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!-- Inline content without a letter, a picture or an edge makes no line. -->
+<html><head><meta charset="utf-8"><style>
+@font-face{font-family:J;src:url(jakarta.ttf)}
+*{box-sizing:border-box}
+body{margin:0;background:#fff}
+#r{position:relative;width:960px;height:850px;font:16px/1.2 J;color:#123}
+.c{position:absolute;width:130px;height:88px;border:1px solid #ccc}
+.c p{margin:0;background:#cde}
+.dot::before{content:""}
+</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="850"></div><script>
+const cells = [
+  "<span></span><p>block</p>",
+  "<p>one</p><span></span><p>two</p>",
+  "<p>one</p><span></span>",
+  "<span></span><b></b><p>block</p>",
+  "<span><i></i></span><p>block</p>",
+  "<span> </span><p>block</p>",
+  '<span style="padding-left:5px"></span><p>block</p>',
+  '<span style="padding-top:5px"></span><p>block</p>',
+  '<span style="margin-left:5px"></span><p>block</p>',
+  '<span style="border:1px solid red"></span><p>block</p>',
+  '<span style="border-left:1px solid red"></span><p>block</p>',
+  '<span style="border-top:1px solid red"></span><p>block</p>',
+  '<span style="background:red"></span><p>block</p>',
+  '<span style="font-size:40px"></span><p>block</p>',
+  '<span style="line-height:60px"></span><p>block</p>',
+  "<!-- x --><span></span><!-- y --><p>block</p>",
+  "<span></span><br><p>block</p>",
+  "<span><br></span><p>block</p>",
+  '<span style="display:inline-block"></span><p>block</p>',
+  '<img style="width:0;height:0"><p>block</p>',
+  '<span style="position:absolute">abs</span><p>block</p>',
+  '<span><b style="position:absolute">abs</b></span><p>block</p>',
+  '<span><b style="float:left">fl</b></span><p>block</p>',
+  '<b style="float:left">fl</b><span></span><p>block</p>',
+  "<span></span>",
+  '<span style="padding:5px"></span>',
+  '<span style="white-space:pre"> </span><p>block</p>',
+  '<div style="white-space:pre-wrap"><span></span> <p>block</p></div>',
+  '<p style="margin:10px 0">a</p><span></span><p style="margin:14px 0">b</p>',
+  '<p style="margin:10px 0">a</p><span style="padding-left:1px"></span><p style="margin:14px 0">b</p>',
+  "<span>&#8203;</span><p>block</p>",
+  "<span>&nbsp;</span><p>block</p>",
+  "<wbr><p>block</p>",
+  '<span class="dot"></span><p>block</p>',
+  "<span></span>text<p>block</p>",
+  '<div style="overflow:hidden"><span></span></div><p>block</p>',
+  '<div style="display:flex"><div><span></span></div><p>block</p></div>',
+  '<ul style="margin:0;padding-left:20px"><li><span></span></li></ul><p>block</p>',
+  '<ul style="margin:0;padding-left:20px"><li><span></span><p>x</p></li></ul>',
+  "<button><span></span></button><p>block</p>",
+  "<div contenteditable><span></span></div><p>block</p>",
+  "<sub></sub><p>block</p>",
+  '<ul style="margin:0;padding-left:20px"><li></li></ul><p>block</p>',
+  '<ul style="margin:0;padding-left:20px;list-style:none"><li></li></ul><p>block</p>',
+  '<ul style="margin:0;padding-left:20px;list-style-position:inside"><li><span></span></li></ul><p>block</p>',
+  '<div style="text-align:center"><span><b style="position:absolute">x</b></span></div><p>block</p>',
+  '<div style="text-align:right"><span><b style="position:absolute">x</b></span></div><p>block</p>',
+  '<div style="text-align:center"><b style="position:absolute">x</b></div><p>block</p>',
+  "text<br><span></span><p>block</p>",
+  "text<br> <p>block</p>",
+  "some text that wraps here <span></span><p>block</p>",
+  'text<br><span><b style="position:absolute">x</b></span><p>block</p>',
+  'text<br><span><b style="float:left">x</b></span><p>block</p>',
+  '<span></span><b style="float:left">x</b>text<p>block</p>',
+  '<div style="text-indent:20px"><span><b style="position:absolute">x</b></span></div><p>block</p>',
+  "<span></span><br><span></span><p>block</p>",
+  "<div><button></button></div><p>block</p>",
+  '<span style="display:inline-flex"></span><p>block</p>',
+  '<span class="dot">x</span><p>block</p>'
+]
+document.getElementById('r').innerHTML = cells.map((c, i) => `<div class="c" style="left:${5 + i % 7 * 136}px;top:${5 + Math.floor(i / 7) * 94}px">${c}</div>`).join('')
+</script></body></html>

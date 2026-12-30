@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:640px;height:420px;overflow:hidden;background:#fff;font:700 54px/1 Inter}#root>*{position:absolute;margin:0;white-space:nowrap;color:#063}b{display:block}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="640" data-height="420">
+<!-- Letters may lie over each other. So a word that is alone in a group still fades as a group, and a line, a box or a shape by itself. -->
+<p style="left:12px;top:12px;letter-spacing:-.34em;opacity:.5">overlap</p>
+<p style="left:232px;top:12px;letter-spacing:-.34em;opacity:.5;color:rgba(0,102,51,.6)">overlap</p>
+<p style="left:432px;top:12px;letter-spacing:-.34em;opacity:.5;will-change:transform">overlap</p>
+<p style="left:12px;top:92px;letter-spacing:-.34em;opacity:.7;transform:rotate(4deg)">overlap</p>
+<p style="left:232px;top:92px;letter-spacing:-.34em;opacity:.7;transform:scale(1.2)">overlap</p>
+<p style="left:432px;top:92px;letter-spacing:-.34em;opacity:.7;text-decoration:underline">overlap</p>
+<svg style="left:0;top:170px" width="640" height="80"><g opacity=".5"><text x="12" y="52" fill="#063" letter-spacing="-18">overlap</text></g><text x="232" y="52" fill="#063" opacity=".5" letter-spacing="-18">overlap</text><text x="432" y="52" fill="none" stroke="#063" stroke-width="5" opacity=".5" letter-spacing="-18">overlap</text></svg>
+<!-- Letters without a color count too: the gradient below them is no longer alone. -->
+<p style="left:12px;top:262px;width:180px;height:60px;opacity:.6;background:linear-gradient(90deg,#c33,#36c)"></p>
+<p style="left:212px;top:262px;width:180px;height:60px;opacity:.6;background:linear-gradient(90deg,#c33,#36c);color:transparent">words</p>
+<p style="left:412px;top:262px;width:180px;height:60px;opacity:.6;background:linear-gradient(90deg,#c33,#36c);color:transparent;transform:rotate(3deg)">words</p>
+<p style="left:12px;top:342px;width:180px;height:60px;opacity:.6;background:linear-gradient(90deg,#c33,#36c);transform:scale(.93)"></p>
+<p style="left:212px;top:342px;width:180px;height:60px;opacity:.6;background:linear-gradient(90deg,#c33,#36c);color:transparent;transform:scale(.93)">words</p>
+</div></body></html>

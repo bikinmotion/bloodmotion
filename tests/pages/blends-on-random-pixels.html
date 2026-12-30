@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- Every way to blend, on canvases and between layers, with random colors and opacities. The modes with one product round to the nearest, the others do not. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#000}
+#r{position:relative;width:512px;height:288px;overflow:hidden;background:#000}
+canvas{position:absolute}
+</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="1" data-width="512" data-height="288"></div><script>
+let seed = 7
+const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+// Colors that stay what they are when they are multiplied by their opacity and divided again. Where `opaque` says so nothing is see-through.
+const noise = opaque => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 32
+  const g = c.getContext('2d'), d = g.createImageData(64, 32)
+  for (let i = 0; i < 64 * 32; i++) {
+    const a = opaque(i % 64) ? 255 : 1 + Math.floor(random() * 254)
+    for (let k = 0; k < 3; k++) d.data[i * 4 + k] = Math.round(Math.floor(random() * (a + 1)) * 255 / a)
+    d.data[i * 4 + 3] = a
+  }
+  g.putImageData(d, 0, 0)
+  return c
+}
+const r = document.getElementById('r'), blends = ['multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']
+const at = (e, i) => { e.style.position = 'absolute'; e.style.left = 8 + i % 7 * 72 + 'px'; e.style.top = 8 + Math.floor(i / 7) * 40 + 'px'; r.append(e) };
+['source-over', 'source-in', 'source-out', 'source-atop', 'destination-over', 'destination-in', 'destination-out', 'destination-atop', 'lighter', 'copy', 'xor', ...blends].forEach((mode, i) => {
+  const c = noise(x => x % 32 < 16), s = noise(x => x < 32), g = c.getContext('2d')
+  g.globalCompositeOperation = mode; g.drawImage(s, 0, 0); at(c, i)
+});
+[...blends, 'plus-lighter'].forEach((mode, i) => {
+  const c = noise(x => x % 32 < 16), s = noise(x => x < 32), b = document.createElement('div')
+  b.style.isolation = 'isolate'; s.style.mixBlendMode = mode; b.append(c, s); at(b, i + 28)
+})
+</script></body></html>

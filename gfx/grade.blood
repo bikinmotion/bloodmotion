@@ -9,14 +9,20 @@ struct Grad {
     kind: GradKind
     /// Pixels to the gradient's unit space: x is t for Linear, the distance from the origin is t for Radial.
     inv: kilat.geom.Mat
+    /// What `inv` is made of (`map_from`): the way from the paint to pixels, and the points of the gradient.
+    mat: kilat.geom.Mat, at: [f32; 4]
     /// For Radial: t = distance * scale + bias. For TwoPoint: the inner radius, and how the circle moves and grows.
     scale: f32, bias: f32, dx: f32, dy: f32
     spread: Spread
     premul: bool
     opaque: bool
     fade: f32
+    /// Has a hard stop. The last digit decides on which side of it a pixel falls, so such a gradient is worked out from the corner of each tile, as in Chrome.
+    sharp: bool
     /// Where the tiles of the page begin (`tiles_for`), for what is drawn straight on it.
     tiles: Tiles
+    /// No gradient at all but one color that is brighter than its alpha allows. It has no grain.
+    bare: bool
     from: Vec<f32>
     coef: Vec<f32>
 }
@@ -25,7 +31,7 @@ fn Grad.color(g: Grad, s: Stop) -> [f32; 4] {
     let c = s.color
     let alpha = clamp01(c.a) * g.fade
     let a = if g.premul { alpha } else { 1.0 }
-    [clamp01(c.r) * a, clamp01(c.g) * a, clamp01(c.b) * a, alpha]
+    [c.r * a, c.g * a, c.b * a, alpha]
 }
 fn Grad.flat(mut g: Grad, from: f32, c: [f32; 4]) {
     g.from.push(from)
@@ -41,6 +47,7 @@ fn Grad.set_stops(mut g: Grad, stops: [Stop]) {
     for s in stops { if s.color.a < 1.0 { g.opaque = false } }
     g.flat(-std.f32.INFINITY, g.color(stops[0]))
     let at = stops[0].at
+    g.sharp = jumps(stops, g.spread)
     for i in 1..stops.len() {
         let next = std.f32.max(at, stops[i].at)
         if next > at {
@@ -57,30 +64,25 @@ fn Grad.set_stops(mut g: Grad, stops: [Stop]) {
     g.flat(at, g.color(stops[stops.len() - 1]))
 }
 
-fn Grad.blank(kind: GradKind, inv: kilat.geom.Mat, spread: Spread, premul: bool) -> Grad {
-    Grad { kind, inv, scale: 1.0, bias: 0.0, dx: 0.0, dy: 0.0, spread, premul, opaque: false, fade: 1.0, tiles: Tiles {}, from: [], coef: [] }
+fn Grad.blank(kind: GradKind, mat: kilat.geom.Mat, at: [f32; 4], spread: Spread, premul: bool) -> Grad {
+    Grad { kind, inv: mat, mat, at, scale: 1.0, bias: 0.0, dx: 0.0, dy: 0.0, spread, premul, opaque: false, fade: 1.0, sharp: false, tiles: Tiles {}, bare: false, from: [], coef: [] }
 }
 
-/// `inv` takes pixels to the paint's space.
-fn Grad.linear(x0: f32, y0: f32, x1: f32, y1: f32, inv: kilat.geom.Mat, spread: Spread, premul: bool) -> Grad {
-    let dx = x1 - x0
-    let dy = y1 - y0
-    // Hard stops often run through pixel centers, so this follows the steps of Skia to the last digit.
-    let k = 1.0 / std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 0.000001)
-    let (vx, vy) = (dx * k, dy * k)
-    let (a, c, e) = (vx * k, vy * k, ((-vy * y0 + (1.0 - vx) * x0) - x0) * k)
-    if !kilat.geom.Mat.affine(inv) { return Grad.blank(.Linear, kilat.geom.Mat.mul(kilat.geom.Mat { a, c, e, b: 0.0, d: 0.0, f: 0.0 }, inv), spread, premul) }
-    let (p, q): (f64, f64) = (a.to_f64(), c.to_f64())
-    Grad.blank(.Linear, kilat.geom.Mat {
-        a: (p * inv.a.to_f64() + q * inv.b.to_f64()).to_f32(), c: (p * inv.c.to_f64() + q * inv.d.to_f64()).to_f32()
-        e: (p * inv.e.to_f64() + q * inv.f.to_f64()).to_f32() + e, b: 0.0, d: 0.0, f: 0.0
-    }, spread, premul)
+/// Skia dims a color that is brighter than the screen by its alpha before it cuts it, so a byte may be larger than the alpha.
+fn Grad.glare(c: Color) -> Grad {
+    let g = Grad.blank(.Linear, kilat.geom.Mat { a: 0.0, d: 0.0 }, [0.0; 4], .Pad, true)
+    g.bare = true
+    g.flat(-std.f32.INFINITY, [clamp01(c.r * c.a), clamp01(c.g * c.a), clamp01(c.b * c.a), c.a])
+    g
 }
-fn Grad.radial(fx: f32, fy: f32, fr: f32, cx: f32, cy: f32, r: f32, inv: kilat.geom.Mat, spread: Spread, premul: bool) -> Grad {
+/// `mat` leads from the paint to pixels. There is no gradient when it flattens the plane.
+fn Grad.linear(x0: f32, y0: f32, x1: f32, y1: f32, mat: kilat.geom.Mat, spread: Spread, premul: bool) -> Option<Grad> {
+    Grad.blank(.Linear, mat, [x0, y0, x1, y1], spread, premul).placed()
+}
+fn Grad.radial(fx: f32, fy: f32, fr: f32, cx: f32, cy: f32, r: f32, mat: kilat.geom.Mat, spread: Spread, premul: bool) -> Option<Grad> {
     let k = 1.0 / std.f32.max(std.f32.max(r, fr), 0.000001)
-    let unit = kilat.geom.Mat { a: k, d: k, e: -fx * k, f: -fy * k }
     let same = hypot(fx - cx, fy - cy) < 0.00001
-    let g = Grad.blank(if same { .Radial } else { .TwoPoint }, kilat.geom.Mat.mul(unit, inv), spread, premul)
+    let g = Grad.blank(if same { .Radial } else { .TwoPoint }, mat, [fx, fy, k, 0.0], spread, premul)
     if same {
         let d = if r != fr { r - fr } else { 0.000001 }
         g.scale = std.f32.max(r, fr) / d
@@ -91,16 +93,40 @@ fn Grad.radial(fx: f32, fy: f32, fr: f32, cx: f32, cy: f32, r: f32, inv: kilat.g
         g.dx = (cx - fx) * k
         g.dy = (cy - fy) * k
     }
-    g
+    g.placed()
+}
+fn Grad.conic(cx: f32, cy: f32, from: f32, mat: kilat.geom.Mat, spread: Spread, premul: bool) -> Option<Grad> {
+    Grad.blank(.Conic, mat, [cx, cy, from, 0.0], spread, premul).placed()
+}
+fn Grad.placed(move g: Grad) -> Option<Grad> {
+    let g = move g
+    g.inv = g.map_from(0.0, 0.0)?
+    .Some(move g)
 }
 /// Skia takes a sine or cosine next to zero for zero.
 fn snapped(v: f32) -> f32 { if std.f32.abs(v) <= 0.00024414062 { 0.0 } else { v } }
-/// `mat` leads from the gradient to pixels. In the steps of Skia, which decide on which side of a hard stop a point of the diagonal falls: turn around the center, invert the whole, then move the center to zero.
-fn Grad.conic(cx: f32, cy: f32, from: f32, mat: kilat.geom.Mat, spread: Spread, premul: bool) -> Option<Grad> {
-    let (s, c) = (snapped(std.f32.sin(from)), snapped(std.f32.cos(from)))
-    let round = kilat.geom.Mat { a: c, c: -s, e: s * cy + (1.0 - c) * cx, b: s, d: c, f: -s * cx + (1.0 - c) * cy }
-    let inv = kilat.geom.Mat.invert(kilat.geom.Mat.mul(mat, round))?
-    .Some(Grad.blank(.Conic, kilat.geom.Mat.mul(kilat.geom.Mat.shift(-cx, -cy), inv), spread, premul))
+/// The way from pixels, counted from (x, y) on, to the gradient's unit space. Hard stops often run through the centers of pixels, so this follows the steps of Skia to the last digit.
+fn Grad.map_from(g: Grad, x: f32, y: f32) -> Option<kilat.geom.Mat> {
+    let mat = kilat.geom.Mat.mul(kilat.geom.Mat.shift(-x, -y), g.mat)
+    let (px, py, qx, qy) = (g.at[0], g.at[1], g.at[2], g.at[3])
+    if g.kind == .Conic {
+        // Turn around the center, invert the whole, then move the center to zero.
+        let (s, c) = (snapped(std.f32.sin(qx)), snapped(std.f32.cos(qx)))
+        let round = kilat.geom.Mat { a: c, c: -s, e: s * py + (1.0 - c) * px, b: s, d: c, f: -s * px + (1.0 - c) * py }
+        return .Some(kilat.geom.Mat.mul(kilat.geom.Mat.shift(-px, -py), kilat.geom.Mat.invert(kilat.geom.Mat.mul(mat, round))?))
+    }
+    let inv = kilat.geom.Mat.invert(mat)?
+    if g.kind != .Linear { return .Some(kilat.geom.Mat.mul(kilat.geom.Mat { a: qx, d: qx, e: -px * qx, f: -py * qx }, inv)) }
+    let (dx, dy) = (qx - px, qy - py)
+    let k = 1.0 / std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 0.000001)
+    let (vx, vy) = (dx * k, dy * k)
+    let (a, c, e) = (vx * k, vy * k, ((-vy * py + (1.0 - vx) * px) - px) * k)
+    if !kilat.geom.Mat.affine(inv) { return .Some(kilat.geom.Mat.mul(kilat.geom.Mat { a, c, e, b: 0.0, d: 0.0, f: 0.0 }, inv)) }
+    let (p, q): (f64, f64) = (a.to_f64(), c.to_f64())
+    .Some(kilat.geom.Mat {
+        a: (p * inv.a.to_f64() + q * inv.b.to_f64()).to_f32(), c: (p * inv.c.to_f64() + q * inv.d.to_f64()).to_f32()
+        e: (p * inv.e.to_f64() + q * inv.f.to_f64()).to_f32() + e, b: 0.0, d: 0.0, f: 0.0
+    })
 }
 
 @inline(always) fn f8(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
@@ -142,8 +168,7 @@ fn two_point(g: Grad, x: f32, y: f32) -> f32 {
     if g.bias + lo * g.scale >= 0.0 { lo } else { std.f32.NAN }
 }
 
-@inline(always) fn Grad.t8(g: Grad, px: simd<f32, 8>, py: f32) -> simd<f32, 8> {
-    let m = g.inv
+@inline(always) fn Grad.t8(g: Grad, m: kilat.geom.Mat, px: simd<f32, 8>, py: f32) -> simd<f32, 8> {
     let x = std.simd.f32x8.fma(px, f8(m.a), std.simd.f32x8.fma(f8(py), f8(m.c), f8(m.e)))
     let y = std.simd.f32x8.fma(px, f8(m.b), std.simd.f32x8.fma(f8(py), f8(m.d), f8(m.f)))
     if m.g != 0.0 || m.h != 0.0 {
@@ -217,54 +242,169 @@ fn apart(long: u32, other: u32) -> i32 {
     let size: u32 = if other < 256 { 512 } else { 256 }
     if long <= size { 0 } else { size.to_i32() - 2 }
 }
-@derive(Copy)
+@derive(Copy, Eq)
 struct Tiles {
     x: i32 = 0, y: i32 = 0
-    /// Belongs to a page, and not to a canvas or a picture.
+    /// Belongs to a page or a layer of it, and not to a canvas or a picture.
     page: bool = false
-    /// From pixels of a surface to pixels of the page.
-    dx: i32 = 0, dy: i32 = 0
-    /// What a filter works on has a surface of its own in each tile. It begins a pixel before the content, or before what the filter needs of the tile and of the clip around it (`cut`), whichever comes later.
-    inner: bool = false, left: i32 = 0, top: i32 = 0, more_x: i32 = 0, more_y: i32 = 0, cut_x: i32 = 0, cut_y: i32 = 0
+    /// These lead from a pixel of the surface to one of the page or layer that the tiles belong to.
+    left: i32 = 0, top: i32 = 0
+    /// What a filter works on has a surface of its own in each tile. It begins a pixel before the content (`first`), or before what the filter needs (`more`) of the tile and of the clip around it (`cut`), whichever comes later.
+    inner: bool = false, first: [i32; 2] = [0, 0], more: [i32; 2] = [0, 0], cut: [i32; 2] = [0, 0]
+    /// Where the group begins that is being painted, and the one around it. `lone` has a bit for each tile in which the group is left out.
+    from: [i32; 2] = [BEFORE_ALL, BEFORE_ALL], over: [i32; 2] = [BEFORE_ALL, BEFORE_ALL], lone: [u64; 4] = [0, 0, 0, 0]
 }
+/// Before every pixel.
+const BEFORE_ALL: i32 = -1000000000
+/// The tile with the pixel `v` of the page, when tiles are `step` apart.
 @inline(always) fn tile_of(v: i32, step: i32) -> i32 { if step == 0 { 0 } else { std.num.max(v - 1, 0) / step } }
-/// Where the pattern begins for the tile `k`, in pixels of the page.
+/// Where the surface for the tile `k` begins, in pixels of the page.
 @inline(always) fn start_of(k: i32, step: i32, inner: bool, first: i32, more: i32, cut: i32) -> i32 { if inner { std.num.max(first, (if step == 0 { cut } else { std.num.max(k * step, cut) }) - more) - 1 } else { k * step } }
+/// Where the pattern begins in the tile (i, j), in pixels of the surface: at its corner, or where the group begins.
+@inline(always) fn Tiles.start(t: Tiles, i: i32, j: i32) -> [i32; 2] {
+    let x = start_of(i, t.x, t.inner, t.first[0] + t.left, t.more[0], t.cut[0]) - t.left
+    let y = start_of(j, t.y, t.inner, t.first[1] + t.top, t.more[1], t.cut[1]) - t.top
+    if t.from[0] == BEFORE_ALL && t.from[1] == BEFORE_ALL { return [x, y] }
+    let at = if t.lone[((j & 15) / 4).to_u64()] >> ((j & 3) * 16 + (i & 15)).to_u64() & 1 == 1 { t.over } else { t.from }
+    [std.num.max(x, at[0]), std.num.max(y, at[1])]
+}
+/// The tiles in which nothing but a single shape of a group is found. Chrome leaves out what a tile does not touch, and draws a shape that remains alone without the group.
+fn Tiles.lone_in(t: Tiles, parts: [Part], mat: kilat.geom.Mat) -> [u64; 4] {
+    let count: Vec<u8> = Vec.filled<u8>(256, 0)
+    for q in parts {
+        let r = pixels_of(q.x0, q.y0, q.x1, q.y1, mat)
+        let (a, b) = t.rows_of(r.x0 + t.left, r.x1 + t.left, t.x)
+        let (c, d) = t.rows_of(r.y0 + t.top, r.y1 + t.top, t.y)
+        for j in c..d { for i in a..b { let k = (j * 16 + i).to_u64(); if count[k] < 2 { count[k] += if q.lone { 1u8 } else { 2u8 } } } }
+    }
+    let all: [u64; 4] = [0, 0, 0, 0]
+    for k in 0..256u64 { if count[k] == 1 { all[k / 64] = all[k / 64] | 1u64 << (k % 64) } }
+    all
+}
+/// The tiles that the pixels `from` to `to` touch along one side. A tile is two pixels wider than the way to the next one, and asks for one more on either side.
+priv fn Tiles.rows_of(t: Tiles, from: i32, to: i32, step: i32) -> (i32, i32) {
+    if step == 0 { return (0, 1) }
+    let first = if from < step + 3 { 0 } else { (from - 3) / step }
+    (first, std.num.min(std.num.max(to, 0) / step + 1, 16))
+}
+/// Some tiles of a page: those in which a group is left out.
+struct Cells { tiles: Tiles, bits: [u64; 4] }
+fn Cells.has(q: Cells, i: i32, j: i32) -> bool { i < 16 && j < 16 && q.bits[(j / 4).to_u64()] >> ((j & 3) * 16 + i).to_u64() & 1 == 1 }
+/// The tile of a pixel of the surface, across or down.
+@inline(always) fn Cells.across(q: Cells, x: i32) -> i32 { tile_of(x + q.tiles.left, q.tiles.x) }
+@inline(always) fn Cells.down(q: Cells, y: i32) -> i32 { tile_of(y + q.tiles.top, q.tiles.y) }
+/// Whether all of an area lies in these tiles (`all`), or none of it.
+fn Cells.only(q: Cells, r: Area, all: bool) -> bool {
+    for j in q.down(r.y0)..=q.down(r.y1 - 1) { for i in q.across(r.x0)..=q.across(r.x1 - 1) { if q.has(i, j) != all { return false } } }
+    true
+}
+/// The box around these tiles, in pixels of the surface.
+fn Cells.box(q: Cells) -> Area {
+    let a = NOWHERE
+    for j in 0i32..16 { for i in 0i32..16 { if q.has(i, j) {
+        let (x0, x1) = span_of(i, q.tiles.x, q.tiles.left)
+        let (y0, y1) = span_of(j, q.tiles.y, q.tiles.top)
+        a = a.join(Area { x0, y0, x1, y1 })
+    } } }
+    a
+}
+/// The pixels of a tile along one side, of a surface that begins `before` pixels into the page. The first tile has one more than the others.
+fn span_of(k: i32, step: i32, before: i32) -> (i32, i32) {
+    if step == 0 { return (-WIDE, WIDE) }
+    ((if k == 0 { 0 } else { k * step + 1 }) - before, (k + 1) * step + 1 - before)
+}
+fn scan_cells(q: Cells, at: Area, mut c: Cover) {
+    c.reset(at)
+    for y in at.y0..at.y1 {
+        c.start_row()
+        let j = q.down(y)
+        let x = at.x0
+        while x < at.x1 {
+            let i = q.across(x)
+            let (_, end) = span_of(i, q.tiles.x, q.tiles.left)
+            let to = std.num.min(end, at.x1)
+            c.add(x, to, if q.has(i, j) { 255 } else { 0 })
+            x = to
+        }
+    }
+}
+/// Is this a gradient, and does it have a hard stop?
+pub fn Paint.runs(p: Paint) -> (bool, bool) {
+    match p {
+        .Linear { stops, spread, .. } => (true, jumps(stops, spread))
+        .Radial { stops, spread, .. } => (true, jumps(stops, spread))
+        .Conic { stops, spread, .. } => (true, jumps(stops, spread))
+        _ => (false, false)
+    }
+}
+fn jumps(stops: [Stop], spread: Spread) -> bool {
+    if stops.len() < 2 { return false }
+    if spread == .Repeat && stops[0].color != stops[stops.len() - 1].color { return true }
+    for i in 1..stops.len() { if stops[i].at <= stops[i - 1].at && stops[i].color != stops[i - 1].color { return true } }
+    false
+}
+/// Do gradients look the same on both? Where one tile holds all, its corner only counts for hard stops, and for others the place in the pattern of eight pixels.
+pub fn Grid.alike(a: Grid, b: Grid, sharp: bool) -> bool {
+    let (p, q) = (a.tiles(), b.tiles())
+    let (x, y) = (p.left - q.left, p.top - q.top)
+    p.x == q.x && p.y == q.y && (x == 0 || !sharp && p.x == 0 && x & 7 == 0) && (y == 0 || !sharp && p.y == 0 && y & 7 == 0)
+}
+fn Grid.tiles(g: Grid) -> Tiles { Tiles { left: g.x, top: g.y, ..tiles_for(g.w, g.h) } }
+/// How the pixels of one tile lead to the gradient. They are counted from its corner, and `end` is the first pixel past it.
+struct Near { map: kilat.geom.Mat, x: i32, y: i32, end: i32 }
+fn Grad.near(g: Grad, x: i32, y: i32) -> Near {
+    if !g.sharp { return Near { map: g.inv, x: 0, y: 0, end: 0x7fffffffi32 } }
+    let t = g.tiles
+    let i = tile_of(x + t.left, t.x)
+    let at = t.start(i, tile_of(y + t.top, t.y))
+    Near { map: g.map_from(at[0].to_f32(), at[1].to_f32()) ?? g.inv, x: at[0], y: at[1], end: if t.x == 0 { 0x7fffffffi32 } else { (i + 1) * t.x + 1 - t.left } }
+}
+/// Where the eight pixels from (x, y) stand in the gradient.
+@inline(always) fn Grad.stand8(g: Grad, x: i32, y: i32, mut n: Near) -> simd<f32, 8> {
+    if x >= n.end { n = g.near(x, y) }
+    let ramp = std.simd.f32x8.from_array([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
+    let t = g.t8(n.map, f8((x - n.x).to_f32()) + ramp, (y - n.y).to_f32() + 0.5)
+    if x < n.end - 7 { return spread8(g.spread, t) }
+    let m = g.near(n.end, y)
+    let u = g.t8(m.map, f8((x - m.x).to_f32()) + ramp, (y - m.y).to_f32() + 0.5)
+    spread8(g.spread, std.simd.f32x8.select(ramp < f8((n.end - x).to_f32()), t, u))
+}
+fn Grad.grain(g: Grad, x: i32, y: i32) -> (simd<f32, 8>, i32) { if g.bare { (f8(0.0), 0x7fffffffi32) } else { tiled8(g.tiles, x, y) } }
 /// The steps for eight pixels from (x, y) on a page with such tiles, and the first x that needs other ones. The pattern begins anew with each tile.
 fn tiled8(tiles: Tiles, x: i32, y: i32) -> (simd<f32, 8>, i32) {
-    let (p, q) = (tiles.x, tiles.y)
-    let (h, i) = (x + tiles.dx, y + tiles.dy)
-    let v = (i - start_of(tile_of(i, q), q, tiles.inner, tiles.top + tiles.dy, tiles.more_y, tiles.cut_y)) & 7
-    let (a, b) = (tile_of(h, p), tile_of(h + 7, p))
-    let one = dither8((h - start_of(a, p, tiles.inner, tiles.left + tiles.dx, tiles.more_x, tiles.cut_x)) & 7, v)
-    if p == 0 { return (one, 0x7fffffffi32) }
-    let edge = a * p + p + 1 - tiles.dx
-    if a == b { return (one, edge) }
-    let (o, two) = (std.simd.f32x8.to_array(one), std.simd.f32x8.to_array(dither8((h - start_of(b, p, tiles.inner, tiles.left + tiles.dx, tiles.more_x, tiles.cut_x)) & 7, v)))
+    let (i, j) = (tile_of(x + tiles.left, tiles.x), tile_of(y + tiles.top, tiles.y))
+    let at = tiles.start(i, j)
+    let one = dither8((x - at[0]) & 7, (y - at[1]) & 7)
+    if tiles.x == 0 { return (one, 0x7fffffffi32) }
+    let edge = (i + 1) * tiles.x + 1 - tiles.left
+    if x + 7 < edge { return (one, edge) }
+    let to = tiles.start(i + 1, j)
+    let (o, two) = (std.simd.f32x8.to_array(one), std.simd.f32x8.to_array(dither8((x - to[0]) & 7, (y - to[1]) & 7)))
     for i in 0..8u64 { if x + i.to_i32() >= edge { o[i] = two[i] } }
     (std.simd.f32x8.from_array(o), x)
 }
 /// Eight dithered colors, premultiplied, from (x, y).
-@inline(always) fn Grad.colors(g: Grad, x: i32, y: i32, mut hint: u64) -> (simd<f32, 8>, simd<f32, 8>, simd<f32, 8>, simd<f32, 8>) {
-    let ramp = std.simd.f32x8.from_array([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
-    let t = spread8(g.spread, g.t8(f8(x.to_f32()) + ramp, y.to_f32() + 0.5))
+@inline(always) fn Grad.colors(g: Grad, x: i32, y: i32, mut near: Near, mut hint: u64) -> (simd<f32, 8>, simd<f32, 8>, simd<f32, 8>, simd<f32, 8>) {
+    let t = g.stand8(x, y, mut near)
     hint = g.find(std.simd.f32x8.lane(t, 0), hint)
     let to = if hint + 1 < g.from.len() { g.from[hint + 1] } else { std.f32.INFINITY }
     let one = std.simd.boolx8.all((t >= f8(g.from[hint])) & (t < f8(to)))
     let (r, gr, b, a) = if one { g.piece(hint, t) } else { g.mixed(t, hint) }
-    let k = tiled8(g.tiles, x, y).0
+    let k = g.grain(x, y).0
     let zero = f8(0.0)
+    let top = std.simd.f32x8.max(a, f8(if g.bare { 1.0 } else { 0.0 }))
     if !g.premul { r = r * a; gr = gr * a; b = b * a }
-    (std.simd.f32x8.max(zero, std.simd.f32x8.min(r + k, a)), std.simd.f32x8.max(zero, std.simd.f32x8.min(gr + k, a)), std.simd.f32x8.max(zero, std.simd.f32x8.min(b + k, a)), a)
+    (std.simd.f32x8.max(zero, std.simd.f32x8.min(r + k, top)), std.simd.f32x8.max(zero, std.simd.f32x8.min(gr + k, top)), std.simd.f32x8.max(zero, std.simd.f32x8.min(b + k, top)), a)
 }
 @inline(always) fn unorm8(v: simd<f32, 8>) -> simd<u32, 8> { round8(std.simd.f32x8.min(v, f8(1.0)) * f8(255.0)) }
 
 /// Writes the colors of `n` pixels from (x, y), rounded up to whole eights.
 fn Grad.row(g: Grad, x: i32, y: i32, n: u64, mut out: [u8]) {
     let hint: u64 = 0
+    let near = g.near(x, y)
     let i: u64 = 0
     while i < n {
-        let (r, gr, b, a) = g.colors(x + i.to_i32(), y, mut hint)
+        let (r, gr, b, a) = g.colors(x + i.to_i32(), y, mut near, mut hint)
         std.simd.u32x8.store(unorm8(r) | (unorm8(gr) << w32(8)) | (unorm8(b) << w32(16)) | (unorm8(a) << w32(24)), mut out, i * 4)
         i += 8
     }
@@ -273,7 +413,7 @@ fn Grad.row(g: Grad, x: i32, y: i32, n: u64, mut out: [u8]) {
 fn Grad.over(g: Grad, x: i32, y: i32, n: u64, v: u32, mask: [u8], mat: u64, mut d: [u8], at: u64) {
     let (from, to) = g.shown(x, y, n)
     if from >= to { return }
-    let plain = g.inv.g == 0.0 && g.inv.h == 0.0 && g.spread == .Pad
+    let plain = g.inv.g == 0.0 && g.inv.h == 0.0 && g.spread == .Pad && !g.sharp
     if plain && g.kind == .Radial { g.lay(.Radial, true, x, y, from, to, v, mask, mat, mut d, at) }
     else if plain && g.kind == .Linear { g.lay(.Linear, true, x, y, from, to, v, mask, mat, mut d, at) }
     else { g.lay(g.kind, false, x, y, from, to, v, mask, mat, mut d, at) }
@@ -329,7 +469,7 @@ fn Grad.shown(g: Grad, x: i32, y: i32, n: u64) -> (u64, u64) {
     let from = if i > 0.0 { i.to_u64() / 8 * 8 } else { 0 }
     (from, if e < n.to_f64() { std.num.min(n, (e.to_u64() / 8 + 1) * 8) } else { n })
 }
-/// `over` for pixels `from` to `n`, with `kind` known where it is built. `plain` says that nothing repeats and no perspective is in play.
+/// `over` for pixels `from` to `n`, with `kind` known where it is built. `plain` says that nothing repeats, no stop is hard and no perspective is in play.
 @inline(always) fn Grad.lay(g: Grad, kind: GradKind, plain: bool, x: i32, y: i32, from: u64, n: u64, v: u32, mask: [u8], mat: u64, mut d: [u8], at: u64) {
     let share = f8(1.0 / 255.0)
     let low = w32(255)
@@ -342,7 +482,8 @@ fn Grad.shown(g: Grad, x: i32, y: i32, n: u64) -> (u64, u64) {
     let my = std.simd.f32x8.fma(f8(py), f8(m.d), f8(m.f))
     let (scale, bias) = (f8(g.scale), f8(g.bias))
     // The pattern repeats after eight pixels, so one step serves a whole row, or on the page all of it that lies in one tile.
-    let (k, edge) = tiled8(g.tiles, x + from.to_i32(), y)
+    let (k, edge) = g.grain(x + from.to_i32(), y)
+    let cap = f8(if g.bare { 1.0 } else { 0.0 })
     let premul = g.premul
     let solid = g.opaque && v == 255
     // One t for the row makes one set of eight colors.
@@ -356,18 +497,19 @@ fn Grad.shown(g: Grad, x: i32, y: i32, n: u64) -> (u64, u64) {
     let clear = false
     let ready = false
     let (r, gr, b, a) = (zero, zero, zero, zero)
+    let near = g.near(x + from.to_i32(), y)
     let i = from
     while i < n {
-        if x + i.to_i32() + 7 >= edge { let (p, q) = tiled8(g.tiles, x + i.to_i32(), y); k = p; edge = q; ready = false }
+        if x + i.to_i32() + 7 >= edge { let (p, q) = g.grain(x + i.to_i32(), y); k = p; edge = q; ready = false }
         if !(still && ready) {
-            let px = f8((x + i.to_i32()).to_f32()) + ramp
             let t = if plain {
+                let px = f8((x + i.to_i32()).to_f32()) + ramp
                 let u = std.simd.f32x8.fma(px, ma, mx)
                 if kind == .Linear { u } else {
                     let w = std.simd.f32x8.fma(px, mb, my)
                     std.simd.f32x8.fma(std.simd.f32x8.sqrt(u * u + w * w), scale, bias)
                 }
-            } else { spread8(g.spread, g.t8(px, py)) }
+            } else { g.stand8(x + i.to_i32(), y, mut near) }
             let one = std.simd.boolx8.all((t >= lo) & (t < hi))
             if !one {
                 hint = g.find(std.simd.f32x8.lane(t, 0), hint)
@@ -392,9 +534,10 @@ fn Grad.shown(g: Grad, x: i32, y: i32, n: u64) -> (u64, u64) {
                     r = p; gr = q; b = s; a = w
                 }
                 if !premul { r = r * a; gr = gr * a; b = b * a }
-                r = std.simd.f32x8.max(zero, std.simd.f32x8.min(r + k, a))
-                gr = std.simd.f32x8.max(zero, std.simd.f32x8.min(gr + k, a))
-                b = std.simd.f32x8.max(zero, std.simd.f32x8.min(b + k, a))
+                let top = std.simd.f32x8.max(a, cap)
+                r = std.simd.f32x8.max(zero, std.simd.f32x8.min(r + k, top))
+                gr = std.simd.f32x8.max(zero, std.simd.f32x8.min(gr + k, top))
+                b = std.simd.f32x8.max(zero, std.simd.f32x8.min(b + k, top))
                 ready = (one && flat) || still
             }
             if one && clear {
@@ -464,7 +607,7 @@ test "the pattern of a gradient begins with the surface of its tile" {
     assert start_of(1, 254, true, 203, 16, 0) == 237 && start_of(1, 254, true, 364, 0, 371) == 370 && start_of(0, 0, true, 364, 2, 371) == 368
 }
 test "a linear gradient runs between its ends and holds beyond them" {
-    let g = Grad.linear(10.0, 0.0, 110.0, 0.0, kilat.geom.Mat.id(), .Pad, true)
+    let .Some(g) = Grad.linear(10.0, 0.0, 110.0, 0.0, kilat.geom.Mat.id(), .Pad, true) else { assert false; return }
     g.set_stops(test_stops())
     assert test_grad(g, 0, 0) == 0xff000000 && test_grad(g, 150, 0) == 0xff0000ff && test_grad(g, 60, 5) == 0xff000081
 }
@@ -474,7 +617,7 @@ test "a conic gradient starts at the top and goes clockwise" {
     assert test_grad(g, 50, 0) & 255 < 3 && test_grad(g, 99, 50) & 255 == 64 && test_grad(g, 49, 0) & 255 > 252
 }
 test "circles of one size away from each other leave the rest empty" {
-    let g = Grad.radial(20.0, 50.0, 10.0, 80.0, 50.0, 10.0, kilat.geom.Mat.id(), .Pad, true)
+    let .Some(g) = Grad.radial(20.0, 50.0, 10.0, 80.0, 50.0, 10.0, kilat.geom.Mat.id(), .Pad, true) else { assert false; return }
     g.set_stops(test_stops())
     assert test_grad(g, 50, 10) == 0 && test_grad(g, 85, 50) == 0xff0000ff && test_grad(g, 50, 50) != 0
 }
@@ -485,7 +628,7 @@ test "the empty ends of a gradient are left out without a trace" {
     let less: u64 = 0
     for kind in 0..3 {
         for m in [kilat.geom.Mat.id(), turned] {
-            let g = if kind == 0 { Grad.linear(20.0, 5.0, 160.0, 40.0, m, .Pad, true) } else if kind == 1 { Grad.linear(170.0, 0.0, 30.0, 0.0, m, .Pad, true) } else { Grad.radial(90.0, 30.0, 0.0, 90.0, 30.0, 60.0, m, .Pad, true) }
+            let .Some(g) = if kind == 0 { Grad.linear(20.0, 5.0, 160.0, 40.0, m, .Pad, true) } else if kind == 1 { Grad.linear(170.0, 0.0, 30.0, 0.0, m, .Pad, true) } else { Grad.radial(90.0, 30.0, 0.0, 90.0, 30.0, 60.0, m, .Pad, true) } else { assert false; return }
             g.set_stops(stops)
             for y in [-90i32, 0, 17, 60, 88, 89, 90, 91, 140] {
                 let a: Vec<u8> = Vec.filled<u8>(203 * 4 + PAD, 90)
@@ -501,4 +644,28 @@ test "the empty ends of a gradient are left out without a trace" {
         }
     }
     assert less > 1000
+}
+fn test_part(r: RRect) -> Part { Part { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h, lone: true } }
+fn test_drawn(move ops: Vec<Op>) -> Vec<u8> needs { std.tasks.Tasks } {
+    let (r, px): (Raster, Vec<u8>) = (Raster.new(), [])
+    r.render(Scene { ops }, 600, 600, Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, mut px)
+    px
+}
+test "a shape that is alone in a tile fades without its group" {
+    provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (big, small) = (RRect { x: 0.0, y: 0.0, w: 600.0, h: 600.0 }, RRect { x: 300.0, y: 40.0, w: 100.0, h: 60.0 })
+        let ground: Op = .Box { rect: big, mat: kilat.geom.Mat.id(), paint: .Solid { color: Color { r: 0.3, g: 0.55, b: 0.8, a: 1.0 } } }
+        let mark: Op = .Box { rect: small, mat: kilat.geom.Mat.id(), paint: .Solid { color: Color { r: 0.9, g: 0.2, b: 0.4, a: 1.0 } } }
+        let group = Layer { opacity: 0.07, within: big }
+        let split = test_drawn([.Push { layer: Layer { starts: true, parts: [test_part(big), test_part(small)], ..group.clone() } }, ground.clone(), mark.clone(), .Pop])
+        let whole = test_drawn([.Push { layer: group.clone() }, ground.clone(), mark.clone(), .Pop])
+        let alone = test_drawn([.Push { layer: group.clone() }, ground.clone(), .Pop])
+        // Only the second tile across the top holds both.
+        let same = true
+        for y in 0..600u64 { for x in 0..600u64 {
+            let (at, both) = ((y * 600 + x) * 4, x >= 255 && x < 509 && y < 255)
+            for c in at..at + 4 { if split[c] != (if both { whole[c] } else { alone[c] }) { same = false } }
+        } }
+        assert same && whole != split && split != alone
+    }
 }

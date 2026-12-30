@@ -6,11 +6,23 @@ const G = globalThis, R = G.__host; delete G.__host;
 const SET = G.__kilat_set || {}; delete G.__kilat_set;
 const MAKE=1, TEXT=2, INSERT=3, DETACH=4, ATTR=5, SETATTR=6, DROPATTR=7, KIND=8, LINK=9, GETTEXT=10, SETTEXT=11, HTML=12, SETHTML=13, OUTER=14, SELECT=15, MATCHES=16,
   SETSTYLE=17, GETSTYLE=18, CSSTEXT=19, COMPUTED=20, RECT=21, SIZES=22, CLONE=23, BYID=24, ATTRS=25, BBOX=26, LENGTH=27, POINT=28, CTM=29, CANVAS=30, DRAW=31, MEASURE=32, LOG=33,
-  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, WEBGPU=70, WEBGPU_JS=71, BARE=72, PRINTS=73, STAND=74, KEEPSAKE=75, FILE=90;
+  VIEW=34, PICTURE=35, PARSE=36, READ=37, PIXELS=38, PUTPIXELS=39, STYLES=40, INSIDE=41, TAG=42, SUPPORTS=43, FILM=45, PATHAT=44, WEBGL=46, WEBGL_JS=47, GRADING=48, READBYTES=49, KEEPBYTES=50, MOTION=51, KEYS=52, HIT=53, HITSVG=54, COLOR=55, LETTERS=56, SHADOW=57, SINCE=58, SCROLLAT=59, SCROLLTO=60, AHEAD=61, VEIL=62, PASS=63, MOVERS=64, WEBGPU=70, WEBGPU_JS=71, BARE=72, PRINTS=73, STAND=74, KEEPSAKE=75, FILE=90;
+// Chrome writes the money of these countries without hundredths. The tables of this engine's scripts have two digits for them.
+{
+  const WHOLE = new Set('AFN ALL COP HUF IDR IQD IRR KPW LAK LBP MGA MMK PKR RSD SLL SOS SYP YER'.split(' ')), Own = Intl.NumberFormat;
+  const whole = o => {
+    if (!o || o.style !== 'currency' || !WHOLE.has(String(o.currency).toUpperCase()) || (o.notation ?? 'standard') !== 'standard' || o.minimumSignificantDigits !== undefined || o.maximumSignificantDigits !== undefined) return o;
+    const least = o.minimumFractionDigits, most = o.maximumFractionDigits;
+    return Object.assign(Object.create(o), { minimumFractionDigits: least ?? 0, maximumFractionDigits: most ?? least ?? 0 });
+  };
+  const Format = new Proxy(Own, { construct: (t, [l, o], as) => Reflect.construct(t, [l, whole(o)], as === Format ? t : as), apply: (t, me, [l, o]) => Reflect.apply(t, me, [l, whole(o)]) });
+  Object.defineProperty(Own.prototype, 'constructor', { value: Format, writable: true, configurable: true }); Object.defineProperty(Intl, 'NumberFormat', { value: Format, writable: true, configurable: true });
+  for (const P of [Number.prototype, BigInt.prototype]) { const own = P.toLocaleString; Object.defineProperty(P, 'toLocaleString', { value: { toLocaleString(l, o) { return own.call(this, l, whole(o)); } }.toLocaleString, writable: true, configurable: true }); }
+}
 // Many scripts ask the same things over and over. An answer holds until a call that may change it: `world` counts all of those, `shape` the ones that move
 // nodes or texts, and `marks` those and changes of attributes that a kept selector names.
-const CALM = new Uint8Array(96); for (const k of [MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT, WEBGPU_JS, BARE, PRINTS, KEEPSAKE]) CALM[k] = 1;
-for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, WEBGPU, KEEPBYTES, MOTION, KEYS, SCROLLTO, STAND]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
+const CALM = new Uint8Array(96); for (const k of [MOVERS, MAKE, TEXT, ATTR, KIND, LINK, GETTEXT, HTML, OUTER, SELECT, MATCHES, GETSTYLE, COMPUTED, RECT, SIZES, CLONE, BYID, ATTRS, BBOX, LENGTH, POINT, CTM, DRAW, MEASURE, LOG, VIEW, PARSE, READ, PIXELS, PUTPIXELS, INSIDE, TAG, SUPPORTS, PATHAT, WEBGL_JS, GRADING, READBYTES, HIT, HITSVG, COLOR, LETTERS, SINCE, SCROLLAT, WEBGPU_JS, BARE, PRINTS, KEEPSAKE]) CALM[k] = 1;
+for (const k of [SETSTYLE, CSSTEXT, CANVAS, PICTURE, STYLES, FILM, WEBGL, WEBGPU, KEEPBYTES, MOTION, KEYS, SCROLLTO, PASS, STAND]) CALM[k] = 2; CALM[SETATTR] = CALM[DROPATTR] = 3;
 let world = 0, shape = 0, marks = 0; const named = new Set(['id', 'data-start', 'data-duration', 'data-end', 'data-playback-start', 'data-media-start', 'data-playback-rate']), seen = new Map();
 // Time alone changes what is computed (`world`), but neither the tree (`shape`) nor what selectors find (`marks`).
 const anew = () => { world++; shape++; marks++; };
@@ -28,9 +40,9 @@ const since = (deep, el, p) => {
   if (a[1]) sheets++; else for (let i = 2; i < a.length; i++) { const e = seen.get(a[i]); if (e) e._css = undefined; }
   return laid;
 };
-const BOXED = /^(width|height|top|right|bottom|left|transform|transform-origin|perspective-origin|margin.*|padding.*|inset.*|inline-size|block-size|grid-template.*|min-width|min-height)$/, PASSED = /^(--|font|text-align|text-transform|white-space|list-style|direction$|cursor$|pointer-events$|paint-order$|stroke-line|text-anchor$)/, sorts = new Map();
-// 0: only the engine knows, 1: from the style alone, 2: from the layout too.
-const sortOf = p => { let v = sorts.get(p); if (v === undefined) sorts.set(p, v = PASSED.test(p) ? 0 : BOXED.test(p) ? 2 : 1); return v; };
+const BOXED = /^(width|height|top|right|bottom|left|transform|transform-origin|perspective-origin|margin.*|padding.*|inset.*|inline-size|block-size|grid-template.*|min-width|min-height)$/, STYLED = /^(color|visibility|letter-spacing|word-spacing|line-height|text-shadow|text-indent|fill|stroke|(fill|stroke)-opacity|stroke-(width|miterlimit|dash.*)|-webkit-text-(fill|stroke).*)$/, sorts = new Map();
+// 0: only the engine knows, such as what is handed down and not kept with each element, 1: from the style alone, 2: from the layout too.
+const sortOf = p => { let v = sorts.get(p); if (v === undefined) sorts.set(p, v = p.startsWith('--') || (listing()[2].has(p) && !STYLED.test(p)) ? 0 : BOXED.test(p) ? 2 : 1); return v; };
 // Which selectors can be kept: only those that look at names, classes and attributes, and not at inline styles.
 const kept = new Map();
 const keeps = s => { let v = kept.get(s); if (v !== undefined) return v; v = !/[\\|]|style|:(?!scope|not|is|where|nth|first|last|only|root)/i.test(s); if (v) { if (s.includes('.')) named.add('class'); for (const m of s.matchAll(/\[\s*([\w-]+)/g)) { named.add(m[1]); named.add(m[1].toLowerCase()); } } kept.set(s, v); return v; };
@@ -91,7 +103,8 @@ const settle = until => {
     let best = null;
     for (const t of timers) if (t.at <= until && (!best || t.at < best.at || (t.at === best.at && t.id < best.id))) best = t;
     if (!best) break;
-    if (paintEarly(best.at)) return true;
+    // The end of the hiding is no work of the page, so nobody waits for it.
+    if (best.f !== unveil && paintEarly(best.at)) return true;
     clock = Math.max(clock, best.at);
     if (best.every) best.at += best.every; else stopTimer(best.id);
     run(() => typeof best.f === 'function' ? best.f(...best.a) : (0, eval)(String(best.f)));
@@ -223,10 +236,19 @@ const ring = ms => {
   }
   filmNow = ms; return any;
 };
+// The clock of the film goes on: timers that are due fire, then everything that waits for a frame has its turn, GSAP's own clock among them. That one is known by the frames it counts.
+const clocks = new WeakSet(); let beatAt = -1, beats = 0;
+const beat = ms => {
+  reseed(ms);
+  // However often a moment is asked for, a film has it once, and its first one twice.
+  if (ms !== beatAt) { beatAt = ms; beats = 0; } if (SET.played && ++beats > (ms > 0 ? 1 : 2)) return;
+  ring(ms); const list = frames, count = G.gsap?.ticker; frames = [];
+  for (const x of list) { const n = count?.frame; run(() => x.f(filmNow)); if (count && count.frame !== n) clocks.add(x.f); }
+};
 const filmTo = ms => {
   if (!rendering) { rendering = true; timers = []; if (ms > 0) filmTo(0); }
   reseed(ms); for (const a of [...played]) run(() => a._seek(ms));
-  ring(ms); const list = frames; frames = []; for (const x of list) run(() => x.f(filmNow));
+  beat(ms);
   if (hosts.size) { slotsOld = true; fillSlots(); }
   if (smilOn ?? (smilOn = !!document.querySelector(SMIL))) run(smil);
   if (lookers.size) look();
@@ -323,6 +345,11 @@ class DocumentFragment extends Node { constructor() { super(); return document.c
 
 // Inline styles are kept here too, so writing a value that is already there costs nothing.
 class Styles {}
+Object.defineProperty(Styles.prototype, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, configurable: true }); Object.defineProperty(Styles.prototype, Symbol.toStringTag, { value: 'CSSStyleDeclaration', configurable: true });
+// The properties of Chrome: those that a computed style lists, in its order, what scripts call them all, and those that are handed down. A loop over a style meets its numbers and then the names.
+let told = null; const listing = () => { if (!told) { const all = R(SUPPORTS).trim().split('\n').map(l => l.split('\t')); told = [all.filter(x => x[2].includes('l')).map(x => x[0]), all.map(x => camel(x[0].replace(/^-/, ''))), new Set(all.filter(x => x[2].includes('p')).map(x => x[0]))]; } return told; };
+const counted = p => /^\d+$/.test(p), fields = n => [...Array(n).keys()].map(String).concat(listing()[1]);
+const ownField = (t, p, v) => p in t ? Reflect.getOwnPropertyDescriptor(t, p) : v === undefined ? undefined : { value: v, writable: true, enumerable: true, configurable: true };
 // Chrome gives `.2em` back as `0.2em` and a length of `0` as `0px`. GSAP takes the unit of a tween from there.
 const lengthy = /^(?:(?:min-|max-)?(?:width|height)|top|right|bottom|left|inset|(?:margin|padding)(?:-\w+)*|letter-spacing|word-spacing|(?:row-|column-)?gap|font-size|border(?:-\w+)*-(?:width|radius)|text-indent|flex-basis)$/;
 const bareDot = /(^|[^\d])\.\d/, bareDots = /(^|[^\d])(?=\.\d)/g;
@@ -335,27 +362,28 @@ const styleOf = el => {
     if (!imp && known.get(p) === v) return;
     known.clear(); const was = minders.size ? R(CSSTEXT, id) : null;
     if (H(SETSTYLE, id, p, v, imp ? 1 : 0) === 0) return;
+    if (el._minded && !RIDES.has(p)) doubt(el, 'style');
     if (!imp && !bareDot.test(v) && !(/(^|\s)0(\s|$)/.test(v) && lengthy.test(p))) known.set(p, v);
     if (was !== null) mutated(el, 'attributes', { attributeName: 'style', oldValue: was });
   };
-  const base = Object.create(Styles.prototype);
+  const base = Object.create(Styles.prototype), names = () => R(GETSTYLE, id).split(' ').filter(Boolean);
   def(base, {
     setProperty: (p, v, i) => set(kebab(String(p)), v, i === 'important'), getPropertyValue: p => get(kebab(String(p))), removeProperty: p => { p = kebab(String(p)); const o = get(p); set(p, ''); return o; },
-    getPropertyPriority: p => { p = kebab(p); let v = known.get('!' + p); if (v === undefined) known.set('!' + p, v = R(GETSTYLE, id, p, 1)); return v; }, item: i => R(CSSTEXT, id).split(';').map(x => x.split(':')[0].trim()).filter(Boolean)[i] ?? '',
+    getPropertyPriority: p => { p = kebab(p); let v = known.get('!' + p); if (v === undefined) known.set('!' + p, v = R(GETSTYLE, id, p, 1)); return v; }, item: i => names()[i] ?? '',
   });
   el._known = known;
   return el._style = new Proxy(base, {
     get(t, p) {
       if (typeof p !== 'string' || p in t) return t[p];
       if (p === 'cssText') return R(CSSTEXT, id);
-      if (p === 'length') return R(CSSTEXT, id).split(';').filter(x => x.trim()).length;
-      if (/^\d+$/.test(p)) return base.item(+p);
+      if (p === 'length') return names().length;
+      if (counted(p)) return names()[p];
       if (!known_prop(p)) return undefined;
       return get(kebab(p));
     },
-    set(t, p, v) { if (p === 'cssText') { known.clear(); H(CSSTEXT, id, String(v)); } else set(kebab(p), v, false); return true; },
-    has(t, p) { return typeof p === 'string' && (p in t || p === 'cssText' || (!p.startsWith('--') && known_prop(p))); },
-    ownKeys() { return []; }, getOwnPropertyDescriptor() { return undefined; },
+    set(t, p, v) { if (p === 'cssText') { known.clear(); if (el._minded) doubt(el, 'style'); H(CSSTEXT, id, String(v)); } else set(kebab(p), v, false); return true; },
+    has(t, p) { return p in t || (typeof p === 'string' && (p === 'cssText' || p === 'length' || (counted(p) ? +p < names().length : !p.startsWith('--') && known_prop(p)))); },
+    ownKeys() { return fields(names().length); }, getOwnPropertyDescriptor(t, p) { return ownField(t, p, this.get(t, p)); },
   });
 };
 const props = new Map();
@@ -368,10 +396,12 @@ const looks = (el, pseudo) => {
   const get = p => { if (at) return R(COMPUTED, el._id, p, at);
     const sort = sortOf(p); if (sort) { const laid = sort === 2 ? since(true, el, p) : since(false); let c = el._css; if (!c || c.at !== sheets) c = el._css = { at: sheets, m: new Map(), boxes: -1, b: null }; let m = c.m; if (laid) { if (c.boxes !== boxes) { c.boxes = boxes; c.b = new Map(); } m = c.b; } let v = m.get(p); if (v === undefined) m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; }
     let c = el._read; if (!c || c.at !== world) c = el._read = { at: world, m: new Map() }; let v = c.m.get(p); if (v === undefined) c.m.set(p, v = R(COMPUTED, el._id, p, 0)); return v; };
-  def(base, { getPropertyValue: p => get(kebab(String(p))), getPropertyPriority: () => '', item: () => '' });
+  let list, listAt = -1; const names = () => { if (listAt !== world) { listAt = world; const own = R(COMPUTED, el._id, '', at); list = !el.isConnected ? [] : own ? listing()[0].concat(own.split(' ')) : listing()[0]; } return list; };
+  def(base, { getPropertyValue: p => get(kebab(String(p))), getPropertyPriority: () => '', item: i => names()[i] ?? '' });
   return new Proxy(base, {
-    get(t, p) { if (typeof p !== 'string' || p in t) return t[p]; if (p === 'length') return 0; if (p === 'cssText') return ''; if (!known_prop(p)) return undefined; return get(kebab(p)); },
-    has(t, p) { return typeof p === 'string' && (p in t || (!p.startsWith('--') && known_prop(p))); }, set() { return true; },
+    get(t, p) { if (typeof p !== 'string' || p in t) return t[p]; if (p === 'length') return names().length; if (counted(p)) return names()[p]; if (p === 'cssText') return ''; if (!known_prop(p)) return undefined; return get(kebab(p)); },
+    has(t, p) { return p in t || (typeof p === 'string' && (p === 'cssText' || p === 'length' || (counted(p) ? +p < names().length : !p.startsWith('--') && known_prop(p)))); }, set() { return true; },
+    ownKeys() { return fields(names().length); }, getOwnPropertyDescriptor(t, p) { return ownField(t, p, this.get(t, p)); },
   });
 };
 
@@ -396,9 +426,9 @@ class Element extends Node {
   get localName() { return this._tag; }
   get namespaceURI() { return this._svg ? SVGNS : XHTML; }
   getAttribute(n) { n = this._svg ? String(n) : String(n).toLowerCase(); if (n === 'style') { let v = this._text; if (v === undefined) v = this._text = R(ATTR, this._id, n); return v; } const m = this._at ??= new Map(); let v = m.get(n); if (v === undefined) m.set(n, v = R(ATTR, this._id, n)); return v; }
-  setAttribute(n, v) { n = this._svg ? String(n) : String(n).toLowerCase(); if (n === 'style') this._known?.clear(); const heed = minders.size || this._watch, was = heed ? this.getAttribute(n) : null; v = String(v); if (!heed && n !== 'src' && n !== 'href' && this._at?.get(n) === v) return; H(SETATTR, this._id, n, v); if (n !== 'style' && v.length < 60) (this._at ??= new Map()).set(n, v); if (heed) attrChanged(this, n, was, String(v)); if (n === 'src' || n === 'href') loads(this); if (this._tag === 'iframe' && (n === 'src' || n === 'srcdoc')) reframe(this); }
+  setAttribute(n, v) { n = this._svg ? String(n) : String(n).toLowerCase(); if (n === 'style') this._known?.clear(); if (this._minded) doubt(this, n); const heed = minders.size || this._watch, was = heed ? this.getAttribute(n) : null; v = String(v); if (!heed && n !== 'src' && n !== 'href' && this._at?.get(n) === v) return; H(SETATTR, this._id, n, v); if (n !== 'style' && v.length < 60) (this._at ??= new Map()).set(n, v); if (heed) attrChanged(this, n, was, String(v)); if (n === 'src' || n === 'href') loads(this); if (this._tag === 'iframe' && (n === 'src' || n === 'srcdoc')) reframe(this); }
   setAttributeNS(ns, n, v) { this.setAttribute(n, v); } getAttributeNS(ns, n) { return this.getAttribute(n); } hasAttributeNS(ns, n) { return this.hasAttribute(n); } removeAttributeNS(ns, n) { this.removeAttribute(n); }
-  removeAttribute(n) { if (n === 'style') this._known?.clear(); n = this._svg ? String(n) : String(n).toLowerCase(); const was = minders.size || this._watch ? this.getAttribute(n) : null; H(DROPATTR, this._id, n); if (was !== null) attrChanged(this, n, was, null); if (this._tag === 'iframe' && (n === 'src' || n === 'srcdoc')) reframe(this); }
+  removeAttribute(n) { if (n === 'style') this._known?.clear(); n = this._svg ? String(n) : String(n).toLowerCase(); if (this._minded) doubt(this, n); const was = minders.size || this._watch ? this.getAttribute(n) : null; H(DROPATTR, this._id, n); if (was !== null) attrChanged(this, n, was, null); if (this._tag === 'iframe' && (n === 'src' || n === 'srcdoc')) reframe(this); }
   hasAttribute(n) { return this.getAttribute(n) !== null; }
   toggleAttribute(n, on) { const want = on === undefined ? !this.hasAttribute(n) : !!on; want ? this.hasAttribute(n) || this.setAttribute(n, '') : this.removeAttribute(n); return want; }
   getAttributeNames() { const s = H(ATTRS, this._id); return s ? s.split('\u0001') : []; }
@@ -439,9 +469,36 @@ class Element extends Node {
   animate(frames, o) { return animate(this, frames, o); }
   attachShadow(o = {}) { if (this._root) throw new DOMException('Shadow root cannot be created on a host which already hosts a shadow tree.', 'NotSupportedError'); return hang(this, o); } get shadowRoot() { return this._root?.mode === 'open' ? this._root : null; } get slot() { return this.getAttribute('slot') || ''; } set slot(v) { this.setAttribute('slot', v); }
   setPointerCapture() {} releasePointerCapture() {}
-  get innerText() { return this.textContent; } set innerText(v) { this.textContent = v; }
-  checkVisibility() { return getComputedStyle(this).display !== 'none'; }
+  get innerText() { return shownText(this); } set innerText(v) { v = v === null ? '' : String(v); if (!/[\r\n]/.test(v)) { this.textContent = v; return; } this.textContent = ''; v.split(/\r\n?|\n/).forEach((t, i) => { if (i) this.appendChild(document.createElement('br')); if (t) this.appendChild(document.createTextNode(t)); }); }
+  checkVisibility() { return standing(this); }
 }
+// Is it in the page, and nothing around it in `display: none`?
+const standing = el => { if (!el.isConnected) return false; for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return false; return true; };
+// The text of an element as it stands on the screen: spaces run together, blocks on lines of their own, letters in the case they show, and nothing of what is hidden. One without a box says all it holds.
+const BLOCKS = /^(block|flex|grid|table|list-item|flow-root|table-caption|-webkit-box)$/;
+const shownText = el => {
+  if (!standing(el)) return el.textContent;
+  let out = '', gap = false, lines = 0;
+  const say = t => { if (!t) return; if (lines) { if (out) out += '\n'.repeat(lines); lines = 0; gap = false; } else if (gap) { if (out && !out.endsWith('\n')) out += ' '; gap = false; } out += t; };
+  const part = n => { gap = false; lines = Math.max(lines, n); };
+  const walk = (n, s) => {
+    for (const k of n.childNodes) {
+      if (k.nodeType === 3) {
+        if (s.visibility !== 'visible') continue; let t = k.data; const how = s.textTransform, keep = s.whiteSpaceCollapse;
+        if (how === 'uppercase') t = t.toUpperCase(); else if (how === 'lowercase') t = t.toLowerCase(); else if (how === 'capitalize') t = t.replace(/(^|[^\p{L}\p{N}'\u2019])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+        if (keep === 'preserve' || keep === 'break-spaces') { say(t); continue; }
+        if (keep === 'preserve-breaks') { t.split(/[ \t]*\n[ \t]*/).forEach((x, i) => { if (i) { gap = false; say('\n'); } x.split(/[ \t]+/).forEach((w, j) => { if (j) gap = true; say(w); }); }); continue; }
+        t.split(/[ \t\n\r\f]+/).forEach((w, i) => { if (i) gap = true; say(w); });
+      } else if (k.nodeType === 1) {
+        if (k._tag === 'br') { if (s.visibility === 'visible') { gap = false; say('\n'); } continue; }
+        const c = getComputedStyle(k), d = c.display; if (d === 'none') continue; const seen = c.visibility === 'visible', alone = seen && BLOCKS.test(d) ? k._tag === 'p' ? 2 : 1 : 0;
+        if (alone) part(alone); walk(k, c); if (alone) part(alone);
+        const more = seen && (d === 'table-cell' || d === 'table-row') ? k.nextElementSibling : null; if (more) { gap = false; say(d === 'table-cell' ? '\t' : '\n'); }
+      }
+    }
+  };
+  walk(el, getComputedStyle(el)); return out;
+};
 // Custom elements: classes by name, and the element a constructor is to become.
 const made = new Map(), madeOf = new Map(), promised = new Map(); let becoming = null;
 const upgrade = el => { const C = made.get(el._tag); if (!C || el._made || el._svg) return; el._made = true; const had = becoming; becoming = el; run(() => { new C(); }); becoming = had; if (el._watch) { for (const n of el.getAttributeNames()) attrChanged(el, n, null, el.getAttribute(n)); } };
@@ -472,11 +529,13 @@ for (const k of lengths) Object.defineProperty(SVGGraphicsElement.prototype, k, 
 class SVGGeometryElement extends SVGGraphicsElement { getTotalLength() { return H(LENGTH, this._id); } getPointAtLength(l) { const p = H(POINT, this._id, +l || 0); return new DOMPoint(p[0], p[1]); } isPointInFill(p) { return !!H(HITSVG, this._id, p.x, p.y, 0); } isPointInStroke(p) { return !!H(HITSVG, this._id, p.x, p.y, 1); } }
 class SVGPathElement extends SVGGeometryElement {}
 class SVGTextContentElement extends SVGGraphicsElement {
-  _letters(i) { const v = H(LETTERS, this._id) || [], l = []; for (let k = 0; k + 5 < v.length; k += 6) l.push(v.slice(k, k + 6)); if (i !== undefined && !(i >= 0 && i < l.length)) throw new DOMException('No such letter', 'IndexSizeError'); return i === undefined ? l : l[i]; }
-  getNumberOfChars() { return this._letters().length; } getComputedTextLength() { return this._letters().reduce((s, x) => s + x[2], 0); } getSubStringLength(i, n) { this._letters(i); return this._letters().slice(i, i + n).reduce((s, x) => s + x[2], 0); }
+  // For each letter: where its baseline starts, how far it goes, the height over and under it, its turn, the number of its run, and where it starts and ends in that.
+  _letters(i) { const v = H(LETTERS, this._id) || [], l = []; for (let k = 0; k + 8 < v.length; k += 9) l.push(v.slice(k, k + 9)); if (i !== undefined && !(i >= 0 && i < l.length)) throw new DOMException('No such letter', 'IndexSizeError'); return i === undefined ? l : l[i]; }
+  _long(l) { const m = new Map(); for (const x of l) { const at = m.get(x[6]); if (at) { at[0] = Math.min(at[0], x[7]); at[1] = Math.max(at[1], x[8]); } else m.set(x[6], [x[7], x[8]]); } let s = 0; for (const [a, z] of m.values()) s += z - a; return s; }
+  getNumberOfChars() { return this._letters().length; } getComputedTextLength() { return this._long(this._letters()); } getSubStringLength(i, n) { this._letters(i); return this._long(this._letters().slice(i, i + n)); }
   getStartPositionOfChar(i) { const x = this._letters(i); return new DOMPoint(x[0], x[1]); } getEndPositionOfChar(i) { const x = this._letters(i), a = x[5] * Math.PI / 180; return new DOMPoint(x[0] + x[2] * Math.cos(a), x[1] + x[2] * Math.sin(a)); }
-  getExtentOfChar(i) { const x = this._letters(i); return new DOMRect(x[0], x[1] - x[3], x[2], x[3] + x[4]); } getRotationOfChar(i) { return this._letters(i)[5]; }
-  getCharNumAtPosition(p) { return this._letters().findLastIndex(x => p.x >= x[0] && p.x < x[0] + x[2] && p.y >= x[1] - x[3] && p.y < x[1] + x[4]); } get textLength() { return { baseVal: { value: this.getComputedTextLength() } }; }
+  getExtentOfChar(i) { const x = this._letters(i), a = x[5] * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), p = [[0, -x[3]], [x[2], -x[3]], [0, x[4]], [x[2], x[4]]].map(([u, v]) => [x[0] + c * u - s * v, x[1] + s * u + c * v]), l = Math.min(...p.map(q => q[0])), t = Math.min(...p.map(q => q[1])); return new DOMRect(l, t, Math.max(...p.map(q => q[0])) - l, Math.max(...p.map(q => q[1])) - t); } getRotationOfChar(i) { return this._letters(i)[5]; }
+  getCharNumAtPosition(p) { return this._letters().findLastIndex(x => { const a = x[5] * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), u = p.x - x[0], v = p.y - x[1], h = c * u + s * v, w = c * v - s * u; return h >= Math.min(0, x[2]) && h < Math.max(0, x[2]) && w >= -x[3] && w < x[4]; }); } get textLength() { return { baseVal: { value: this.getComputedTextLength() } }; }
 }
 class SVGSVGElement extends SVGGraphicsElement { createSVGPoint() { return new DOMPoint(); } createSVGMatrix() { return new DOMMatrix(); } createSVGRect() { return new DOMRect(); } getElementById(id) { return this.querySelector('#' + CSS.escape(id)); }
   get viewBox() { const v = (this.getAttribute('viewBox') || '0 0 0 0').split(/[\s,]+/).map(Number); return { baseVal: { x: v[0], y: v[1], width: v[2], height: v[3] } }; } }
@@ -629,7 +688,7 @@ const moduleRun = (code, url) => { const w = runModule(readModule(url || documen
 const classic = (code, name) => { if (/\bimport\s*\(/.test(code)) { const c = []; walk(code, (w, i) => { if (w === 'import' && /^import\s*\(/.test(code.slice(i, i + 20))) c.push(i); }); for (const i of c.reverse()) code = code.slice(0, i) + '__import' + code.slice(i + 6); } return __run(code, name); };
 class HTMLImageElement extends HTMLElement {
   get currentSrc() { return this.src; }
-  get naturalWidth() { return H(PICTURE, this._id)?.[0] || 0; } get naturalHeight() { return H(PICTURE, this._id)?.[1] || 0; } get complete() { return true; }
+  get naturalWidth() { return Math.round(H(PICTURE, this._id)?.[0] || 0); } get naturalHeight() { return Math.round(H(PICTURE, this._id)?.[1] || 0); } get complete() { return true; }
   // Where it stands in the page, the room its picture takes there. Else what the page says, or the picture.
   _side(n, natural, a, b) {
     if (!this.isConnected || !this.getClientRects().length) { const v = parseInt(this.getAttribute(n), 10); return v >= 0 ? v : natural; }
@@ -637,6 +696,11 @@ class HTMLImageElement extends HTMLElement {
   }
   get width() { return this._side('width', this.naturalWidth, 'left', 'right'); } get height() { return this._side('height', this.naturalHeight, 'top', 'bottom'); }
   decode() { return Promise.resolve(); }
+  // An SVG file has no pixels of its own. WebGL gets it stretched to the size of the element, on a canvas that is kept until one of them changes, and nothing from a file without a size of its own.
+  _drawing() {
+    const [w, h, open] = sizeOf(this); if (!open) return this; if (open === 3) return null; const { src, width, height } = this, was = this._drawn; if (was && was.src === src && was.width === width && was.height === height) return was.canvas;
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; if (width && height) canvas.getContext('2d').drawImage(this, 0, 0, Math.round(w), Math.round(h), 0, 0, width, height); this._drawn = { src, width, height, canvas }; return canvas;
+  }
 }
 class HTMLMediaElement extends HTMLElement {
   get currentSrc() { return this.src; } get currentTime() { return this._now || 0; } set currentTime(v) { this._now = +v || 0; } get duration() { return (this._tag === 'video' && H(FILM, this._id, 0, 0, -1)) || +this.getAttribute('data-duration') || 0; } get paused() { return true; } get ended() { return false; }
@@ -756,6 +820,7 @@ const pathCalls = {
 class Path2D { constructor(p) { this.n = []; this.s = []; if (typeof p === 'string') { this.n.push(OPS.svgPath, 0); this.s.push(p); } else if (p) { this.n = p.n.slice(); this.s = p.s.slice(); } } _p() { put(this.n, arguments); } addPath(p, m) { const base = this.s.length; this.n.push(OPS.addPath, m ? m.a : 1, m ? m.b : 0, m ? m.c : 0, m ? m.d : 1, m ? m.e : 0, m ? m.f : 0, p.n.length); let i = 0; for (const v of p.n) this.n.push(v); if (p.s.length) { this.s.push(...p.s); } } }
 Object.assign(Path2D.prototype, pathCalls);
 const START = () => ({ m: [1, 0, 0, 1, 0, 0], fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, dash: [], lineDashOffset: 0, globalAlpha: 1, globalCompositeOperation: 'source-over', shadowColor: 'rgba(0, 0, 0, 0)', shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', imageSmoothingEnabled: true, imageSmoothingQuality: 'low', filter: 'none', letterSpacing: '0px', wordSpacing: '0px', direction: 'ltr', fontKerning: 'auto', fontStretch: 'normal', fontVariantCaps: 'normal', textRendering: 'auto' });
+const GAP = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|r?em|ex|ch|cap|ic|r?lh|[dsl]?v(?:[whib]|min|max)|cq(?:[whib]|min|max)|pt|pc|in|cm|mm|q)$/i;
 // Skia turns by a quarter exactly: what is all but nothing in a sine counts as nothing.
 const evened = v => Math.abs(v) <= 1 / 65536 ? 0 : v;
 class CanvasRenderingContext2D {
@@ -768,7 +833,7 @@ class CanvasRenderingContext2D {
   _before() { const u = this.canvas._users; if (u) { this.canvas._users = null; for (const c of u) if (c !== this) c._flush(); } }
   // Waiting calls that show another canvas must run before that canvas changes.
   _uses(i) { if (i._ctx) { (i._users ||= new Set()).add(this); (this._from ||= new Set()).add(i); } }
-  _ink(v) { if (typeof v === 'object' && v) return v; v = String(v); const c = v.charCodeAt(0); if (c === 35 || ((c === 114 || c === 104) && v.charCodeAt(v.length - 1) === 41)) return v; if (/^\s*currentcolor\s*$/i.test(v)) return this.canvas.isConnected ? getComputedStyle(this.canvas).color : '#000000'; return inkName(v) === null ? null : v; }
+  _ink(v) { if (typeof v === 'object' && v) return v; v = String(v); const c = v.charCodeAt(0); if ((c === 35 && (v.length === 7 || v.length === 4)) || ((c === 114 || c === 104) && v.charCodeAt(v.length - 1) === 41)) return v; if (/currentcolor/i.test(v)) v = v.replace(/currentcolor/gi, this.canvas.isConnected ? getComputedStyle(this.canvas).color : '#000000'); return inkName(v) === null ? null : v; }
   _paint(kind, v) {
     if (v instanceof CanvasGradient) { this._n.push(22, kind, 1 + v.k, ...v.a, v.stops.length); for (const [o, c] of v.stops) this._n.push(o, this._str(c)); }
     else if (v instanceof CanvasPattern) { sync(v.i); this._uses(v.i); this._n.push(22, kind, 4, v.i._id, v.r, ...v.m); }
@@ -789,9 +854,17 @@ class CanvasRenderingContext2D {
   fillRect(x, y, w, h) { this._p(16, x, y, w, h); } strokeRect(x, y, w, h) { this._p(17, x, y, w, h); } clearRect(x, y, w, h) { this._p(18, x, y, w, h); }
   fillText(s, x, y, w) { this._p(19, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); } strokeText(s, x, y, w) { this._p(20, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); }
   _al(a) { return this._st.direction !== 'rtl' ? a : a === 'start' ? 'right' : a === 'end' ? 'left' : a; }
-  _gap(v) { const m = /^\s*(-?[\d.]+)\s*([a-z]*)\s*$/i.exec(v); if (!m) return 0; const em = +(/([\d.]+)px/.exec(this._st.font)?.[1] ?? 10); return m[1] * ({ em, rem: 16, pt: 96 / 72, ex: em / 2, ch: em / 2 }[m[2].toLowerCase()] ?? 1); }
+  // How wide a gap between letters or words is. The font of the canvas gives all sizes of letters, and what would go by the page counts for nothing.
+  _gap(v) {
+    const m = GAP.exec(v), em = +(/([\d.]+)px/.exec(this._st.font)?.[1] ?? 10); if (!m) return 0;
+    // Letters are measured in whole pixels, so large ones say more.
+    const of = (s, k) => R(MEASURE, this._st.font.replace(/[\d.]+px/, '2048px'), s, 0, 'left', 'alphabetic', 0, 1, 1)[k] * em / 2048;
+    switch (m[2].toLowerCase()) { case 'px': return +m[1]; case 'em': case 'rem': case 'ic': return m[1] * em; case 'ex': return m[1] * of('x', 3); case 'cap': return m[1] * of('H', 3); case 'ch': return m[1] * of('0', 0);
+      case 'pt': return m[1] * 4 / 3; case 'pc': return m[1] * 16; case 'in': return m[1] * 96; case 'cm': return m[1] * 96 / 2.54; case 'mm': return m[1] * 96 / 25.4; case 'q': return m[1] * 96 / 101.6; }
+    return 0;
+  }
   measureText(s) { const r = R(MEASURE, this._st.font, String(s), this._gap(this._st.letterSpacing), this._al(this._st.textAlign), this._st.textBaseline, this._gap(this._st.wordSpacing), this._st.fontKerning === 'none' ? 0 : 1, this._st.textRendering === 'geometricPrecision' ? 0 : 1); return { width: r[0], actualBoundingBoxLeft: r[1], actualBoundingBoxRight: r[2], actualBoundingBoxAscent: r[3], actualBoundingBoxDescent: r[4], fontBoundingBoxAscent: r[5], fontBoundingBoxDescent: r[6], alphabeticBaseline: 0 - r[7], hangingBaseline: (r[5] + r[7]) * .8 - r[7], ideographicBaseline: 0 - r[6] }; }
-  drawImage(i, ...a) { if (i && i._bitmap) i = i._bitmap; if (i._ctx?._bare) return; sync(i); const w = i.naturalWidth || i.videoWidth || i.width, h = i.naturalHeight || i.videoHeight || i.height; let v; if (a.length === 2) v = [0, 0, w, h, a[0], a[1], w, h]; else if (a.length === 4) v = [0, 0, w, h, ...a]; else { v = a.map(Number); for (const k of [0, 1, 4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } } if (!w || !h) return; if (v.length === 8 && a.length === 4) for (const k of [4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } 
+  drawImage(i, ...a) { if (i && i._bitmap) i = i._bitmap; if (i._ctx?._bare) return; sync(i); const [w, h] = sizeOf(i, this.canvas); let v; if (a.length === 2) v = [0, 0, w, h, a[0], a[1], w, h]; else if (a.length === 4) v = [0, 0, w, h, ...a]; else { v = a.map(Number); for (const k of [0, 1, 4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } } if (!w || !h) return; if (v.length === 8 && a.length === 4) for (const k of [4, 5]) if (v[k + 2] < 0) { v[k] += v[k + 2]; v[k + 2] = -v[k + 2]; } 
     // What a source rectangle takes from beyond the picture is not there, and the target shrinks by the same share.
     for (const k of [0, 1]) { const n = v[k + 2], all = k ? h : w, a = Math.max(0, v[k]), b = Math.min(all, v[k] + n); if (n === 0 || b <= a) return; if (b - a === n) continue; const by = v[k + 6] / n; v[k + 4] += (a - v[k]) * by; v[k + 6] = (b - a) * by; v[k] = a; v[k + 2] = b - a; }
     if (i._id === this.canvas._id) this._flush(); else this._uses(i); this._p(21, i._id, ...v); }
@@ -817,27 +890,27 @@ for (const k of ['fillRect', 'strokeRect', 'fill', 'stroke', 'fillText', 'stroke
 };
 Object.assign(CanvasRenderingContext2D.prototype, pathCalls);
 {
-  const ALIGNS = ['start', 'left', 'center', 'right', 'end'], GAP = /^\s*-?(\d+\.?\d*|\.\d+)([a-z]+)\s*$/i;
+  // The gaps between letters and words may be measured by the font, and then they follow it.
+  const GAPS = [['letterSpacing', 40], ['wordSpacing', 43]];
+  const ALIGNS = ['start', 'left', 'center', 'right', 'end'];
   const caps = ['butt', 'round', 'square'], joins = ['miter', 'round', 'bevel'];
   const num = (k, op) => [k, function (v) { v = +v; if (!Number.isFinite(v)) return false; this._p(op, v); }];
-  const shadow = k => [k, function (v) { if (k === 'shadowColor' ? inkName(v = String(v)) === null : !Number.isFinite(v = +v) || (k === 'shadowBlur' && v < 0)) return false; const s = { ...this._st, [k]: v }; this._n.push(31, this._str(s.shadowColor), +s.shadowBlur, +s.shadowOffsetX, +s.shadowOffsetY); }];
+  const shadow = k => [k, function (v) { v = k === 'shadowColor' ? this._ink(String(v)) : +v; if (v === null || (k !== 'shadowColor' && !Number.isFinite(v)) || (k === 'shadowBlur' && v < 0)) return false; const s = { ...this._st, [k]: v }; this._n.push(31, this._str(s.shadowColor), +s.shadowBlur, +s.shadowOffsetX, +s.shadowOffsetY); return v; }];
   const all = [
-    ['fillStyle', function (v) { v = this._ink(v); if (v === null) return false; this._paint(0, v); }], ['strokeStyle', function (v) { v = this._ink(v); if (v === null) return false; this._paint(1, v); }],
+    ['fillStyle', function (v) { v = this._ink(v); if (v === null) return false; this._paint(0, v); return v; }], ['strokeStyle', function (v) { v = this._ink(v); if (v === null) return false; this._paint(1, v); return v; }],
     ['lineWidth', function (v) { v = +v; if (!(v > 0) || v === Infinity) return false; this._p(23, v); }], ['lineCap', function (v) { if (!caps.includes(v)) return false; this._p(24, caps.indexOf(v)); }], ['lineJoin', function (v) { if (!joins.includes(v)) return false; this._p(25, joins.indexOf(v)); }],
     num('miterLimit', 26), num('lineDashOffset', 28), ['globalAlpha', function (v) { v = +v; if (!(v >= 0 && v <= 1)) return false; this._p(29, v); }], ['globalCompositeOperation', function (v) { const i = BLENDS.indexOf(v); if (i < 0) return false; this._p(30, i); }],
     shadow('shadowColor'), shadow('shadowBlur'), shadow('shadowOffsetX'), shadow('shadowOffsetY'),
-    ['font', function (v) { v = String(v); v = fontName(v, /(em|%|ex|ch|er)\b/i.test(v) && this.canvas.isConnected ? parseFloat(getComputedStyle(this.canvas).fontSize) : 16); if (v === null) return false; this._st.font = v; this._p(32, this._str(v)); return false; }], ['textAlign', function (v) { const i = ALIGNS.indexOf(v); if (i < 0) return false; this._p(33, ALIGNS.indexOf(this._al(v))); }], ['textBaseline', function (v) { this._p(34, Math.max(0, ['alphabetic', 'top', 'hanging', 'middle', 'ideographic', 'bottom'].indexOf(v))); }],
-    ['imageSmoothingEnabled', function (v) { this._p(35, v ? 1 : 0); }], ['imageSmoothingQuality', () => {}], ['filter', function (v) { if (!/^\s*(none|((blur|brightness|contrast|grayscale|hue-rotate|invert|opacity|saturate|sepia|drop-shadow|url)\(.*\)\s*)+)$/i.test(v)) return false; this._p(36, this._str(v)); }], ['letterSpacing', function (v) { if (!GAP.test(v)) return false; this._p(40, this._gap(v)); }], ['wordSpacing', function (v) { if (!GAP.test(v)) return false; this._p(43, this._gap(v)); }], ['direction', function (v) { if (!/^(ltr|rtl|inherit)$/.test(v)) return false; this._st.direction = v; this._p(33, ALIGNS.indexOf(this._al(this._st.textAlign))); return false; }], ['fontKerning', function (v) { if (!/^(auto|normal|none)$/.test(v)) return false; this._p(44, v === 'none' ? 0 : 1); }], ['fontStretch', () => {}], ['fontVariantCaps', () => {}], ['textRendering', function (v) { if (!/^(auto|optimizeSpeed|optimizeLegibility|geometricPrecision)$/.test(v)) return false; this._p(45, v === 'geometricPrecision' ? 0 : 1); }],
+    ['font', function (v) { v = String(v); v = fontName(v, /(em|%|ex|ch|er)\b/i.test(v) && this.canvas.isConnected ? parseFloat(getComputedStyle(this.canvas).fontSize) : 16); if (v === null) return false; this._st.font = v; this._p(32, this._str(v)); for (const [k, op] of GAPS) if (!/(px|^\s*-?0[a-z]*)\s*$/i.test(this._st[k])) this._p(op, this._gap(this._st[k])); return false; }], ['textAlign', function (v) { const i = ALIGNS.indexOf(v); if (i < 0) return false; this._p(33, ALIGNS.indexOf(this._al(v))); }], ['textBaseline', function (v) { this._p(34, Math.max(0, ['alphabetic', 'top', 'hanging', 'middle', 'ideographic', 'bottom'].indexOf(v))); }],
+    ['imageSmoothingEnabled', function (v) { this._p(35, v ? 1 : 0); }], ['imageSmoothingQuality', () => {}], ['filter', function (v) { if (!/^\s*(none|((blur|brightness|contrast|grayscale|hue-rotate|invert|opacity|saturate|sepia|drop-shadow|url)\(.*\)\s*)+)$/i.test(v)) return false; this._p(36, this._str(v)); }], ...GAPS.map(([k, op]) => [k, function (v) { const m = GAP.exec(v); if (!m) return false; this._st[k] = +m[1] + m[2].toLowerCase(); this._p(op, this._gap(v)); return false; }]), ['direction', function (v) { if (!/^(ltr|rtl|inherit)$/.test(v)) return false; this._st.direction = v; this._p(33, ALIGNS.indexOf(this._al(this._st.textAlign))); return false; }], ['fontKerning', function (v) { if (!/^(auto|normal|none)$/.test(v)) return false; this._p(44, v === 'none' ? 0 : 1); }], ['fontStretch', () => {}], ['fontVariantCaps', () => {}], ['textRendering', function (v) { if (!/^(auto|optimizeSpeed|optimizeLegibility|geometricPrecision)$/.test(v)) return false; this._p(45, v === 'geometricPrecision' ? 0 : 1); }],
   ];
-  for (const [k, f] of all) Object.defineProperty(CanvasRenderingContext2D.prototype, k, { get: /Style$|^shadowColor$/.test(k) ? function () { const v = this._st[k]; return typeof v === 'string' ? inkName(v) ?? v : v; } : function () { return this._st[k]; }, set(v) { if (v === this._st[k] && typeof v !== 'object') return; if (f.call(this, v) !== false) this._st[k] = v; }, configurable: true, enumerable: true });
+  for (const [k, f] of all) Object.defineProperty(CanvasRenderingContext2D.prototype, k, { get: /Style$|^shadowColor$/.test(k) ? function () { const v = this._st[k]; return typeof v === 'string' ? inkName(v) ?? v : v; } : function () { return this._st[k]; }, set(v) { if (v === this._st[k] && typeof v !== 'object') return; const r = f.call(this, v); if (r !== false) this._st[k] = r ?? v; }, configurable: true, enumerable: true });
 }
 class ImageData { constructor(a, b, c) { if (typeof a === 'number') { this.width = a; this.height = b; this.data = new Uint8ClampedArray(a * b * 4); } else { this.data = a; this.width = b; this.height = c ?? a.length / 4 / b; } this.colorSpace = 'srgb'; } }
 // Colors and fonts as a canvas gives them back. Null for text that is no color or font.
 const inkNames = new Map(), fontNames = new Map();
 const keep = (m, k, v) => { if (m.size > 4000) m.clear(); m.set(k, v); return v; };
-// Two digits, or three where two would name another byte.
-const shortAlpha = v => { const a = Math.round(v * 255), few = Math.round(a / 2.55) / 100; return Math.round(few * 255) === a ? few : Math.round(a / .255) / 1000; };
-const inkName = s => { let v = inkNames.get(s); if (v !== undefined) return v; const c = H(COLOR, s.trim()); if (!c) v = null; else if (/^\s*(ok|lab|lch|color)/i.test(s)) v = s; else { const b = c.slice(0, 3).map(x => Math.round(Math.min(1, Math.max(0, x)) * 255)); v = c[3] >= 1 ? '#' + b.map(x => x.toString(16).padStart(2, '0')).join('') : `rgba(${b.join(', ')}, ${shortAlpha(c[3])})`; } return keep(inkNames, s, v); };
+const inkName = s => { let v = inkNames.get(s); if (v !== undefined) return v; v = /^\s*(light-dark|contrast-color)\(/i.test(s) ? null : H(COLOR, s.trim(), 1) ?? null; return keep(inkNames, s, v); };
 const fontName = (s, em) => {
   const k = s + '|' + em; let v = fontNames.get(k); if (v !== undefined) return v;
   const m = /^\s*((?:[a-z-]+\s+|[1-9]\d{0,3}(?:\.\d+)?\s+)*?)((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(px|pt|pc|in|cm|mm|q|r?em|ex|ch|v[wh]|vmin|vmax|%)|calc\(.+?\)|(?:xx?-)?(?:small|large)|xxx-large|medium|smaller|larger)(?:\s*\/\s*[\w.%]+)?\s+([^\s].*?)\s*$/i.exec(s);
@@ -883,8 +956,9 @@ class OffscreenCanvas extends HTMLCanvasElement { constructor(w, h) { const c = 
   transferToImageBitmap() { const b = bitmapOf(this, 0, 0, this.width, this.height, this.width, this.height); if (this._kind === '2d') this._ctx.reset(); return b; } convertToBlob(o = {}) { return Promise.resolve(new Blob([pngOf(this, o.type)], { type: o.type === 'image/jpeg' ? o.type : 'image/png' })); } }
 // A picture that no longer changes. Inside it is a canvas of its own.
 class ImageBitmap { get width() { return this._bitmap ? this._bitmap.width : 0; } get height() { return this._bitmap ? this._bitmap.height : 0; } close() { this._bitmap = null; } }
-const sizeOf = i => [i.naturalWidth || i.videoWidth || i.width, i.naturalHeight || i.videoHeight || i.height];
-const bitmapOf = (from, x, y, w, h, tw, th, flip) => { const c = document.createElement('canvas'); c.width = tw; c.height = th; const g = c.getContext('2d'); if (flip) g.setTransform(1, 0, 0, -1, 0, th); g.drawImage(from, x, y, w, h, 0, 0, tw, th); g._flush(); const b = new ImageBitmap(); b._bitmap = c; return b; };
+// How large a source is, on a canvas when one is named. An SVG file without lengths goes by that canvas.
+const sizeOf = (i, on) => i._ctx || i._tag === 'canvas' ? [i.width, i.height] : (on ? H(PICTURE, i._id, on.width, on.height) : H(PICTURE, i._id)) || [0, 0];
+const bitmapOf = (from, x, y, w, h, tw, th, flip) => { const c = document.createElement('canvas'); c.width = tw; c.height = th; const g = c.getContext('2d'); if (flip) g.setTransform(1, 0, 0, -1, 0, th); if (from) g.drawImage(from, x, y, w, h, 0, 0, tw, th); g._flush(); const b = new ImageBitmap(); b._bitmap = c; return b; };
 // The pixels of a picture that is see-through somewhere, with the colors that stand in its file. The engine keeps pictures with their colors multiplied, and by then a pixel that shows nothing has lost its own. A texture gets them all the same. Null for any other picture.
 const bareOf = s => {
   if (s instanceof ImageBitmap) return s._bare || null; if (!(s instanceof HTMLImageElement)) return null;
@@ -902,8 +976,10 @@ const makeBitmap = (s, a) => {
   if (s instanceof Blob) { const i = document.createElement('img'); i.src = URL.createObjectURL(s); if (!i.naturalWidth) throw new DOMException('The source image could not be decoded.', 'InvalidStateError'); s = i; }
   const own = o.premultiplyAlpha !== 'none' ? null : s instanceof ImageData ? s : bareOf(s);
   if (s instanceof ImageData) { const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').putImageData(s, 0, 0); s = c; } else if (s instanceof ImageBitmap) s = s._bitmap;
-  const [W, H1] = sizeOf(s), [x, y, w, h] = at || [0, 0, W, H1], tw = o.resizeWidth ?? (o.resizeHeight ? Math.round(w * o.resizeHeight / h) : w), th = o.resizeHeight ?? (o.resizeWidth ? Math.round(h * o.resizeWidth / w) : h);
-  const flip = o.imageOrientation === 'flipY', b = bitmapOf(s, x, y, w, h, tw, th, flip); if (own && tw === w && th === h) b._bare = cutOut(own, x, y, w, h, flip);
+  const [W, H1, open] = sizeOf(s); if (open > 1 && !(o.resizeWidth && o.resizeHeight)) throw new DOMException('The image element contains an SVG image without intrinsic dimensions, and no resize options or crop region are specified.', 'InvalidStateError');
+  const [x, y, w, h] = at || [0, 0, W, H1], wide = Math.round(w), tall = Math.round(h), tw = o.resizeWidth ?? (o.resizeHeight ? Math.round(wide * o.resizeHeight / tall) : wide), th = o.resizeHeight ?? (o.resizeWidth ? Math.round(tall * o.resizeWidth / wide) : tall);
+  // Chrome leaves the bitmap of a file without lengths empty.
+  const flip = o.imageOrientation === 'flipY', b = bitmapOf(open > 1 ? null : s, x, y, w, h, tw, th, flip); if (own && tw === w && th === h) b._bare = cutOut(own, x, y, w, h, flip);
   return b;
 };
 // The pixels of a canvas as a PNG file without compression.
@@ -1326,7 +1402,7 @@ class ResizeObserver {
     for (const [el, was] of this._m) {
       let x = 0, y = 0, w = 0, h = 0, bw = 0, bh = 0;
       if (el._svg && el._tag !== 'svg') { const b = el.getBBox?.() || new DOMRect(); w = bw = b.width; h = bh = b.height; }
-      else { const s = getComputedStyle(el), n = k => parseFloat(s.getPropertyValue(k)) || 0, on = el.isConnected && s.getPropertyValue('display') !== 'none' && s.getPropertyValue('display') !== 'inline'; if (on || el._svg || /^(img|canvas|video)$/.test(el._tag)) { x = n('padding-left'); y = n('padding-top'); const ex = x + n('padding-right') + n('border-left-width') + n('border-right-width'), ey = y + n('padding-bottom') + n('border-top-width') + n('border-bottom-width'), edge = s.getPropertyValue('box-sizing') === 'border-box'; bw = n('width') + (edge ? 0 : ex); bh = n('height') + (edge ? 0 : ey); w = Math.max(0, bw - ex); h = Math.max(0, bh - ey); } }
+      else { const s = getComputedStyle(el), n = k => parseFloat(s.getPropertyValue(k)) || 0, there = standing(el), on = there && s.getPropertyValue('display') !== 'inline'; if (on || there && (el._svg || /^(img|canvas|video)$/.test(el._tag))) { x = n('padding-left'); y = n('padding-top'); const ex = x + n('padding-right') + n('border-left-width') + n('border-right-width'), ey = y + n('padding-bottom') + n('border-top-width') + n('border-bottom-width'), edge = s.getPropertyValue('box-sizing') === 'border-box'; bw = n('width') + (edge ? 0 : ex); bh = n('height') + (edge ? 0 : ey); w = Math.max(0, bw - ex); h = Math.max(0, bh - ey); } }
       const [a, b] = was.box === 'border-box' ? [bw, bh] : [w, h]; if (a === was.w && b === was.h) continue; const first = was.w < 0; was.w = a; was.h = b; if (first && !a && !b && !el.isConnected) continue;
       l.push({ target: el, contentRect: new DOMRect(x, y, w, h), contentBoxSize: [{ inlineSize: w, blockSize: h }], borderBoxSize: [{ inlineSize: bw, blockSize: bh }], devicePixelContentBoxSize: [{ inlineSize: Math.round(w), blockSize: Math.round(h) }] });
     }
@@ -1341,7 +1417,7 @@ class IntersectionObserver {
     for (const [el, was] of this._m) {
       const b = el.getBoundingClientRect(); let c = [b.left, b.top, b.right, b.bottom]; const meet = (p, q) => [Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.min(p[2], q[2]), Math.min(p[3], q[3])];
       for (let p = el.parentElement; p && p !== this.root && p !== document.documentElement && p !== document.body; p = p.parentElement) if (!p._svg && getComputedStyle(p).getPropertyValue('overflow') !== 'visible') { const q = p.getBoundingClientRect(); c = meet(c, [q.left, q.top, q.right, q.bottom]); }
-      c = meet(c, R); const on = el.isConnected && c[2] >= c[0] && c[3] >= c[1] && getComputedStyle(el).getPropertyValue('display') !== 'none', iw = on ? c[2] - c[0] : 0, ih = on ? c[3] - c[1] : 0, area = b.width * b.height, k = !on ? 0 : area ? iw * ih / area : 1;
+      c = meet(c, R); const on = c[2] >= c[0] && c[3] >= c[1] && standing(el), iw = on ? c[2] - c[0] : 0, ih = on ? c[3] - c[1] : 0, area = b.width * b.height, k = !on ? 0 : area ? iw * ih / area : 1;
       let at = 0; if (on) { while (at < this.thresholds.length && this.thresholds[at] <= k) at++; at = Math.max(at, k > 0 || !area || this.thresholds[0] === 0 ? 1 : 0); } const now = on ? at : -1; if (now === was) continue; this._m.set(el, now);
       l.push({ target: el, isIntersecting: on && at > 0, intersectionRatio: k, boundingClientRect: b, intersectionRect: on ? new DOMRect(c[0], c[1], iw, ih) : new DOMRect(), rootBounds: new DOMRect(R[0], R[1], R[2] - R[0], R[3] - R[1]), time: filmNow });
     }
@@ -1969,6 +2045,12 @@ const stopsOf = (tl, at, more, rate = 1) => {
     for (let i = 0; i < l.length && l[i].start < from; i++) for (let j = i + 1; j < l.length && l[j].start < Math.min(l[i].end, from); j++) if (__seek.share(l[i], l[j])) from = l[j].start;
     for (const s of l) if (s.end >= from) s.at.forEach(stop);
   }
+  // What a function starts that GSAP calls, a tween or a timer, begins in the frame that gets there.
+  life = Infinity;
+  for (const x of tl.getChildren?.(true, true, true) ?? []) {
+    const v = x.vars, begins = typeof v?.onStart === 'function', ends = typeof v?.onComplete === 'function', s = (begins || ends) && __seek.span(x, tl); if (!s) continue;
+    if (begins) stop(s.start); if (ends) stop(s.end);
+  }
   return [...found];
 };
 // The stops on the way to a moment, those that still matter there. With `every` all of them.
@@ -1977,7 +2059,7 @@ const stops = (from, to, every) => {
   for (const l of linesOf()) if (l.tl.getChildren) add(l.tl, l.start - l.head / l.rate, 0, l.rate);
   if (main.tl?.getChildren) add(main.tl, 0);
   // The page moves the others by itself, some of them in steps of a twelfth of a second. The frame that gets past a moment then comes a little later.
-  for (const tl of G.gsap.globalTimeline.getChildren(false, false, true)) if (!seen.has(tl) && tl.paused()) add(tl, 0, Math.ceil(FPS / 8));
+  for (const tl of G.gsap?.globalTimeline.getChildren(false, false, true) ?? []) if (!seen.has(tl) && tl.paused()) add(tl, 0, Math.ceil(FPS / 8));
   return [...all].sort((a, b) => a - b);
 };
 // Moves the timelines. HyperFrames shows hidden clips while it does.
@@ -1992,6 +2074,28 @@ const move = t => {
 };
 // GSAP calls `onUpdate` in the turn of its tween, before tweens that begin later have moved. What such a function draws shows them as the frame before left them, so a jump goes there first.
 const calls = () => [main.tl, ...linesOf().map(l => l.tl)].some(tl => tl && __still(tl, 'calls', () => [tl, ...(tl.getChildren?.(true, true, true) ?? [])].some(x => typeof x?.vars?.onUpdate === 'function')));
+// Does something move beside the timelines of the film: a loop of the page's own, a timer that is due, a tween that GSAP's clock drives?
+const lives = t => timers.some(x => x.at <= t * 1000 + 1e-6) || frames.some(x => !clocks.has(x.f)) || !!G.gsap?.globalTimeline?.getChildren(false, true, true).some(x => !x.paused());
+// Chrome fills the layer of what will change its place as large as it is when it first shows, and keeps to that. So of such an element all frames count since the clip around it began. The first of them, or never.
+const looksFrom = t => {
+  let first = Infinity;
+  for (const id of H(MOVERS)) {
+    let from = 0; const own = clips.filter(c => c.el.contains(wrap(id)));
+    for (const c of own) if (!shows(c, t)) from = Infinity; else if (c.start > from) from = c.start;
+    first = Math.min(first, from);
+  }
+  return first * FPS - 1;
+};
+// The frames between the last one and `t`, for a process that jumps. HyperFrames plays them all, so GSAP's clock beats in each. Where something lives they are played as a whole, only without a picture. Else the
+// timelines go only to those that matter later.
+const skip = t => {
+  const to = Math.round(t * FPS), on = new Set(stops(last, t)), seen = looksFrom(t); if (calls()) on.add(to - 1);
+  for (let k = Math.round(last * FPS) + 1; k < to; k++) {
+    const s = k / FPS, all = k >= seen || lives(s); if (all || on.has(k)) move(s);
+    if (all) { others(s); dress(s); filmTo(s * 1000); if (late()) tellSeek(s); } else beat(s * 1000);
+    rebake(); if (k >= seen) H(PASS, k, s);
+  }
+};
 // The other ways to animate, moved as the adapters of HyperFrames move them: anime.js and Lottie by their own seek, a frame source by its render, and whatever draws by itself hears "hf-seek" once everything else stands.
 let waits = 0;
 const hold = p => { waits++; Promise.resolve(p).catch(e => run(() => { throw e; })).then(() => { waits--; }); };
@@ -2022,6 +2126,14 @@ const tellSeek = t => {
   let open = true; G.__hfThreeTime = G.__hfTypegpuTime = t;
   run(() => G.dispatchEvent(new CustomEvent('hf-seek', { detail: { time: t, waitUntil: p => { if (!open) throw new Error('hf-seek waitUntil() must be called synchronously from the event listener'); hold(p); } } })));
   open = false;
+};
+// With a video in the page the event waits until its pictures are there. Without one it comes before timers and loops have their turn.
+let filmsAt = -1, hasFilm = false; const late = () => { if (filmsAt !== shape) { filmsAt = shape; hasFilm = !!document.querySelector('video'); } return hasFilm; };
+const others = t => {
+  seekOthers(t);
+  if (!given && typeof G.__hf?.seek === 'function') run(() => G.__hf.seek(t));
+  for (const f of [G.__hfOnFrame, G.__onFrame]) if (typeof f === 'function') run(() => f(t));
+  if (!late()) tellSeek(t);
 };
 // The functions HyperFrames seeks with. They are there once the scripts of the page are done. A page may put its own around them, to do something before or after all that moves has moved (`turns`).
 let given = false, turns = null;
@@ -2068,6 +2180,60 @@ const dress = t => {
     c.was = on;
   }
 };
+// HyperFrames does not blur a large box anew for every frame. Before it films it looks for empty boxes with a blur of 24 px or more that nothing is going to change, draws each once on a canvas of half or a quarter of the
+// size and hangs that into the box. A canvas is a layer of its own, and so is all that lies over it, which rounds otherwise than a page that is one piece. As soon as somebody changes such a box, one around it or one
+// before it in another way than by moving or fading it, the blur comes back. A clip that comes or goes counts as changed: HyperFrames marks it. `RIDES` and `TWEENED` name what counts as moving or fading.
+const RIDES = new Set('transform opacity visibility z-index transform-origin will-change translate scale rotate'.split(' '));
+const TWEENED = new Set('x y z xPercent yPercent scale scaleX scaleY rotation rotationX rotationY rotationZ skewX skewY transform transformOrigin opacity autoAlpha visibility zIndex duration delay ease stagger paused repeat yoyo repeatDelay immediateRender overwrite onStart onUpdate onComplete onReverseComplete id lazy runBackwards data parent callbackScope inherit reversed force3D transformPerspective smoothChildTiming autoRemoveChildren defaults'.split(' '));
+const NEVER_BAKED = new Set('img video canvas iframe object embed input textarea select hr br script style link meta'.split(' '));
+const COVERED = { filter: 'none', 'background-color': 'transparent', 'background-image': 'none', 'border-radius': '0px', 'box-shadow': 'none', overflow: 'visible', isolation: 'isolate' };
+let bakes = null; const doubts = new Map(), doubt = (el, n) => { if (doubts.get(el) !== true) doubts.set(el, n !== 'style'); };
+const stiff = el => { const st = el.style, out = []; for (let i = 0; i < st.length; i++) { const p = st.item(i); if (!RIDES.has(p)) out.push(`${p}:${st.getPropertyValue(p)}!${st.getPropertyPriority(p)}`); } return out.sort().join(';'); };
+const reshaped = () => {
+  const out = new Set(), todo = [G.gsap?.globalTimeline, ...Object.values(G.__timelines || {})], thing = x => !!x && typeof x === 'object';
+  const odd = v => Object.entries(v).some(([k, x]) => k === 'css' || k === 'startAt' ? thing(x) && odd(x) : k === 'keyframes' ? oddKeys(x) : !TWEENED.has(k));
+  const oddKeys = x => Array.isArray(x) ? x.some(y => !thing(y) || odd(y)) : !thing(x) || Object.entries(x).some(([k, y]) => k !== 'ease' && k !== 'easeEach' && (/^\d+(\.\d+)?%$/.test(k) ? !thing(y) || odd(y) : !TWEENED.has(k)));
+  while (todo.length) { const x = todo.pop(); if (!thing(x)) continue; if (typeof x.getChildren === 'function') todo.push(...x.getChildren(true, true, false)); else if (typeof x.targets === 'function' && x.vars && odd(x.vars)) for (const e of x.targets()) if (e instanceof Element) out.add(e); }
+  return out;
+};
+const bake = () => {
+  bakes = []; let odd = null; const zero = v => v === '0px', bare = v => v === 'none' || v === '' || v === 'initial', plain = v => v === 'none' || v === 'normal' || v === '';
+  const around = el => { const l = []; for (let p = el; p; p = p.parentElement) l.push(p); return l; };
+  for (const el of [...document.querySelectorAll('*')]) {
+    if (bakes.length === 8) break;
+    if (el._svg || NEVER_BAKED.has(el._tag) || el.firstChild) continue;
+    const s = getComputedStyle(el), r = +(/^blur\(([0-9.]+)px\)$/.exec(s.filter.trim())?.[1] ?? 0); if (!(r >= 24)) continue;
+    const w = el.offsetWidth, h = el.offsetHeight; if (w * h * r < 15e6 || s.display === 'none' || s.position === 'static') continue;
+    if (!plain(getComputedStyle(el, '::before').content) || !plain(getComputedStyle(el, '::after').content)) continue;
+    if (s.backgroundImage.includes('url(') || s.backgroundAttachment !== 'scroll' || s.backgroundClip !== 'border-box' || s.backgroundBlendMode !== 'normal') continue;
+    if (!bare(s.backdropFilter) || !bare(s.clipPath) || !bare(s.maskImage) || ![s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].every(zero)) continue;
+    odd ??= reshaped(); const up = around(el); if (up.some(e => odd.has(e) || getComputedStyle(e).animationName !== 'none' || e.getAnimations().length)) continue;
+    // A clip in the flow of the page takes its boxes away with it, so it has to stay for the whole film. HyperFrames looks at six moments.
+    if (clips.some(c => flows(c) && c.el.contains(el) && [0, .2, .4, .6, .8, 1].some(k => !shows(c, main.d * k)))) continue;
+    const k = r >= 40 ? .25 : .5, pad = Math.ceil(r * 3), W = w + pad * 2, T = h + pad * 2, cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(T * k)); if (cw > 4096 || ch > 4096 || cw * ch > 4194304) continue;
+    const look = `position:absolute;left:${pad}px;top:${pad}px;width:${w}px;height:${h}px;box-sizing:border-box;background-color:${s.backgroundColor};background-image:${s.backgroundImage};background-size:${s.backgroundSize};background-position:${s.backgroundPosition};background-repeat:${s.backgroundRepeat};border-radius:${s.borderRadius};box-shadow:${s.boxShadow};filter:blur(${r}px)`.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const img = new Image(); img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${W} ${T}"><foreignObject width="${W}" height="${T}"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${W}px;height:${T}px;overflow:visible;"><div style="${look}"></div></div></foreignObject></svg>`)}`;
+    if (!img.naturalWidth) continue;
+    const canvas = document.createElement('canvas'); canvas.width = cw; canvas.height = ch; canvas.getContext('2d').drawImage(img, 0, 0, cw, ch);
+    canvas.setAttribute('data-hf-static-blur-canvas', '1'); canvas.style.cssText = `position:absolute;left:${-pad}px;top:${-pad}px;width:${W}px;height:${T}px;pointer-events:none`;
+    const had = {}; for (const p in COVERED) { had[p] = el.style.getPropertyValue(p); el.style.setProperty(p, COVERED[p]); }
+    el.setAttribute('data-hf-static-blur-baked', '1'); el.appendChild(canvas);
+    const minded = up; for (let e = el; e = e.previousElementSibling;) if (!e._svg) minded.push(e);
+    bakes.push({ el, canvas, had, w, h, was: new Map(minded.map(e => [e, stiff(e)])) }); for (const e of minded) e._minded = true;
+  }
+};
+// Whoever puts one blur back changes that box, which those after it see.
+const rebake = () => {
+  if (!bakes?.length) return;
+  for (let more = true; more;) {
+    more = false; const seen = [...doubts]; doubts.clear();
+    for (const b of [...bakes]) {
+      if (!seen.some(([el, hard]) => b.was.has(el) && (hard || stiff(el) !== b.was.get(el))) && b.el.offsetWidth === b.w && b.el.offsetHeight === b.h) continue;
+      bakes.splice(bakes.indexOf(b), 1); more = true; b.canvas.remove(); b.el.removeAttribute('data-hf-static-blur-baked');
+      for (const p in COVERED) if (b.el.style.getPropertyValue(p) === COVERED[p]) b.el.style.setProperty(p, b.had[p]);
+    }
+  }
+};
 // What HyperFrames does with the timeline of the film when it finds it: a ten-thousandth of its length ahead and back. With a tween that goes on for ever that is past the end of the film,
 // and a tween that has been over shows its own first values again, not those of the last one that was written down.
 let bound = null;
@@ -2081,38 +2247,41 @@ const frame = t => {
   world++; painted = false;
   now = t; const first = !main;
   if (!main) { run(() => G.__hfFlushSync?.()); main = info(); FPS = SET.fps || +main.root.getAttribute('data-fps') || 30; findClips(); } else if (!main.tl) main = info();
-  if (first) dress(0);
+  // A process whose first picture is a later one plays the frame at 0 as well.
+  if (first) { last = -1 / FPS; unveil(); dress(0); }
   if (first && !rendering) { document.timeline.currentTime = 0; filmTo(0); }
   document.timeline.currentTime = t * 1000;
   // All files are looked into before the first one is waited for.
   const films = clips.filter(c => c.media && shows(c, t)); if (films.length > 1) for (const c of films) if (c.len === undefined) H(FILM, c.el._id, 1, 0, -1); for (const c of films) film(c, t);
   if (first) {
-    // Before the screen is drawn for the first time GSAP holds back what a new tween sets, and one that begins in the same step measures the old state. A page that HyperFrames films has been on the screen by then.
-    run(() => G.gsap?.updateRoot?.(G.gsap.ticker?.time ?? 0));
+    // Before GSAP's clock has beaten for the first time it holds back what a new tween sets, and one that begins in the same step measures the old state. In a film that is so in the first two frames.
+    // `check` and `snapshot` look at a page that has been open for a while.
+    if (!SET.played) run(() => G.gsap?.updateRoot?.(G.gsap.ticker?.time ?? 0));
     bind(main.tl); seekLines(0, false);
+    if (SET.played) run(bake);
   }
-  if (SET.played && G.gsap) {
+  if (SET.played) {
+    if (t < last && H(MOVERS).length) move(0);
     // Motion blur goes through the whole film once, when the first frame is drawn. The tweens it meets there read their first values.
-    if (first && t > 0 && main.root.getAttribute('data-motion-blur') === 'on') { now = document.timeline.currentTime = 0; dress(0); blur(0); now = t; document.timeline.currentTime = t * 1000; }
+    if (first && t > 0 && G.gsap && main.root.getAttribute('data-motion-blur') === 'on') { now = document.timeline.currentTime = 0; dress(0); blur(0); now = t; document.timeline.currentTime = t * 1000; }
     if (t < last && stops(-1, last, true).length) move(0);
-    if (t - last > 1.5 / FPS) for (const k of stops(last, t)) move(k / FPS);
-    if (Math.abs(t - last - 1 / FPS) > .5 / FPS && t > .5 / FPS && calls()) move(t - 1 / FPS);
+    if (t - last > 1.5 / FPS) skip(t); else if (Math.abs(t - last - 1 / FPS) > .5 / FPS && t > .5 / FPS && calls()) move(t - 1 / FPS);
   }
+  if (SET.played) H(PASS, Math.round(t * FPS), -1);
   turns = () => {
     move(t);
-    seekOthers(t);
-    if (!given && typeof G.__hf?.seek === 'function') run(() => G.__hf.seek(t));
-    for (const f of [G.__hfOnFrame, G.__onFrame]) if (typeof f === 'function') run(() => f(t));
+    others(t);
     dress(t);
     if (!graded && gradeAt !== shape && (gradeAt = shape, document.querySelector('[data-color-grading]'))) { graded = true; run(() => { hfRuntime(); G.__looks = true; try { (G.__hf ??= {}).colorGrading ??= quietly(__grading); } finally { delete G.__looks; } }); }
     if (typeof G.__hf?.colorGrading?.redraw === 'function') run(() => quietly(() => { G.__looks = true; try { G.__hf.colorGrading.refresh(); } finally { delete G.__looks; } G.__hf.colorGrading.redraw(); }));
     blur(t);
     filmTo(t * 1000);
-    tellSeek(t);
+    if (late()) tellSeek(t);
     if (blurred) run(() => __blur.arm());
   };
   if (given) run(() => G.__hf.seek?.(t));
   turn();
+  rebake();
   composes = G.__hf_page_composite_pending ? 1 : 0;
   if (waits || canvases.length || composes) H(LOG, 'tell', 1);
 };
@@ -2247,13 +2416,15 @@ const dressFonts = () => {
   const seen = new Set(), all = document.documentElement.outerHTML + document.documentElement.textContent;
   for (const c of new Set(all)) for (const x of c + c.toLowerCase() + c.toUpperCase()) seen.add(x.codePointAt(0));
   for (const m of all.matchAll(/[\ud800-\udbff][\udc00-\udfff]/g)) seen.add(m[0].codePointAt(0));
-  const LATIN = /^U\+0000-00FF, U\+0131/i, far = []; let out = '';
+  const LATIN = /^U\+0000-00FF, U\+0131/i, linked = googleSheets(), far = []; let out = '';
   for (const [k, name] of wanted) {
     const slug = names[k], sheet = slug && H(READ, `kilat-fonts:${slug}/faces.css`);
     // Google's color emoji are drawings in layers, which this engine cannot read. The installed ones are pictures of the same.
     if (k === 'noto color emoji') continue;
     if (!sheet) { far.push({ as: name, name: slug ? titled(slug) : name.replace(/\+/g, ' '), known: !!slug }); continue; }
-    for (const [, body] of sheet.matchAll(/@font-face \{([^}]*)\}/g)) {
+    for (const [, body, more] of sheet.matchAll(/@font-face \{([^}]*)\}( \/\* symbols \*\/)?/g)) {
+      // Google's own sheet, which a page may link to, has no such signs. Then they come from another font.
+      if (more && linked.has(k)) continue;
       const range = body.match(/unicode-range: ([^;]*)/)?.[1];
       // HyperFrames asks for the letters of the page only, so a face has no others.
       if (range && !LATIN.test(range) && !range.split(',').some(r => { const [a, b] = r.trim().slice(2).split('-').map(x => parseInt(x, 16)); for (const c of seen) if (c >= a && c <= (b ?? a)) return true; return false; })) continue;
@@ -2345,7 +2516,10 @@ const settleIn = () => {
   // It shows the film's own box, whatever the page says.
   if (getComputedStyle(root).visibility !== 'visible') root.style.visibility = 'visible';
 };
+// HyperFrames keeps everything that has a time of its own hidden until it has gone through the clips once, which is after the scripts of the page and the timers they set for right away. A script that asks before finds it hidden, and `innerText` empty.
+let veil = false; const unveil = () => { if (veil) { veil = false; H(VEIL, 0); } };
 const boot = () => {
+  veil = true; H(VEIL, 1);
   G.__HF_RENDER_CAPTURE_MODE = true; G.__hf ??= {}; run(() => quietly(() => __run(H(GRADING, 1), 'queue.js')));
   const hosts = [...document.querySelectorAll('[data-composition-src]')]; nameHosts(hosts);
   for (const el of hosts) include(el);
@@ -2365,7 +2539,7 @@ const boot = () => {
   // What these scripts want to do once the page is there, they do right after the last of them.
   run(() => __start.words(document));
   const loaded = G.onload; gate = []; start(true, false); start(true, true); for (const h of held.splice(0)) { nameElements(); moduleRun(h.s.textContent); } const waiting = gate; gate = null;
-  settleIn(); giveSeeks();
+  settleIn(); giveSeeks(); later(unveil, 20, false, []);
   run(() => bind(info().tl));
   for (const [at, type, f] of waiting) run(() => typeof f === 'function' ? f.call(at, new Event(type)) : f.handleEvent(new Event(type)));
   if (typeof G.onload === 'function' && G.onload !== loaded) run(() => G.onload(new Event('load')));
@@ -2546,7 +2720,8 @@ const pointsOf = (list, [lo, hi]) => {
 };
 const RANGES = { volume: [0, MAXGAIN], rate: [.1, 10] }, lanesOf = json => json ? (JSON.parse(json).lanes || []).map(l => ({ target: l.target, points: pointsOf(l.points || [], RANGES[l.target] || [-Infinity, Infinity]) })).filter(l => l.points.length) : [];
 const sounds = () => {
-  if (!main) frame(0);
+  // Nobody draws this frame, but the layers of what will move are as large as here.
+  if (!main) { frame(0); if (SET.played && H(MOVERS).length) H(PASS, 0, 0); }
   const out = [], bad = [], { root, d: length } = info(), groups = new Map(), num = v => String(+v || 0);
   const chain = (who, json, lanes) => {
     if (!json) return 0;

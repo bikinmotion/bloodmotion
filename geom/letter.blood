@@ -1,0 +1,69 @@
+namespace kilat.geom
+
+// How the outline of a letter comes to a size. Chrome reads fonts with skrifa, which reckons in whole numbers as FreeType does: every point of the font lands on 1/64 of a pixel, and the points
+// that a font leaves out lie between those, cut to 1/64 as well. That one step can move a slanted edge by a quarter of a row.
+
+/// What a font says about an outline beyond its points.
+pub struct Cut {
+    /// Units per em. 0 for an outline that comes from no font: its points are only rounded.
+    pub units: i32 = 0
+    /// Points that the font leaves out: each one and the two it lies between, by their number in the path.
+    pub between: Vec<(u32, u32, u32)> = []
+    /// Parts taken from other letters. What moves them is rounded for itself.
+    pub parts: Vec<Moved> = []
+    /// The letter was changed along the axes of its font. Halves go up then, and not away from zero.
+    pub varied: bool = false
+}
+/// The points `from` up to `to` of a path were moved by `x`, `y`.
+@derive(Copy)
+pub struct Moved { pub from: u64, pub to: u64, pub x: f32, pub y: f32 }
+
+/// The outline at `size` in 1/64 of a pixel, in pixels.
+pub fn Cut.at(c: Cut, path: Path, size: i32) -> Path {
+    let scale = std.f64.round(size.to_f64() * 65536.0 / c.units.to_f64())
+    let pts: Vec<i32> = Vec.with_capacity(path.pts.len())
+    for i in 0..path.pts.len() / 2 {
+        let (x, y) = (path.pts[i * 2], path.pts[i * 2 + 1])
+        let (dx, dy) = (0i32, 0i32)
+        for p in c.parts { if i >= p.from && i < p.to { x -= p.x; y -= p.y; dx += away(p.x, scale); dy += away(p.y, scale) } }
+        pts.push(dx + if c.varied { up(x, scale) } else { away(x, scale) })
+        pts.push(dy + if c.varied { 0 - up(0.0 - y, scale) } else { away(y, scale) })
+    }
+    for (i, a, b) in c.between {
+        for k in 0u64..2 { pts[i.to_u64() * 2 + k] = (pts[a.to_u64() * 2 + k] + pts[b.to_u64() * 2 + k]) / 2 }
+    }
+    let out: Vec<f32> = Vec.with_capacity(pts.len())
+    for v in pts { out.push(v.to_f32() * 0.015625) }
+    Path { verbs: path.verbs.clone(), pts: out, ws: path.ws.clone() }
+}
+/// A length of a font at a scale of 1/65536, a half away from zero.
+priv fn away(v: f32, scale: f64) -> i32 { std.f64.round(v.to_f64() * scale / 65536.0).to_i32() }
+/// The same with a half going up, from a length in 1/64 of a unit.
+priv fn up(v: f32, scale: f64) -> i32 { std.f64.floor(std.f64.round(std.f64.floor(v.to_f64() * 64.0 + 0.5) * scale / 65536.0) / 64.0 + 0.5).to_i32() }
+
+test "a point that a font leaves out lies between rounded ones" {
+    // The inside of an O of Inter at 180 pixels, where 422.5 units are 2376.56 / 64.
+    let p = Path.new()
+    p.move_to(1259.0, -554.0)
+    p.quad_to(1195.5, -422.5, 1163.75, -356.75)
+    p.quad_to(1132.0, -291.0, 1024.0, -223.0)
+    let q = (Cut { units: 2048, between: [(2, 1, 3)] }).at(p, 180 * 64)
+    // 6724.69 and 6367.5 are rounded to 6725 and 6368, and their middle is cut to 6546.
+    assert q.pts[2] == 6725.0 / 64.0 && q.pts[6] == 6368.0 / 64.0 && q.pts[4] == 6546.0 / 64.0
+    // On the other side of zero too: -2377 and -1637 have -2007 between them.
+    assert q.pts[3] == -2377.0 / 64.0 && q.pts[7] == -1637.0 / 64.0 && q.pts[5] == -2007.0 / 64.0
+}
+test "halves go up in a font that was changed, and parts are moved for themselves" {
+    let p = Path.new()
+    p.move_to(20.0, 20.0)
+    p.line_to(20.0, -20.0)
+    // 20 units are 112.5 / 64 at 180 pixels.
+    let q = (Cut { units: 2048 }).at(p, 180 * 64)
+    assert q.pts == [113.0 / 64.0, 113.0 / 64.0, 113.0 / 64.0, -113.0 / 64.0]
+    // y grows down here and up in the font.
+    let v = (Cut { units: 2048, varied: true }).at(p, 180 * 64)
+    assert v.pts == [113.0 / 64.0, 112.0 / 64.0, 113.0 / 64.0, -113.0 / 64.0]
+    // 10 units are 56.25 / 64, so that twice as many are 112 and not 113.
+    let m = (Cut { units: 2048, parts: [Moved { from: 1, to: 2, x: 10.0, y: 0.0 }] }).at(p, 180 * 64)
+    assert m.pts[2] == 112.0 / 64.0 && m.pts[0] == 113.0 / 64.0
+}

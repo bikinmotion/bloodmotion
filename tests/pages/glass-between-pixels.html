@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:960px;height:540px;overflow:hidden;background:#fff}#root *{position:absolute}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="540"></div><script>
+// Glass covers whole pixels, however its box lies between them. Its round corners are cut in a picture of its own that begins at such a pixel, and its opacity counts in floats.
+const root = document.getElementById('root'), put = css => { const d = document.createElement('div'); d.style.cssText = css; root.append(d); return d; };
+const at = (x, y, w, h) => `left:${x}px;top:${y}px;width:${w}px;height:${h}px;`, inside = 'backdrop-filter:invert(1);';
+// Places, sizes, round corners, opacity.
+[0, 14].forEach((r, l) => [[.3, .6, 40, 40], [.05, .1, 40, 40], [.5, .5, 40.2, 40.7], [.8, .33, 20, 20], [.27, .77, 24.5, 24.5], [.12, .9, 40, 40]].forEach(([x, y, w, h], i) => [1, .6].forEach((o, j) =>
+  put(at(10 + (i * 2 + j) * 52 + x, 10 + l * 56 + y, w, h) + inside + `border-radius:${r}px;opacity:${o}`))));
+// Seven places by six widths: moved by its margin, by a transform, with ink on it, and on a layer of its own.
+[0, .2, .3, .4, .5, .6, .8].forEach((x, i) => [20, 20.2, 20.4, 20.5, 20.7, 20.9].forEach((w, j) => {
+  const cell = (c, l) => at(10 + (j + c) * 30, 126 + (i + l) * 29, w, 20) + inside;
+  put(cell(0, 0) + `margin-left:${x}px`); put(cell(7, 0) + `transform:translate(${x}px,0)`);
+  put(cell(0, 7) + `margin-left:${x}px;background:rgba(0,0,255,.5)`); put(cell(7, 7) + `will-change:transform;transform:translate(${x}px,0)`);
+}));
+// 256 colors behind it.
+for (let i = 0; i < 256; i++) put(at(690 + i, 0, 1, 540) + `background:rgb(${i},${i * 7 % 256},${255 - i})`);
+['invert(1);opacity:.6', 'brightness(.4);opacity:.35', 'saturate(1.6);opacity:.5', 'brightness(1.3)', 'blur(3px);opacity:.8', 'blur(3px)', 'invert(1);background:rgba(20,90,200,.3)', 'brightness(.7);background:rgba(255,255,255,.12);opacity:.7']
+  .forEach((f, i) => put(at(690, 14 + i * 66, 256, 40) + `border-radius:12px;backdrop-filter:${f}`));
+window.__timelines = {};
+</script></body></html>

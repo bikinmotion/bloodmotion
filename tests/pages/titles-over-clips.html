@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>
+body{margin:0}
+.half{position:absolute;left:0;width:640px;height:240px;overflow:hidden}
+b{position:absolute;left:60px;top:80px;font:900 72px/1 sans-serif;color:#2ee59d;-webkit-text-stroke:4px #0b0b12;transform:rotate(-4deg);z-index:1}
+video,canvas{position:absolute;left:0;top:0;width:640px;height:240px;object-fit:cover}
+</style></head><body><div data-composition-id="main" data-start="0" data-duration="1" data-width="640" data-height="480" style="position:relative;width:640px;height:480px;overflow:hidden;background:#1a4a9a">
+<!-- What lies over a canvas has a layer of its own, and that is laid down turned. Over a clip it is not: HyperFrames puts an <img> in the place of the <video>. -->
+<div class="half" style="top:0"><video id="v" data-start="0" data-duration="1" muted playsinline src="../clips/hyperframes.mp4"></video><b>Over a clip</b></div>
+<div class="half" style="top:240px"><canvas id="c" width="640" height="240"></canvas><b>Over a canvas</b></div>
+</div><script>
+const x = document.getElementById("c").getContext("2d"); x.fillStyle = "#803020"; x.fillRect(0, 0, 640, 240);
+window.__timelines = { main: gsap.timeline({ paused: true }) }; window.__timelines.main.to("#c", { opacity: .8, duration: 1 }, 0);
+</script></body></html>
+<!-- at 0.5 -->

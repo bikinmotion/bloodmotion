@@ -6,7 +6,7 @@ priv struct Spot { item: u64, glyph: u64, w: f32 }
 
 /// What an inline box adds above and below the baseline.
 @derive(Copy)
-struct Reach { up: f32, down: f32, shift: f32, asc: f32, desc: f32, edge: u8, more: f32 = 0.0 }
+struct Reach { up: f32, down: f32, shift: f32, asc: f32, desc: f32, edge: u8, more: f32 = 0.0, alone: bool = false }
 
 fn reach(st: Style, f: Fonts, list: u32) -> Reach {
     let (a, d, normal) = f.height(list, st.inh.size)
@@ -58,9 +58,11 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
     let indent = st.inh.indent.of(w)
     let n: u32 = 0
     let worn = l.dressed_items(items)
-    let gate = Gate { top: true, held: 0.0 }
+    let gate = Gate { top: true, held: Meet {} }
     let plan: Vec<f32> = if st.inh.balance == 2 && st.inh.wrap && worn is .None && st.clamp == 0 && !crossed { l.pretty(s, f, items, w, indent) } else { [] }
     while at.item < items.len() {
+        // What is left makes no line when there is nothing in it but inline boxes, blanks, and what stands out of the flow.
+        if !crossed && l.next_across(s, f, items, at) == items.len() { y = l.cross(s, f, b, items, at.item, items.len(), w, h, y, mut open, mut gate); break }
         if crossed {
             let to = l.next_across(s, f, items, at)
             if to <= items.len() {
@@ -68,8 +70,8 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
                 at = Spot { item: to + 1, glyph: 0, w: 0.0 }
                 continue
             }
-            y += gate.held
-            gate = Gate { top: false, held: 0.0 }
+            y += gate.held.gap()
+            gate = Gate { top: false, held: Meet {} }
         }
         if n == 0 { if worn is .Some(v) {
             let end = l.scan_line(s, f, v, at, limit - indent, false, false)
@@ -101,7 +103,7 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
         widest = most(widest, end.w)
         at = next
     }
-    if crossed && !l.joins_bottom(s, b) { y += gate.held }
+    if crossed && !l.joins_bottom(s, b) { y += gate.held.gap() }
     let lines = l.boxes[i].lines
     if lines.len() > 0 {
         let (a, z) = (lines[0].base, lines[lines.len() - 1].base)
@@ -114,28 +116,33 @@ pub fn Layout.line_run(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h
 // Blocks in the middle of an inline box
 
 /// What the last block left for whatever comes next: whether nothing stood above so far, and the margin that is still open.
-priv struct Gate { top: bool, held: f32 }
+priv struct Gate { top: bool, held: Meet }
 /// The index of the next blocks when nothing is set before them, or the number of items when nothing is set to the end. One more than that when a line comes first.
 /// The way there makes no line then, only inline boxes that open and close.
-priv fn Layout.next_across(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at: Spot) -> u64 {
+fn Layout.next_across(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at: Spot) -> u64 {
     let i = at.item
+    let dot = false
     while i < items.len() {
         let bx = l.boxes[items[i].box.to_u64()]
         let st: view Style = s[bx.style.to_u64()]
         match items[i].kind {
             0 => if bx.shaped != NONE {
                 let list = f.shaped[bx.shaped.to_u64()].list
+                // A blank without a width is no letter, and still a text.
+                if list.len() == 0 && !l.blank(s, items[i].box) { return items.len() + 1 }
                 for g in (if i == at.item { at.glyph } else { 0u64 })..list.len() { if !st.inh.collapse || bx.text.byte(list[g].at.to_u64()) != ' ' { return items.len() + 1 } }
             }
             1 => if has_edge(st, 3) { return items.len() + 1 }
             2 => if has_edge(st, 1) { return items.len() + 1 }
             3 | 4 => return items.len() + 1
+            5 => dot = dot || st.bullet > 0
             7 => return i
             _ => ()
         }
         i += 1
     }
-    i
+    // The marker of a list item stands before a line, even when nothing else is in that.
+    if dot { i + 1 } else { i }
 }
 priv fn has_edge(st: Style, side: u64) -> bool { (!st.margin[side].is_auto() && st.margin[side] != (Len {})) || st.padding[side] != (Len {}) || (st.line[side] > 0 && st.border[side] > 0.0) }
 /// The blocks that come first among the lines of `b`, or last, when no line stands between them and the edge of the box.
@@ -169,16 +176,17 @@ priv fn Layout.cross(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Vec<
         match items[k].kind {
             1 => { open.push(items[k].box); l.boxes[n].x = left; l.boxes[n].y = top + y; l.boxes[n].w = 0.0; l.boxes[n].h = 0.0 }
             2 => open.truncate(open.len() - 1)
-            5 => { l.boxes[n].sx = left; l.boxes[n].sy = top + y + gate.held }
-            6 => { let q = l.set_float(s, f, items[k].box, w, x1 + left, x1 + left + w, y1 + top + y + gate.held); l.hang_float(b, q, items[k].box) }
+            5 => { l.boxes[n].sx = left + (if s[l.boxes[n].style.to_u64()].in_line { let t = s[l.boxes[i].style.to_u64()].inh; let in = if y == 0.0 { t.indent.of(w) } else { 0.0 }; in + line_start(t, w - in) } else { 0.0 }); l.boxes[n].sy = top + y + gate.held.gap() }
+            6 => { let q = l.set_float(s, f, items[k].box, w, x1 + left, x1 + left + w, y1 + top + y + gate.held.gap()); l.hang_float(b, q, items[k].box) }
             _ => ()
         }
     }
     if to >= items.len() { return y }
     let k = items[to].box
     let n = k.to_u64()
-    let m = l.top_margin(s, k, w)
-    y += if gate.top { if l.joins_top(s, b) { 0.0 } else { m } } else { join(gate.held, m) }
+    let over = gate.held.and(l.joint(s, f, k, 0, w).side)
+    let gap = if gate.top && l.joins_top(s, b) { 0.0 } else { over.gap() }
+    y += gap
     l.fx = x1 + left
     l.fy = y1 + top + y
     l.put(s, f, k, w, h, OPEN, OPEN)
@@ -202,7 +210,9 @@ priv fn Layout.cross(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Vec<
     let at = l.boxes[i].frags.len().to_u32()
     l.boxes[i].frags.push(Frag { kind: 1, box: k, x: left, y: top + y, w: bw, h: bh, from: 0, to: 0, base: 0.0, extra: 0.0, starts: true, ends: true })
     l.boxes[i].lines.push(Line { y: top + y, h: bh, base: top + y + (if is_open(base) { bh } else { base }), from: at, to: at + 1 })
-    gate = Gate { top: false, held: l.bottom_margin(s, k, w) }
+    let under = l.joint(s, f, k, 2, w)
+    if under.hollow { gate = Gate { top: gate.top, held: over.and(under.all) }; return y - gap }
+    gate = Gate { top: false, held: under.side }
     y + bh
 }
 /// Lines that share their block with floats. Each one is as wide as the room between them.
@@ -223,8 +233,9 @@ priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items
     let plain = items.clone()
     let worn = l.dressed_items(plain)
     let crossed = l.boxes[i].crossed
-    let gate = Gate { top: true, held: 0.0 }
+    let gate = Gate { top: true, held: Meet {} }
     while at.item < plain.len() {
+        if !crossed && l.next_across(s, f, plain, at) == plain.len() { y = l.cross(s, f, b, plain, std.num.max(at.item, placed), plain.len(), w, h, y, mut open, mut gate); break }
         if crossed {
             let to = l.next_across(s, f, plain, at)
             if to <= plain.len() {
@@ -233,20 +244,10 @@ priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items
                 at = Spot { item: to + 1, glyph: 0, w: 0.0 }
                 continue
             }
-            y += gate.held
-            gate = Gate { top: false, held: 0.0 }
+            y += gate.held.gap()
+            gate = Gate { top: false, held: Meet {} }
         }
         let items: Vec<Item> = if n == 0 && worn is .Some(v) { v.clone() } else { plain.clone() }
-        // Floats that nothing follows make no line.
-        let some = false
-        for k in at.item..items.len() { if items[k].kind != 5 && items[k].kind != 6 && !(items[k].kind == 0 && l.boxes[items[k].box.to_u64()].shaped == NONE) { some = true } }
-        if !some {
-            for k in std.num.max(at.item, placed)..items.len() {
-                if items[k].kind == 6 { let q = l.set_float(s, f, items[k].box, w, cl, cl + w, ct + y); l.hang_float(b, q, items[k].box) }
-                if items[k].kind == 5 { l.boxes[items[k].box.to_u64()].sx = left; l.boxes[items[k].box.to_u64()].sy = top + y }
-            }
-            break
-        }
         let gap = if n == 0 { indent } else { 0.0 }
         let later: Vec<u32> = []
         let end = at
@@ -284,7 +285,7 @@ priv fn Layout.line_beside(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items
         if n == 1 && next.item < plain.len() { next.glyph = l.undress(f, plain[next.item], items[next.item], next.glyph) }
         at = next
     }
-    if crossed && !l.joins_bottom(s, b) { y += gate.held }
+    if crossed && !l.joins_bottom(s, b) { y += gate.held.gap() }
     let lines = l.boxes[i].lines
     if lines.len() > 0 {
         let (p, q) = (lines[0].base, lines[lines.len() - 1].base)
@@ -301,7 +302,8 @@ priv fn Layout.hang_float(mut l: Layout, b: u32, at: (f32, f32), k: u32) {
     let bx = l.boxes[n]
     l.boxes[b.to_u64()].frags.push(Frag { kind: 1, box: k, x: bx.x, y: bx.y, w: bx.w, h: bx.h, from: 0, to: 0, base: 0.0, extra: 0.0, starts: true, ends: true })
 }
-priv fn lu_up(v: f32) -> f32 { std.f32.ceil(v * 64.0 - 0.001) / 64.0 }
+/// The width of a piece of text: Chrome rounds each one up to its grid, so the next begins a hair further right.
+pub fn lu_up(v: f32) -> f32 { std.f32.ceil(v * 64.0 - 0.001) / 64.0 }
 
 pub fn Layout.put_atomic(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, w: f32, h: f32, probe: bool) {
     let i = b.to_u64()
@@ -361,6 +363,7 @@ pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at
                 if bx.shaped == NONE { i += 1; continue }
                 let list = f.shaped[bx.shaped.to_u64()].list
                 let g: u64 = if i == at.item { at.glyph } else { 0 }
+                let from = x
                 while g < list.len() {
                     let byte = list[g].at.to_u64()
                     let c = bx.text.byte(byte)
@@ -379,9 +382,10 @@ pub fn Layout.scan_line(l: Layout, s: Vec<Style>, f: Fonts, items: Vec<Item>, at
                     }
                     x = nx
                     begun = true
-                    if hangs { loose = x } else if !space { solid = x }
+                    if hangs { loose = x } else if !space { solid = from + lu_up(x - from) }
                     g += 1
                 }
+                x = from + lu_up(x - from)
                 if list.len() > 0 { soft = st.inh.wrap; front = .None }
             }
             1 => { if st.break_clone { room -= edges(bx, 1) }; if front is .None { front = .Some((i, solid)) }; let edge = bx.margin[3] + edges(bx, 3); x += edge; if edge > 0.0 { solid = x } }
@@ -551,6 +555,7 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
     let hung: Vec<Hang> = []
     for k in open {
         let r = l.inner_reach(s, f, k, if stack.len() > 0 { stack[stack.len() - 1].1 } else { strut })
+        r.alone = l.stands(s, f, k)
         let edge = s[l.boxes[k.to_u64()].style.to_u64()].valign
         if (edge == 2 || edge == 3) && hangs is .None { hangs = .Some(Hang { edge, deep: stack.len(), from: frags.len(), to: 0, up, down }); up = OPEN; down = OPEN }
         if r.edge == 0 && !l.quirks { up = most(up, r.up - r.shift); down = most(down, r.down + r.shift) }
@@ -587,12 +592,14 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
                             down = most(down, all - a - over + now.shift)
                         }
                     }
-                    frags.push(Frag { kind: 0, box: it.box, x, y: 0.0, w: width, h: 0.0, from: g.to_u32(), to: to.to_u32(), base: now.shift, extra: 0.0, starts: true, ends: true, hung: hung_on(l, s, stack) })
+                    width = lu_up(width)
+                    frags.push(Frag { kind: 0, box: it.box, x, y: 0.0, w: width, h: 0.0, from: g.to_u32(), to: to.to_u32(), base: now.shift, extra: 0.0, starts: true, ends: true, hung: hung_on(l, stack) })
                     x += width
                 }
             }
             1 => {
                 let r = l.inner_reach(s, f, it.box, now)
+                r.alone = l.stands(s, f, it.box)
                 let edge = s[l.boxes[n].style.to_u64()].valign
                 if (edge == 2 || edge == 3) && hangs is .None { hangs = .Some(Hang { edge, deep: stack.len(), from: frags.len(), to: 0, up, down }); up = OPEN; down = OPEN }
                 x += l.boxes[n].margin[3]
@@ -640,8 +647,6 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
         let full = l.boxes[n].h + l.boxes[n].margin[0] + l.boxes[n].margin[2]
         if full > up + down { if q.1 == 2 { down = full - up } else { up = full - down } }
     }
-    // A raised box may leave a part of a pixel above the baseline. Chrome lays the baseline on a whole one where no picture or block stands in the line.
-    if !is_open(up) && !frags.any({ x => x.kind == 1 }) { let part = up - round(up); up -= part; down += part }
     // The ones on top come first, so the line grows down for them.
     for edge in [2u8, 3] { for q in hung { if !is_open(q.up) && q.edge == edge && q.up + q.down > up + down { if edge == 2 { down = q.up + q.down - up } else { up = q.up + q.down - down } } } }
     for q in hung { if !is_open(q.up) {
@@ -652,7 +657,7 @@ pub fn Layout.set_line(mut l: Layout, s: Vec<Style>, f: Fonts, b: u32, items: Ve
         let bx = l.boxes[items[end.item].box.to_u64()]
         let list = f.shaped[bx.shaped.to_u64()].list
         if end.glyph < list.len() && after_soft(bx.text, list[end.glyph].at.to_u64()) {
-            let wide = f.shaped[l.boxes[me].hyphen.to_u64()].width
+            let wide = lu_up(f.shaped[l.boxes[me].hyphen.to_u64()].width)
             frags.push(Frag { kind: 3, box: b, x, y: 0.0, w: wide, h: 0.0, from: 1, to: 0, base: if stack.len() > 0 { stack[stack.len() - 1].1.shift } else { 0.0 }, extra: 0.0, starts: true, ends: true, hung: OPEN })
             x += wide
         }
@@ -821,7 +826,7 @@ priv fn hanging(l: Layout, f: Fonts, s: Vec<Style>, frags: Vec<Frag>) -> (f32, u
     }
     (wide, n)
 }
-/// The width of the collapsible space at the end of a line.
+/// How much narrower the last piece of a line gets without the collapsible space at its end.
 priv fn trailing(l: Layout, f: Fonts, s: Vec<Style>, frags: Vec<Frag>) -> f32 {
     let k = frags.len()
     while k > 0 {
@@ -832,7 +837,9 @@ priv fn trailing(l: Layout, f: Fonts, s: Vec<Style>, frags: Vec<Frag>) -> f32 {
         let bx = l.boxes[fr.box.to_u64()]
         let list = f.shaped[bx.shaped.to_u64()].list
         if fr.to == fr.from || !s[bx.style.to_u64()].inh.collapse || bx.text.byte(list[fr.to.to_u64() - 1].at.to_u64()) != ' ' { return 0.0 }
-        return list[fr.to.to_u64() - 1].adv
+        let bare: f32 = 0.0
+        for g in fr.from.to_u64()..fr.to.to_u64() - 1 { bare += list[g].adv }
+        return fr.w - lu_up(bare)
     }
     0.0
 }
@@ -859,17 +866,33 @@ priv fn cut_line(l: Layout, f: Fonts, s: Vec<Style>, mut frags: Vec<Frag>, dots:
     frags.push(Frag { kind: 3, box: b, x: at, y: 0.0, w: need, h: 0.0, from: 0, to: 0, base, extra: 0.0, starts: true, ends: true, hung: OPEN })
 }
 
-/// Top of the nearest inline box in `stack` that is there to be drawn, from the line's baseline, or OPEN for the line itself.
-priv fn hung_on(l: Layout, s: Vec<Style>, stack: Vec<(u32, Reach, u64)>) -> f32 {
+/// Top of the nearest inline box in `stack` that is a piece of the line by itself, from the line's baseline, or OPEN for the line itself.
+priv fn hung_on(l: Layout, stack: Vec<(u32, Reach, u64)>) -> f32 {
     let i = stack.len()
     while i > 0 {
         i -= 1
-        let n = stack[i].0.to_u64()
-        let x: view Bx = l.boxes[n]
-        let st: view Style = s[x.style.to_u64()]
-        if wide(x) + tall(x) > 0.0 || st.bg.a > 0.0 || st.backs.images.len() > 0 || st.shadows.len() > 0 || st.place != .Static { return stack[i].1.shift - stack[i].1.asc - edges(x, 0) }
+        let (b, r, _) = stack[i]
+        if r.alone { return r.shift - r.asc - edges(l.boxes[b.to_u64()], 0) }
     }
     OPEN
+}
+/// Whether Chrome keeps an inline box as a piece of its line: when it draws something or takes room, and when a thing right in it has a height or a place of its own.
+priv fn Layout.stands(l: Layout, s: Vec<Style>, f: Fonts, b: u32) -> bool {
+    let x: view Bx = l.boxes[b.to_u64()]
+    let st: view Style = s[x.style.to_u64()]
+    if wide(x) + tall(x) > 0.0 || st.margin != [Len {}; 4] || st.bg.a > 0.0 || st.backs.images.len() > 0 || st.shadows.len() > 0 || st.place != .Static { return true }
+    let k = x.first
+    while k != NONE {
+        let q: view Bx = l.boxes[k.to_u64()]
+        let t: view Style = s[q.style.to_u64()]
+        if q.kind == .Picture || (q.kind == .Block && !q.out && t.float == 0) { return true }
+        if q.kind == .Inline {
+            if t.valign != 0 || t.margin != [Len {}; 4] { return true }
+            if q.list != x.list || t.inh.size != st.inh.size { let (a, u) = (f.height(q.list, t.inh.size), f.height(x.list, st.inh.size)); if a.0 != u.0 || a.1 != u.1 { return true } }
+        }
+        k = q.next
+    }
+    false
 }
 
 /// Reach of a nested inline box, with its baseline moved by `vertical-align`.
@@ -900,7 +923,8 @@ pub fn Layout.atomic_reach(l: Layout, s: Vec<Style>, f: Fonts, b: u32, up: Reach
     let full = bx.h + bx.margin[0] + bx.margin[2]
     // A check box and a slider stand on the line itself, and their margin hangs below.
     let base = if st.theme >= CHECK && st.theme <= RADIO_ON || st.theme == SLIDER { bx.h } else if bx.kind == .Picture || (st.inner == .Root && (st.clip_x || st.clip_y)) { OPEN } else if st.inner == .Flex || st.inner == .Grid { bx.base } else { bx.last_base }
-    let above = if is_open(base) { full } else { bx.margin[0] + base }
+    // A button without a line stands with the end of its content on the line, and not with its own.
+    let above = if !is_open(base) { bx.margin[0] + base } else if st.presses && bx.kind == .Block { full - bx.margin[2] - edges(bx, 2) } else { full }
     let pst = s[l.boxes[parent.to_u64()].style.to_u64()]
     let shift = up.shift + (match st.valign {
         1 => -lu(st.raise.of(line_px(st.inh, 1.2)))

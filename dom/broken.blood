@@ -48,7 +48,7 @@ pub fn Painter.torn(mut o: Painter, d: Doc, bx: Bx, r: kilat.gfx.RRect, mat: kil
     if sign == NONE { return }
     if bx.which != TORN {
         let gray = rgba(192.0 / 255.0, 192.0 / 255.0, 192.0 / 255.0, 1.0)
-        o.borders([1; 4], [gray; 4], [1.0; 4], r, shrink(r, 1.0, 1.0, 1.0, 1.0), mat)
+        o.borders([1; 4], [gray; 4], [1.0; 4], r, shrink(r, 1.0, 1.0, 1.0, 1.0), mat, false)
         if d.attr(bx.node, "src") == "" || r.w < 20.0 || r.h < 20.0 { return }
     }
     let (x, y) = if bx.which == TORN { (r.x, r.y) } else { (r.x + 2.0, r.y + 2.0) }

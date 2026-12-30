@@ -1,0 +1,22 @@
+<!-- at 0.4 played -->
+<!-- A filter, or the place for one, gives a box a picture of its own, and that is turned with the box. Letters on it have no pixels of the screen to fall on, so their layer is drawn from its corner and laid between the pixels. On an upright picture they are put on pixels, as they lie in the frame the box first shows in. The picture is frame 12 of a render of HyperFrames. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>body{margin:0}#root{position:relative;width:900px;height:330px;overflow:hidden;background:#fff}
+.p,.c{position:absolute;width:120px;height:36px}.c{left:0;top:0;font:16px/18px Inter;color:#123;background:#eef;will-change:transform}
+.c i{position:absolute;left:3px;top:20px;width:110px;height:13px;background:repeating-linear-gradient(0deg,#d33 0 1px,#fff 1px 3px)}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="0.6" data-width="900" data-height="330"></div>
+<script>
+// How a box stands in frame k. The rest are styles, those of the box around it in `out`.
+const stand = (transform, more) => () => ({ transform, ...more }), then = (a, b, more) => k => ({ transform: k < 3 ? a : b, ...more });
+const F = { filter: 'blur(0)' }, P = { willChange: 'transform, filter' }, B = { filter: 'brightness(.9)' }, turn = 'translate(.3px, .45px) rotate(3deg)', low = 'translate(.3px, .45px)';
+const C = [
+  stand(turn), stand(turn, F), stand(turn, P), stand(turn, B), stand(turn + ' scale(1.1)', F), stand(turn + ' scale(1.1)', P),
+  stand(low), stand(low, F), stand(low, P), stand(low, B), stand(low + ' scale(1.1)', F), stand(low + ' scale(1.1)', B),
+  then(low, turn, F), then(low, turn, B), then(turn, low, F), then(turn, low, B), then('translate(0, .8px)', low, F), then('scale(1.2)', low, P),
+  stand(low, { out: 'rotate(3deg)', ...F }), stand(low, { out: 'rotate(3deg)', ...B }), stand(low, { out: 'scale(1.1)', ...F }), stand(turn, { opacity: .6, ...F }), stand(turn, { opacity: .6 }), stand('skewX(8deg)', B),
+];
+const root = document.getElementById('root'), els = C.map((f, i) => { const p = document.createElement('div'), e = document.createElement('div'); p.className = 'p'; e.className = 'c'; e.innerHTML = 'Rg8 a hill<i></i>'; p.style.left = 14 + i % 6 * 148 + 'px'; p.style.top = 18 + Math.floor(i / 6) * 80 + 'px'; p.append(e); root.append(p); return [p, e, f]; });
+const show = k => { for (const [p, e, f] of els) { const { out = 'none', ...more } = f(k); p.style.transform = out; Object.assign(e.style, more); } };
+show(0);
+const tl = gsap.timeline({ paused: true }); tl.to({ v: 0 }, { v: 1, duration: .6, ease: 'none', onUpdate: () => show(Math.round(tl.time() * 30)) }, 0);
+window.__timelines = { main: tl };
+</script></body></html>

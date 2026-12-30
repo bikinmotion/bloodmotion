@@ -1,0 +1,11 @@
+title = "bloodmotion gitleaks config"
+
+[extend]
+# Extend gitleaks' built-in default ruleset instead of replacing it.
+useDefault = true
+
+[[allowlists]]
+description = "Ignore vendored minified p5.js false positives (generic-api-key on calculateRemainder2D/3D)"
+paths = [
+    '''^tests/pages/lib/p5/p5\.min\.js$''',
+]

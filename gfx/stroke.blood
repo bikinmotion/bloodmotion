@@ -112,56 +112,94 @@ fn Piece.after(p: Piece, t: f32) -> Piece { p.halves(t).1 }
 
 /// How far a curve has run at some of its moments, as finely as Skia measures it.
 struct Ruler { runs: Vec<f32>, times: Vec<f32> }
-fn Piece.ruler(p: Piece, scale: f32) -> Ruler {
-    let r = Ruler { runs: [0.0], times: [0.0] }
-    r.measure(p, 0.0, 1.0, 0.5 / scale, 0)
-    r
-}
 fn Ruler.measure(mut r: Ruler, p: Piece, from: f32, to: f32, slack: f32, depth: u32) {
     if p.verb == kilat.geom.CONIC {
         // The halves of a conic run at another pace, so its moments are read off the whole.
         let mid = (from + to) * 0.5
         let (a, b) = (p.at(from), p.at(to))
-        if depth < 10 && !p.at(mid).close_to(a.mix(b, 0.5), slack) {
+        if depth < 8 && !p.at(mid).close_to(a.mix(b, 0.5), slack) {
             r.measure(p, from, mid, slack, depth + 1)
             r.measure(p, mid, to, slack, depth + 1)
             return
         }
-        r.runs.push(r.length() + a.far(b))
-        r.times.push(to)
+        r.push(a.far(b), to)
         return
     }
-    if p.verb != kilat.geom.LINE && depth < 10 && p.bows(slack) {
+    if p.verb != kilat.geom.LINE && depth < 8 && p.bows(slack) {
         let mid = (from + to) * 0.5
         r.measure(p.before(0.5), from, mid, slack, depth + 1)
         r.measure(p.after(0.5), mid, to, slack, depth + 1)
         return
     }
-    r.runs.push(r.length() + p.a.far(p.d))
-    r.times.push(to)
+    r.push(p.a.far(p.d), to)
 }
+fn Ruler.push(mut r: Ruler, by: f32, to: f32) { let far = r.length() + by; if far > r.length() { r.runs.push(far); r.times.push(to) } }
 fn Piece.bows(p: Piece, slack: f32) -> bool {
     if p.verb == kilat.geom.CUBIC { return !p.b.close_to(p.a.mix(p.d, 0.33333334), slack) || !p.c.close_to(p.a.mix(p.d, 0.6666667), slack) }
     if p.verb == kilat.geom.CONIC { return !p.at(0.5).close_to(p.a.mix(p.d, 0.5), slack) }
     !p.b.times(0.5).close_to(p.a.plus(p.d).times(0.25), slack)
 }
 fn Ruler.length(r: Ruler) -> f32 { r.runs[r.runs.len() - 1] }
-/// The moment a curve has run `length`.
-fn Ruler.moment(r: Ruler, length: f32) -> f32 {
-    for i in 1..r.runs.len() {
-        if length <= r.runs[i] {
-            let step = r.runs[i] - r.runs[i - 1]
-            return if step > 0.0 { mix1(r.times[i - 1], r.times[i], std.f32.max(length - r.runs[i - 1], 0.0) / step) } else { r.times[i] }
-        }
-    }
-    1.0
-}
 
-/// The length of a path, as finely as Skia measures it.
-pub fn path_length(path: kilat.geom.Path) -> f32 {
-    let sum: f32 = 0.0
-    for c in contours(path) { for p in c.pieces { sum += p.ruler(1.0).length() } }
-    sum
+/// The length of a path, as finely as Skia measures it at its own size.
+pub fn path_length(path: kilat.geom.Path) -> f32 { course(path).long }
+
+/// A path measured as Skia does it, for what stands at a distance along it.
+pub struct Course { first: Dot, legs: Vec<Leg>, pub long: f32 }
+/// One contour, and how far it has run at the end of each straight bit of it. `of` names the piece of each bit. Pieces without a length are left out.
+struct Leg { from: f32, pieces: Vec<Piece>, ruler: Ruler, of: Vec<u64> }
+/// One ruler runs along the whole contour, since the last bits of its lengths count (`SkContourMeasureIter`).
+fn leg_of(c: Contour, from: f32, slack: f32) -> Leg {
+    let l = Leg { from, pieces: [], ruler: Ruler { runs: [0.0], times: [0.0] }, of: [0] }
+    for p in c.pieces {
+        l.ruler.measure(p, 0.0, 1.0, slack, 0)
+        if l.of.len() == l.ruler.runs.len() { continue }
+        while l.of.len() < l.ruler.runs.len() { l.of.push(l.pieces.len()) }
+        l.pieces.push(p)
+    }
+    l
+}
+/// The piece at a distance, and its moment there.
+fn Leg.spot(l: Leg, far: f32) -> (u64, f32) {
+    let runs: view Vec<f32> = l.ruler.runs
+    let (i, end) = (1u64, runs.len() - 1)
+    while i < end { let mid = (i + end) / 2; if runs[mid] < far { i = mid + 1 } else { end = mid } }
+    let was = if l.of[i - 1] == l.of[i] { l.ruler.times[i - 1] } else { 0.0 }
+    (l.of[i], was + (l.ruler.times[i] - was) * (far - runs[i - 1]) / (runs[i] - runs[i - 1]))
+}
+/// The stretch between two distances as an open contour (`SkContourMeasure::getSegment`).
+fn Leg.cut(l: Leg, from: f32, to: f32) -> Contour {
+    let (i, a) = l.spot(from)
+    let (k, b) = l.spot(std.f32.min(to, l.ruler.length()))
+    let at = l.pieces[i].at(a)
+    let out = Contour.new(at)
+    if i == k && a == b { out.pieces.push(Piece { verb: kilat.geom.LINE, a: at, b: at, c: at, d: at }); return out }
+    for n in i..=k {
+        let (u, v) = (if n == i { a } else { 0.0 }, if n == k { b } else { 1.0 })
+        if u < v { out.pieces.push(l.pieces[n].part(u, v)) }
+    }
+    out
+}
+pub fn course(path: kilat.geom.Path) -> Course {
+    let t = Course { first: if path.pts.len() > 1 { Dot { x: path.pts[0], y: path.pts[1] } } else { Dot { x: 0.0, y: 0.0 } }, legs: [], long: 0.0 }
+    for c in contours(path) {
+        let l = leg_of(c, t.long, 0.5)
+        if l.pieces.len() > 0 { t.long += l.ruler.length(); t.legs.push(move l) }
+    }
+    t
+}
+/// The point at a distance and the way the path goes there, in radians.
+pub fn Course.at(t: Course, want: f32) -> (f32, f32, f32) {
+    let v = std.f32.clamp(want, 0.0, t.long)
+    for k in 0..t.legs.len() {
+        let l: view Leg = t.legs[k]
+        if v > l.from + l.ruler.length() && k + 1 < t.legs.len() { continue }
+        let (i, m) = l.spot(std.f32.min(v - l.from, l.ruler.length()))
+        let p = l.pieces[i]
+        let (at, way) = (p.at(m), p.pull(m))
+        return (at.x, at.y, std.f32.atan2(way.y, way.x))
+    }
+    (t.first.x, t.first.y, 0.0)
 }
 
 /// A path as contours of pieces.
@@ -303,48 +341,42 @@ fn loop_of(p: [f32], mut out: kilat.geom.Path) {
     out.close()
 }
 
-/// The dashes of a contour as open contours. On a closed one the dash that crosses the start stays whole.
+/// The dashes of a contour as open contours, as `SkDashPath` cuts them at a scale. On a closed one the dash that crosses the start stays whole.
+/// Lines that wait to be drawn have a single dash and an offset, both as long as `pathLength`. That length was measured at the size of the page and the dash is laid at the size of the screen,
+/// where curves are a little longer, so another dash begins just before the end, and round caps make a dot of it.
 fn dashes(c: Contour, dash: [f32], offset: f32, scale: f32) -> Vec<Contour> {
     let total: f32 = 0.0
-    for d in dash { total += std.f32.max(d, 0.0) }
-    if total <= 0.0 { return [Contour { start: c.start, pieces: c.pieces.clone(), closed: c.closed }] }
-    let at = offset - std.f32.floor(offset / total) * total
+    for d in dash { total += d }
+    let l = leg_of(c, 0.0, 0.5 / scale)
+    let long = l.ruler.length()
+    // Skia gives up on more than a million dashes, and draws the whole line.
+    if total <= 0.0 || long * (dash.len() / 2).to_f32() / total > 1000000.0 { return [Contour { start: c.start, pieces: c.pieces.clone(), closed: c.closed }] }
+    if long <= 0.0 { return [] }
+    let at = if offset < 0.0 { total - (-offset) % total } else { offset % total }
+    if at == total { at = 0.0 }
     let i: u64 = 0
-    while at >= dash[i] && at > 0.0 {
-        at -= dash[i]
-        i = (i + 1) % dash.len()
-    }
-    let left = dash[i] - at
-    let on = i % 2 == 0
-    let wraps = c.closed && on
+    while i < dash.len() && at >= dash[i] && at > 0.0 { at -= dash[i]; i += 1 }
+    let first = if i < dash.len() { dash[i] - at } else { i = 0; dash[0] }
+    let wraps = c.closed && i % 2 == 0
     let out: Vec<Contour> = []
-    let own = Contour.new(c.start)
-    for p in c.pieces {
-        let ruler = p.ruler(scale)
-        let long = ruler.length()
-        let done: f32 = 0.0
-        while long - done > left {
-            let next = done + left
-            if on {
-                own.pieces.push(p.part(ruler.moment(done), ruler.moment(next)))
-                out.push(std.mem.replace(mut own, Contour.new(c.start)))
-            }
-            done = next
-            i = (i + 1) % dash.len()
-            on = !on
-            left = dash[i]
-        }
-        left -= long - done
-        if on { own.pieces.push(p.part(ruler.moment(done), 1.0)) }
+    let (far, step) = (0.0f64, first.to_f64())
+    let (skip, open) = (c.closed, false)
+    while far < long.to_f64() {
+        open = i % 2 == 0 && !skip
+        if open { out.push(l.cut(far.to_f32(), (far + step).to_f32())) }
+        far += step
+        skip = false
+        i = (i + 1) % dash.len()
+        step = dash[i].to_f64()
     }
-    if own.pieces.len() > 0 {
-        if wraps && out.len() > 0 {
-            for p in out[0].pieces { own.pieces.push(p) }
-            out[0].pieces = std.mem.replace(mut own.pieces, [])
-        } else { out.push(move own) }
+    if wraps {
+        let own = l.cut(0.0, first)
+        if open { let k = out.len() - 1; for p in own.pieces { out[k].pieces.push(p) } } else { out.push(move own) }
     }
     out
 }
+/// How much larger something is drawn at most, as strokes are measured (`ComputeResScaleForStroking`).
+fn pen_scale(m: kilat.geom.Mat) -> f32 { std.f32.max(hypot(m.a, m.b), hypot(m.c, m.d)) }
 
 
 fn Pen.put(mut pen: Pen, way: f32, t: Turn) { if way > 0.0 { pen.outer.turns.push(t) } else { pen.inner.turns.push(t) } }
@@ -838,7 +870,30 @@ test "caps reach past the end by their kind" {
     assert test_covered(test_line(Stroke { width: 20.0, cap: .Square }), 10, 10)
     assert test_covered(test_line(Stroke { width: 20.0, cap: .Round }), 11, 20) && !test_covered(test_line(Stroke { width: 20.0, cap: .Round }), 11, 11)
 }
+test "a trail goes along lines and curves and over gaps" {
+    let p = kilat.geom.Path.new()
+    p.move_to(10.0, 50.0); p.line_to(60.0, 50.0); p.move_to(100.0, 80.0); p.cubic_to(120.0, 20.0, 150.0, 20.0, 170.0, 80.0)
+    let t = course(p)
+    let a = t.at(20.0)
+    assert a.0 == 30.0 && a.1 == 50.0 && a.2 == 0.0
+    let (b, e) = (t.at(50.5), t.at(9999.0))
+    assert b.0 > 100.0 && b.1 < 80.0 && b.2 < -1.0 && e.0 == 170.0 && e.1 == 80.0 && e.2 > 1.0
+    // A circle comes out as Chrome says, half a pixel short of the true one.
+    let c = kilat.geom.Path.new()
+    let w = 0.70710677f32
+    c.move_to(130.0, 80.0); c.conic_to(130.0, 130.0, 80.0, 130.0, w); c.conic_to(30.0, 130.0, 30.0, 80.0, w); c.conic_to(30.0, 30.0, 80.0, 30.0, w); c.conic_to(130.0, 30.0, 130.0, 80.0, w); c.close()
+    assert std.f32.abs(course(c).long - 313.6517) < 0.001
+}
 test "dashes start at the offset and go around corners" {
     let p = test_line(Stroke { width: 4.0, dash: [10.0, 10.0], dash_offset: 5.0 })
     assert test_covered(p, 22, 20) && !test_covered(p, 27, 20) && test_covered(p, 37, 20) && test_covered(p, 59, 22)
+}
+test "a circle that waits to be drawn shows a dot only when it is shown larger" {
+    let c = kilat.geom.Path.new()
+    let w = 0.70710677f32
+    c.move_to(40.0, 20.0); c.conic_to(40.0, 40.0, 20.0, 40.0, w); c.conic_to(0.0, 40.0, 0.0, 20.0, w); c.conic_to(0.0, 0.0, 20.0, 0.0, w); c.conic_to(40.0, 0.0, 40.0, 20.0, w); c.close()
+    // The first contour is the empty one before the start.
+    let round = contours(c)
+    let long = leg_of(round[1], 0.0, 0.5).ruler.length()
+    assert dashes(round[1], [long, long], long, 1.0).len() == 0 && dashes(round[1], [long, long], long, 3.0).len() == 1
 }

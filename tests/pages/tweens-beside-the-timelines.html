@@ -1,0 +1,30 @@
+<!-- at 1.5 played -->
+<!-- What moves beside the timelines of a film: tweens on GSAP's own clock, its listeners, and loops of the page. HyperFrames plays every frame, so a process that jumps has to do that too. The picture is frame 45 of a render of HyperFrames. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>body{margin:0}#root{position:relative;width:600px;height:420px;overflow:hidden;background:#fff}#root div{position:absolute;left:0;width:24px;height:24px;background:#e4572e}canvas{position:absolute;left:0;top:340px}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="600" data-height="420">
+<div id="a" style="top:4px"></div><div id="b" style="top:34px"></div><div id="c" style="top:64px"></div><div id="d" style="top:94px"></div><div id="e" style="top:124px"></div><div id="f" style="top:154px"></div>
+<div id="g" style="top:194px;background:#2e86ab"></div><div id="h" style="top:224px;background:#2e86ab"></div><div id="i" style="top:254px;background:#2e86ab"></div><div id="j" style="top:284px;background:#2e86ab"></div><div id="k" style="top:310px;background:#2e86ab"></div>
+<canvas id="z" width="600" height="80"></canvas></div>
+<script>
+const $ = id => document.getElementById(id), tl = gsap.timeline({ paused: true }), line = { ease: 'none' };
+// On GSAP's own clock: one tween, two that overlap, one that comes and goes, one that is set only when the clock beats, a timeline, and one that begins later.
+gsap.to('#a', { x: 400, duration: 3, ...line });
+gsap.to('#b', { x: 300, duration: 1, delay: .3, ...line }); gsap.to('#b', { x: '+=100', duration: 1, delay: .7, ...line });
+gsap.fromTo('#c', { x: 100 }, { x: 200, duration: .4, repeat: -1, yoyo: true, ...line });
+gsap.set('#d', { x: 200, immediateRender: false }); tl.to('#d', { rotation: 45, duration: 1, ...line }, 0);
+gsap.timeline({ delay: .5 }).to('#e', { x: 100, duration: .5, ...line }).to('#e', { x: '+=150', duration: 1, ...line });
+gsap.delayedCall(.8, () => gsap.to('#f', { x: 350, duration: 1, ...line }));
+// Who counts: a listener of that clock, a loop of the page, and one that shows what the last seek of the film said.
+let beats = 0, turns = 0, told = 0, seen = 0; gsap.ticker.add(() => { $('g').style.left = ++beats * 6 + 'px'; });
+addEventListener('hf-seek', e => { told = e.detail.time; });
+tl.to({ v: 0 }, { v: 1, duration: 2, ...line, onUpdate() { seen = tl.time(); } }, 0);
+const x = $('z').getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 600, 80);
+const loop = now => {
+  $('h').style.left = ++turns * 8 + 'px'; $('i').style.left = told * 250 + 'px'; $('j').style.left = seen * 300 + 'px'; $('k').style.left = now / 5 + 'px';
+  // A trail that every frame lets fade a little.
+  x.fillStyle = 'rgba(255,255,255,.12)'; x.fillRect(0, 0, 600, 80); x.fillStyle = '#9b5de5'; x.beginPath(); x.arc(20 + turns * 10, 40 + 24 * Math.sin(turns / 5), 12, 0, 7); x.fill();
+  requestAnimationFrame(loop);
+};
+requestAnimationFrame(loop);
+window.__timelines = { main: tl };
+</script></body></html>

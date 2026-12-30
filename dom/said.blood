@@ -1,0 +1,166 @@
+namespace kilat.dom
+// What a declaration says of one property, for scripts that ask what is computed: shorthands taken apart, other names for the same thing, and values in the words Chrome uses.
+
+/// What Chrome knows of a property: what it starts with, and whether elements hand it down. `tools/names.mjs` asks for both.
+pub fn known_of(p: str) -> Option<(str, bool)> {
+    let key: str = "\n$p\t"
+    let .Some(i) = (try std.text.find(CHROME_PROPS, key)).ok() else { return .None }
+    let from = i + key.len()
+    let to = from
+    while CHROME_PROPS.byte(to) != '\t' { to += 1 }
+    let passed = false
+    for k in to + 1..std.num.min(to + 3, CHROME_PROPS.len()) { if CHROME_PROPS.byte(k) == '\n' { break }; if CHROME_PROPS.byte(k) == 'p' { passed = true } }
+    .Some((CHROME_PROPS[from..to].clone(), passed))
+}
+
+/// The name a property goes by today, without `-webkit-` where Chrome knows it that way too.
+pub fn plain_name(p: str) -> str {
+    match p { "word-wrap" => return "overflow-wrap", "grid-gap" => return "gap", "grid-column-gap" => return "column-gap", "grid-row-gap" => return "row-gap", _ => () }
+    if p.starts_with("-webkit-") && is_property(p[8..]) { p[8..].clone() } else { p.clone() }
+}
+
+/// The side that a name of the flow stands for: `margin-inline-start` is `margin-left` where text runs to the right.
+pub fn flow_name(t: Inh, p: str) -> Option<str> {
+    if !p.contains("inline") && !p.contains("block") && !p.contains("-start") && !p.contains("-end") { return .None }
+    if p.ends_with("inline-size") || p.ends_with("block-size") {
+        let wide = p.ends_with("inline-size") == (t.mode == 0)
+        let head = p[0..p.len() - (if p.ends_with("inline-size") { 11u64 } else { 10 })].clone()
+        return .Some("$head${if wide { "width" } else { "height" }}")
+    }
+    if p == "overflow-inline" || p == "overflow-block" { return .Some(if (p == "overflow-inline") == (t.mode == 0) { "overflow-x" } else { "overflow-y" }) }
+    if (p.starts_with("border-") && p.ends_with("-radius")) || (p.starts_with("corner-") && p.ends_with("-shape")) {
+        let w = split(p, '-')
+        if w.len() != 4 || (w[1] != "start" && w[1] != "end") { return .None }
+        let (a, b) = (flow_side(t, false, w[1] == "end"), flow_side(t, true, w[2] == "end"))
+        let (y, x) = if a % 2 == 0 { (a, b) } else { (b, a) }
+        return .Some("${w[0]}-${SIDES[y]}-${SIDES[x]}-${w[3]}")
+    }
+    for inline in [true, false] { for end in [true, false] {
+        let mid: str = "-${if inline { "inline" } else { "block" }}-${if end { "end" } else { "start" }}"
+        if (try std.text.find(p, mid)).ok() is .Some(i) {
+            let side = SIDES[flow_side(t, inline, end)].clone()
+            return .Some(if p.starts_with("inset-") { side } else { "${p[0..i]}-$side${p[i + mid.len()..]}" })
+        }
+    } }
+    .None
+}
+
+/// Whether a declaration of `from` also says something of `to`.
+pub fn sets(from: str, to: str) -> bool {
+    if from == to { return true }
+    match from {
+        "all" => to != "direction" && to != "unicode-bidi" && !to.starts_with("--")
+        "font" => to.starts_with("font-") || to == "line-height"
+        "border" => to.starts_with("border-image-")
+        "white-space" => to == "white-space-collapse" || to == "text-wrap-mode"
+        "flex-flow" => to == "flex-direction" || to == "flex-wrap"
+        "place-items" | "place-content" | "place-self" => to == "align-${from[6..]}" || to == "justify-${from[6..]}"
+        "gap" => to == "row-gap" || to == "column-gap"
+        "overflow" => to == "overflow-x" || to == "overflow-y"
+        "grid" => to.starts_with("grid-template-") || to.starts_with("grid-auto-")
+        "grid-area" => to.starts_with("grid-row-") || to.starts_with("grid-column-")
+        "mask" => to.starts_with("mask-") && to != "mask-type"
+        "text-decoration" | "text-emphasis" => to.starts_with("$from-") && !to.ends_with("position") && !to.ends_with("ink") && !to.ends_with("inset")
+        "transition" | "list-style" | "text-wrap" | "text-box" | "border-image" | "container" | "background" | "font-variant" | "font-synthesis" | "animation" | "offset" | "marker" | "grid-template" | "grid-row" | "grid-column" | "contain-intrinsic-size" => to.starts_with("$from-")
+        _ => false
+    }
+}
+
+/// What the declaration `from: v` says of `to`. Nothing means what the property starts with.
+pub fn share_of(from: str, v: str, to: str) -> str {
+    match lower(v) { "inherit" | "initial" | "unset" | "revert" | "revert-layer" => return lower(v), _ => () }
+    if from == to || from == "marker" { return v.clone() }
+    let part = if to.starts_with("$from-") { to[from.len() + 1..].clone() } else { to.clone() }
+    match from {
+        "transition" => { let out: Vec<str> = []; for one in split(v, ',') { out.push(change_part(one, part)) }; std.text.join(out, ", ") }
+        "list-style" => {
+            let (kind, spot, img): (str, str, str) = ("", "", "")
+            for w in pieces(v) { if w == "inside" || w == "outside" { spot = w.clone() } else if w.contains("(") && !w.starts_with("symbols(") { img = w.clone() } else { kind = w.clone() } }
+            match part { "type" => kind, "position" => spot, _ => img }
+        }
+        "text-emphasis" => {
+            let (look, hue): (str, str) = ("", "")
+            for w in pieces(v) { if read_color(w) is .Some(_) { hue = w.clone() } else { if look != "" { look.push(" ") }; look.push(w) } }
+            if part == "style" { look.clone() } else { hue.clone() }
+        }
+        "white-space" => {
+            let (fold, line): (str, str) = ("", "")
+            for w in words(v) { match w {
+                "pre" => { fold = "preserve"; line = "nowrap" }, "pre-wrap" => fold = "preserve", "pre-line" => fold = "preserve-breaks", "nowrap" => line = w.clone(), "wrap" | "normal" => (), _ => fold = w.clone()
+            } }
+            if to == "text-wrap-mode" { line } else { fold }
+        }
+        "text-wrap" => { for w in words(v) { if (w == "wrap" || w == "nowrap") == (part == "mode") { return w.clone() } }; "" }
+        "flex-flow" => { for w in words(v) { if w.contains("wrap") == (to == "flex-wrap") { return w.clone() } }; "" }
+        "place-items" | "place-content" | "place-self" => { let w = both_ways(v); if to.starts_with("align") { w[0].clone() } else { w[1].clone() } }
+        "gap" | "overflow" => { let w = pieces(v); if w.len() == 0 { "" } else if to == "row-gap" || to == "overflow-x" { w[0].clone() } else { w[w.len() - 1].clone() } }
+        "contain-intrinsic-size" => { let w = pieces(v.replace("auto ", "auto\u{1}")); if w.len() == 0 { "" } else { (if part == "width" { w[0] } else { w[w.len() - 1] }).replace("\u{1}", " ") } }
+        "container" => { let w = split(v, '/'); if part == "name" { w[0].clone() } else if w.len() > 1 { w[1].clone() } else { "" } }
+        "grid-row" | "grid-column" => line_part(split(v, '/'), if part == "start" { 0 } else { 1 }, 0)
+        "grid-area" => { let k: u64 = match to { "grid-row-start" => 0, "grid-column-start" => 1, "grid-row-end" => 2, _ => 3 }; line_part(split(v, '/'), k, if k < 2 { 0 } else { k - 2 }) }
+        "border-image" => {
+            let (img, how, rest): (str, str, str) = ("", "", "")
+            for w in pieces(v) { if w.contains("(") { img = w.clone() } else if w == "stretch" || w == "repeat" || w == "round" || w == "space" { if how != "" { how.push(" ") }; how.push(w) } else { if rest != "" { rest.push(" ") }; rest.push(w) } }
+            let k: u64 = match part { "slice" => 0, "width" => 1, "outset" => 2, "source" => return img, _ => return how }
+            let w = split(rest, '/')
+            if k < w.len() { w[k].clone() } else { "" }
+        }
+        "background" | "mask" => match part {
+            "image" => pictures_text(v)
+            "attachment" => { let out: Vec<str> = []; for one in split(v, ',') { let how: str = "scroll"; for w in pieces(one) { if w == "fixed" || w == "local" { how = w.clone() } }; out.push(how) }; std.text.join(out, ", ") }
+            _ => ""
+        }
+        _ => ""
+    }
+}
+/// One of the lines in `a / b / c / d`. One that is left out is `auto`, or the name of the line it goes by.
+priv fn line_part(w: Vec<str>, k: u64, other: u64) -> str {
+    if k < w.len() { return w[k].clone() }
+    let from = if other < w.len() { w[other].clone() } else { w[0].clone() }
+    if from == "" || from.contains(" ") || is_digit(from.byte(0)) || from.byte(0) == '-' { "auto" } else { from }
+}
+/// One part of one `transition`.
+priv fn change_part(one: str, part: str) -> str {
+    let (what, span, wait, ease, how): (str, str, str, str, str) = ("all", "0s", "0s", "ease", "normal")
+    let timed = false
+    for w in pieces(one) {
+        if w.ends_with("s") && w.len() > 1 && (is_digit(w.byte(0)) || w.byte(0) == '.' || w.byte(0) == '-' || w.byte(0) == '+') { if timed { wait = w.clone() } else { span = w.clone(); timed = true } }
+        else if is_ease(w) { ease = w.clone() } else if w == "allow-discrete" { how = w.clone() } else if w != "normal" { what = w.clone() }
+    }
+    match part { "property" => what.clone(), "duration" => span.clone(), "delay" => wait.clone(), "timing-function" => ease.clone(), _ => how.clone() }
+}
+
+/// Whether a value of this property can hold colours by name.
+priv fn has_hues(p: str) -> bool { p.contains("color") || p.contains("image") || p.contains("shadow") || p == "background" || p == "mask" || p == "fill" || p == "stroke" || p == "border" || p == "outline" || p.starts_with("text-decoration") || p.starts_with("text-emphasis") }
+/// A declared value as Chrome writes it: one space after a comma, colours as numbers, lengths in pixels, times in seconds and addresses in quotes.
+pub fn well_said(p: str, v: str, u: Units, now: kilat.gfx.Color) -> str { tidy_list(v, u, now, has_hues(p)) }
+priv fn tidy_list(v: str, u: Units, now: kilat.gfx.Color, hues: bool) -> str {
+    let out: Vec<str> = []
+    for one in split(v, ',') {
+        let row: Vec<str> = []
+        for w in pieces(slashed(one)) { row.push(tidy_word(w, u, now, hues)) }
+        out.push(std.text.join(row, " "))
+    }
+    std.text.join(out, ", ")
+}
+priv fn tidy_word(w: str, u: Units, now: kilat.gfx.Color, hues: bool) -> str {
+    if w.byte(0) == '"' || w.byte(0) == '\'' { return "\"${unquote(w)}\"" }
+    if w.ends_with(")") { if (try std.text.find(w, "(")).ok() is .Some(i) {
+        let (name, args) = (lower(w[0..i].clone()), w[i + 1..w.len() - 1].trim())
+        if name == "url" { return "url(\"${unquote(args)}\")" }
+        if read_dye(w, dye_of(now)) is .Some(d) { return d.text() }
+        if name == "calc" || name == "min" || name == "max" || name == "clamp" { return if read_len(w, u) is .Some(l) { len_text(l) } else { w.clone() } }
+        // The way down is the one a gradient takes by itself.
+        let inner = tidy_list(args, u, now, hues)
+        if name.ends_with("linear-gradient") && inner.starts_with("to bottom, ") { inner = inner[11..].clone() }
+        return "$name($inner)"
+    } }
+    if is_digit(w.byte(0)) || ((w.byte(0) == '.' || w.byte(0) == '-' || w.byte(0) == '+') && w.len() > 1 && (is_digit(w.byte(1)) || w.byte(1) == '.')) {
+        let k: u64 = 1
+        while k < w.len() && (is_digit(w.byte(k)) || w.byte(k) == '.' || ((w.byte(k) == 'e' || w.byte(k) == 'E') && k + 1 < w.len() && (is_digit(w.byte(k + 1)) || w.byte(k + 1) == '-'))) { k += 1 }
+        let (n, unit) = (number(w[0..k].clone()), lower(w[k..].clone()))
+        return match unit { "" => tidy(n), "%" => "${tidy(n)}%", "s" => "${tidy(n)}s", "ms" => "${tidy(n / 1000.0)}s", "deg" | "fr" | "turn" | "rad" | "grad" | "dppx" | "x" => "${tidy(n)}$unit", _ => if read_len(w, u) is .Some(l) { len_text(l) } else { w.clone() } }
+    }
+    if hues { if read_dye(w, dye_of(now)) is .Some(d) { return d.text() } }
+    w.clone()
+}

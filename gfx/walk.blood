@@ -3,7 +3,7 @@
 namespace kilat.gfx
 
 /// A shape as `Plan.rungs[from..to]`, sorted from the top. `box` holds its control points.
-/// `small` shapes add up in a mask of their own, `held` ones cannot drift out of `box`, and `many` points spare the search for crossings.
+/// `small` shapes add up in a mask of their own, `held` ones cannot drift out of `box`, and `many` points spare the search for crossings. What is held and not small is a clip.
 @derive(Copy)
 struct Walked { from: u64, to: u64, even_odd: bool, convex: bool, small: bool, held: bool, many: bool, box: Area }
 
@@ -688,6 +688,8 @@ fn Rower.near(w: Rower, p: u64, n: u64, low: i32) -> bool {
     }
     best = sooner(w.e[i].uy, y, best)
     let mask: i32 = if s.even_odd { 1 } else { -1 }
+    // A clip adds up every row, whole ones too (`forceRLE`).
+    let clip = s.held && !s.small
     while y < stop {
         let wind: i32 = 0
         let within = false
@@ -715,7 +717,7 @@ fn Rower.near(w: Rower, p: u64, n: u64, low: i32) -> bool {
                 w.e[i].go_part(next, part)
                 if draw {
                     let n = w.e[i].next.to_u64()
-                    let real = full == 255 && !(last_right > left >> 16 || last_right > w.e[l].x >> 16 || w.near(i, n, next))
+                    let real = full == 255 && !clip && !(last_right > left >> 16 || last_right > w.e[l].x >> 16 || w.near(i, n, next))
                     w.between(left, right, std.num.max(low, w.e[l].x), std.num.min(high, w.e[i].x), ldy, w.e[i].dy, full, real)
                 }
                 last_right = up_px(std.num.max(right, w.e[i].x))
@@ -812,6 +814,26 @@ test "a large circle drifts out of its box and a clip does not" {
     scan_walk(s, rungs, s.reach(), mut w, mut c)
     assert s.reach() == s.box && test_at(c, 6, 22) == 248 && test_at(c, 20, 22) == 255 && test_at(c, 38, 22) == 248
 }
+test "a clip adds up whole rows and a shape draws them" {
+    let p = kilat.geom.Path.new()
+    p.move_to(10.0, 0.0)
+    p.line_to(70.0, 0.0)
+    p.line_to(40.0, 50.0)
+    p.line_to(70.0, 100.0)
+    p.line_to(11.0, 100.0)
+    p.close()
+    let list: Vec<Mono> = []
+    flatten(p, kilat.geom.Mat.id(), mut list)
+    let rungs: Vec<Rung> = []
+    let .Some(s) = walk_of(list, path_area(p, kilat.geom.Mat.id(), list), false, false, 5, mut rungs) else { assert false; return }
+    let (w, c) = (Rower.new(), Cover.new())
+    // The left side leaves nearly all of its pixel covered above and next to nothing below.
+    scan_walk(s, rungs, s.box, mut w, mut c)
+    assert !s.small && test_at(c, 10, 1) == 252 && test_at(c, 10, 98) == 3 && test_at(c, 20, 50) == 255
+    s.held = true
+    scan_walk(s, rungs, s.box, mut w, mut c)
+    assert test_at(c, 10, 1) == 255 && test_at(c, 10, 98) == 0 && test_at(c, 20, 50) == 255
+}
 test "points that nothing starts from do not count for the bounds" {
     let p = kilat.geom.Path.new()
     p.move_to(500.0, 500.0)
@@ -852,7 +874,7 @@ test "a region that ends left of its start has no coverage" {
         scan_hair(segs, 1.0, at, mut h)
         assert h.runs.len() == 0
         let b = Cover.new()
-        scan_box(-30.0, 3.0, 50.0, 8.0, .Path, at, mut b)
+        scan_box(-30.0, 3.0, 50.0, 8.0, .Drawn, at, mut b)
         scan_crisp(segs, at, mut b)
         let a = Accum.new()
         scan(segs, false, at, mut a, mut b)

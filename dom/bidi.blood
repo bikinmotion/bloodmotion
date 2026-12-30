@@ -66,6 +66,25 @@ pub fn bidi_levels(s: str, rtl: bool, plain: bool) -> Vec<u8> {
     out[s.len()] = base
     out
 }
+/// Pieces of a line with these levels, read one after the other: which of them stands first from the left, which second, and so on.
+pub fn by_sight(levels: Vec<u8>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let top: u8 = 0
+    for k in 0..levels.len() { out.push(k); top = std.num.max(top, levels[k]) }
+    while top > 0 {
+        let a: u64 = 0
+        while a < out.len() {
+            if levels[out[a]] < top { a += 1; continue }
+            let z = a
+            while z < out.len() && levels[out[z]] >= top { z += 1 }
+            let (p, q) = (a, z - 1)
+            while p < q { let t = out[p]; out[p] = out[q]; out[q] = t; p += 1; q -= 1 }
+            a = z
+        }
+        top -= 1
+    }
+    out
+}
 /// The level of a stretch inside one of level `up`.
 pub fn next_level(up: u8, rtl: bool) -> u8 { if (up % 2 == 1) == rtl { up + 2 } else { up + 1 } }
 /// Finds the levels of a stretch at `level`. Parts between a mark of direction and its end are worked out on their own and count as one neutral sign outside.
@@ -207,7 +226,7 @@ pub fn Layout.reorder(l: Layout, s: Vec<Style>, f: Fonts, items_level: u8, mut f
             let q = g
             let w: f32 = 0.0
             while q < to && level_at(bx, list[q].at.to_u64(), items_level) == level { w += list[q].adv; q += 1 }
-            cut.push(Frag { from: g.to_u32(), to: q.to_u32(), w, level, ..fr })
+            cut.push(Frag { from: g.to_u32(), to: q.to_u32(), w: lu_up(w), level, ..fr })
             g = q
         }
     }
@@ -230,24 +249,13 @@ pub fn Layout.reorder(l: Layout, s: Vec<Style>, f: Fonts, items_level: u8, mut f
     near = items_level
     let k = units.len()
     while k > 0 { k -= 1; if units[k].level != 255 { near = units[k].level } else { units[k].level = near } }
-    let top: u8 = 0
-    for x in units { top = std.num.max(top, x.level) }
-    while top > 0 {
-        let a: u64 = 0
-        while a < units.len() {
-            if units[a].level < top { a += 1; continue }
-            let z = a
-            while z < units.len() && units[z].level >= top { z += 1 }
-            let (p, q) = (a, z - 1)
-            while p < q { let t = units[p]; units[p] = units[q]; units[q] = t; p += 1; q -= 1 }
-            a = z
-        }
-        top -= 1
-    }
+    let heights: Vec<u8> = []
+    for x in units { heights.push(x.level) }
     let x: f32 = 0.0
     let lo = Vec.filled<f32>(cut.len(), 1e9)
     let hi = Vec.filled<f32>(cut.len(), -1e9)
-    for u in units {
+    for at in by_sight(heights) {
+        let u = units[at]
         let k = u.frag.to_u64()
         if u.kind == 1 { cut[k].x = x + l.boxes[u.box.to_u64()].margin[3] } else if u.kind != 2 && u.kind != 103 { cut[k].x = x }
         // The box around a piece reaches from its first to its last part.

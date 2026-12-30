@@ -82,15 +82,6 @@ pub fn Font.hinted(f: Font, mut h: Hinter, glyph: u32, size: i32, mut out: kilat
     if !l.latin || l.zones.len() > 0 { s.hint(l, true, up, fitted, h.map[g] & IS_MARK != 0) }
     s.trace(mut out)
 }
-/// The same without any hinting, cut to 1/64 of a pixel as the font scaler of Chrome does. Says no for the fonts it has other ways for: those with cubic curves and variable ones.
-pub fn Font.plain(f: Font, i: Inst, glyph: u32, size: i32, mut out: kilat.geom.Path) -> bool {
-    if !f.t.glyf.has() || i.coords.len() > 0 { return false }
-    let s = HintShape.of(f, i.coords, glyph.to_u64())
-    let side = div16(size, s.units)
-    s.scale(side, side)
-    s.trace(mut out)
-    true
-}
 fn Hinter.look_of(mut h: Hinter, f: Font, style: u64) -> u64 {
     if h.places[style] == NOBODY {
         h.places[style] = h.looks.len()

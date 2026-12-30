@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:900px;height:420px;overflow:hidden;background:#fff}svg{position:absolute;overflow:visible}div.b{position:absolute}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="900" data-height="420">
+
+</div>
+<script>
+const S='linear-gradient(#000,#000)',G='linear-gradient(to right,#000,#000 90%,transparent 90%)';
+const cells=[
+ ['turned solid',`<rect x="0" y="0" width="100" height="70" fill="#06c" transform="translate(30 20) rotate(12)" style="mask-image:${S}"/>`],
+ ['turned plain',`<rect x="0" y="0" width="100" height="70" fill="#06c" transform="translate(30 20) rotate(12)"/>`],
+ ['turned, repeat',`<rect x="0" y="0" width="100" height="70" fill="#06c" transform="translate(30 20) rotate(12)" style="mask-image:${G}"/>`],
+ ['fraction',`<rect x="20.4" y="20.6" width="100" height="70" fill="#06c" style="mask-image:${S}"/>`],
+ ['fraction plain',`<rect x="20.4" y="20.6" width="100" height="70" fill="#06c"/>`],
+ ['fraction, repeat',`<rect x="20.4" y="20.6" width="100" height="70" fill="#06c" style="mask-image:${G}"/>`],
+ ['turned stroke',`<rect x="0" y="0" width="100" height="70" fill="#06c" stroke="#c30" stroke-width="6" transform="translate(30 20) rotate(12)" style="mask-image:${S}"/>`],
+ ['clip fill turned',`<rect x="0" y="0" width="100" height="70" fill="#06c" stroke="#c30" stroke-width="6" transform="translate(30 20) rotate(12)" style="mask-image:${S};mask-clip:fill-box"/>`],
+ ['clip fill fraction',`<rect x="20.4" y="20.6" width="100" height="70" fill="#06c" stroke="#c30" stroke-width="6" style="mask-image:${S};mask-clip:fill-box"/>`],
+ ['blur turned',`<rect x="0" y="0" width="100" height="70" fill="#06c" transform="translate(30 20) rotate(12)" style="mask-image:${S};filter:blur(4px)"/>`],
+ ['blur fraction',`<rect x="20.4" y="20.6" width="100" height="70" fill="#06c" style="mask-image:${S};filter:blur(4px)"/>`],
+ ['circle',`<circle cx="75" cy="60" r="40.3" fill="#06c" style="mask-image:${S}"/>`],
+];
+const root=document.getElementById('root');
+cells.forEach(([n,s],i)=>{root.insertAdjacentHTML('beforeend',`<svg width="150" height="120" style="left:${i%6*150}px;top:${Math.floor(i/6)*140}px" data-n="${n}">${s}</svg>`)});
+const boxes=[`left:30px;top:300px;width:100px;height:70px;background:#06c;transform:rotate(12deg);mask-image:${S}`,`left:180px;top:300px;width:100px;height:70px;background:#06c;transform:rotate(12deg)`,`left:330px;top:300px;width:100px;height:70px;background:#06c;transform:rotate(12deg);mask-image:${G}`,`left:470.4px;top:300.6px;width:100px;height:70px;background:#06c;mask-image:${S}`];
+boxes.forEach(b=>root.insertAdjacentHTML('beforeend',`<div class="b" style="${b}"></div>`));
+window.__timelines={};
+</script></body></html>

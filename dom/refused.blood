@@ -1,0 +1,182 @@
+namespace kilat.dom
+// Which values make no sense for their property. Such a declaration counts for nothing, so the one before it stays.
+
+/// Is there a comma with nothing before or after it? No list of CSS allows that.
+pub fn has_hole(s: str) -> bool {
+    let (odd, bare) = (false, true)
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == ',' { if bare { odd = true }; bare = true } else if !is_space(b) { bare = false }
+    }
+    if !odd && !bare { return false }
+    if s.trim().starts_with(",") { return true }
+    let list = split(s, ',')
+    if list.len() == 0 { return true }
+    for x in list { if x.trim() == "" { return true } }
+    s.trim().ends_with(",")
+}
+/// The same for what a script writes. The names that change every frame are never looked at.
+pub fn is_refused(prop: str, value: str) -> bool {
+    match prop { "transform" | "opacity" | "translate" | "rotate" | "scale" | "visibility" | "stroke-dashoffset" => false, "box-shadow" | "text-shadow" => refused(prop, value), _ => value.len() < 200 && refused(prop, value) }
+}
+/// Whether a value makes no sense for its property.
+fn refused(prop: str, value: str) -> bool {
+    if prop.starts_with("--") { return false }
+    if value.len() == 0 || has_hole(value) { return true }
+    if value.contains("var(") || value.contains("attr(") || value.contains("if(") || value.contains("--") || is_wide(value) { return false }
+    if value.contains("gradient(") && has_strange_gradient(value) { return true }
+    match prop {
+        "margin" | "padding" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => {
+            if value.contains("(") { return has_strange_call(value) }
+            let list = pieces(lower(value))
+            if list.len() > (if prop == "margin" || prop == "padding" { 4u64 } else { 1 }) { return true }
+            for v in list { if v != "auto" && (read_len(v, Units {}) is .None || no_length(v)) || (is_digit(v.byte(v.len() - 1)) && number(v) != 0.0) { return true } }
+            false
+        }
+        "font" => {
+            // It needs a size and a family behind it.
+            if value.contains("clamp(") || value.contains("calc(") || value.contains("min(") || value.contains("max(") { return false }
+            let list = pieces(lower(value))
+            if list.len() == 1 { return !" caption icon menu message-box small-caption status-bar ".contains(" ${list[0]} ") }
+            for k in 0..list.len() - 1 {
+                let v: str = list[k][0..std.text.find(list[k], "/") ?? list[k].len()].clone()
+                if v != "" && (" xx-small x-small small medium large x-large xx-large xxx-large larger smaller ".contains(" $v ") || (!is_digit(v.byte(v.len() - 1)) && read_len(v, Units {}) is .Some(_))) { return false }
+            }
+            true
+        }
+        "visibility" => { let v = lower(value); v != "visible" && v != "hidden" && v != "collapse" }
+        "font-style" => { let w = words(lower(value)); w[0] != "normal" && w[0] != "italic" && w[0] != "oblique" || (w.len() > 1 && w[0] != "oblique") }
+        "font-weight" => {
+            let v = lower(value)
+            if v == "normal" || v == "bold" || v == "bolder" || v == "lighter" || v.contains("(") { return false }
+            !is_plain_number(v) || number(v) < 1.0 || number(v) > 1000.0
+        }
+        "clip-path" => value.starts_with("path(") && !value.contains("\"") && !value.contains("'")
+        "width" | "height" | "min-width" | "min-height" | "max-width" | "max-height" | "top" | "right" | "bottom" | "left" | "font-size" | "letter-spacing" | "word-spacing" | "row-gap" | "column-gap" => {
+            if value.contains("(") { return has_strange_call(value) }
+            if value.contains(" ") || value.contains("/") { return true }
+            let v = lower(value)
+            if !is_digit(v.byte(v.len() - 1)) { let i: u64 = 0; return read_number(v, mut i) is .Some(_) && (read_len(v, Units {}) is .None || no_length(v)) }
+            // A bare number is no length, except zero.
+            number(v) != 0.0
+        }
+        "color" | "background-color" | "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" | "outline-color" | "column-rule-color" | "text-decoration-color" | "text-emphasis-color" | "stop-color" | "flood-color" | "lighting-color" | "-webkit-text-fill-color" | "-webkit-text-stroke-color" => !is_hue(value)
+        "border-color" => { let w = pieces(value); for x in w { if !is_hue(x) { return true } }; w.len() > 4 }
+        "caret-color" | "accent-color" => lower(value) != "auto" && !is_hue(value)
+        "fill" | "stroke" => {
+            let w = pieces(lower(value))
+            if w[0].starts_with("url(") { return w.len() > 2 || (w.len() == 2 && w[1] != "none" && !is_hue(w[1])) }
+            w.len() > 1 || !(w[0] == "none" || w[0] == "context-fill" || w[0] == "context-stroke" || is_hue(w[0]))
+        }
+        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" | "outline" | "column-rule" | "-webkit-text-stroke" | "text-decoration" => has_strange_word(prop, lower(value))
+        "background-image" | "mask-image" | "-webkit-mask-image" => { for x in split(value, ',') { if pieces(x).len() != 1 || !is_image(lower(x)) { return true } }; false }
+        "background" => { let list = split(value, ','); for k in 0..list.len() { if is_strange_ground(list[k], k + 1 == list.len()) { return true } }; false }
+        // GSAP writes `5px 2 red` when only one of two shadows has a unit there.
+        "box-shadow" | "text-shadow" => { if lower(value) == "none" { return false }; for x in split(value, ',') { if is_strange_shadow(lower(x), prop == "box-shadow") { return true } }; false }
+        "filter" | "backdrop-filter" => is_strange_filter(value)
+        "display" => match lower(value) { "-ms-grid" | "-ms-flexbox" | "-moz-box" | "-webkit-flex" | "-webkit-grid" | "box" => value != "-webkit-flex", _ => false }
+        _ => false
+    }
+}
+fn is_hue(s: str) -> bool { read_color(s) is .Some(_) }
+/// A length with its unit. Only zero needs none, and a share of something is no length.
+priv fn is_size(s: str) -> bool {
+    if s.ends_with("%") || no_length(s) { return false }
+    let i: u64 = 0
+    let .Some(n) = read_dim(s, mut i, Units {}) else { return false }
+    i == s.len() && (!n.bare || n.a == 0.0)
+}
+/// A number with a unit that measures no length: an angle, a time, a share.
+priv fn no_length(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() && !is_alpha(s.byte(i)) { i += 1 }
+    match s[i..].clone() { "fr" | "deg" | "turn" | "grad" | "rad" | "s" | "ms" | "x" | "dppx" => true, _ => false }
+}
+/// A line around or under something: each kind of word once, in any order. Only the places of lines under text may be several.
+priv fn has_strange_word(prop: str, value: str) -> bool {
+    let seen: [bool; 3] = [false; 3]
+    let deco = prop == "text-decoration"
+    for w in pieces(value) {
+        if deco && (w == "none" || w == "underline" || w == "overline" || w == "line-through" || w == "blink") { continue }
+        let k: u64 = if deco && (w == "auto" || w == "from-font" || w.ends_with("%")) || (!deco && (w == "thin" || w == "medium" || w == "thick")) || (is_size(w) && !w.starts_with("-")) { 0 }
+            else if if deco { is_deco(w) } else { prop != "-webkit-text-stroke" && (is_line(w) || (prop == "outline" && w == "auto")) } { 1 }
+            else if is_hue(w) { 2 } else { return true }
+        if seen[k] { return true }
+        seen[k] = true
+    }
+    false
+}
+/// One shadow: its lengths stand together, with the color and `inset` before or behind them.
+priv fn is_strange_shadow(s: str, box: bool) -> bool {
+    let (sizes, hues, insets): (u64, u64, u64) = (0, 0, 0)
+    let last = false
+    for w in pieces(s) {
+        let size = is_size(w)
+        if size && sizes > 0 && !last || (size && sizes == 2 && w.starts_with("-")) { return true }
+        if size { sizes += 1 } else if box && w == "inset" { insets += 1 } else if is_hue(w) { hues += 1 } else { return true }
+        last = size
+    }
+    sizes < 2 || sizes > (if box { 4u64 } else { 3 }) || hues > 1 || insets > 1
+}
+priv fn is_image(s: str) -> bool { s == "none" || (s.contains("(") && (s.starts_with("url(") || s.contains("gradient(") || s.starts_with("image-set(") || s.starts_with("-webkit-image-set(") || s.starts_with("-webkit-cross-fade(") || (s.starts_with("image(") && is_hue(s[6..s.len() - 1].clone())))) }
+/// One layer of a `background`. Only the last may have a color.
+priv fn is_strange_ground(s: str, last: bool) -> bool {
+    let (hues, images, spots, sizes, repeats, stays, boxes): (u64, u64, u64, u64, u64, u64, u64) = (0, 0, 0, 0, 0, 0, 0)
+    let after = false
+    for w in pieces(slashed(s)) {
+        let x = lower(w)
+        if x == "/" { if after || spots == 0 { return true }; after = true; continue }
+        let share = x.ends_with("%") || is_size(x)
+        if after && sizes < 2 && (share || x == "auto" || x == "cover" || x == "contain") { sizes += 1 }
+        else if share || x == "left" || x == "right" || x == "top" || x == "bottom" || x == "center" { spots += 1 }
+        else if is_repeat(x) { repeats += if x == "repeat-x" || x == "repeat-y" { 2 } else { 1 } }
+        else if x == "scroll" || x == "fixed" || x == "local" { stays += 1 }
+        else if x == "border-box" || x == "padding-box" || x == "content-box" || x == "text" { boxes += 1 }
+        else if is_image(x) { images += 1 } else if is_hue(w) { hues += 1 } else { return true }
+    }
+    hues > (if last { 1u64 } else { 0 }) || images > 1 || spots > 4 || repeats > 2 || stays > 1 || boxes > 2 || (after && sizes == 0)
+}
+/// Any gradient that cannot be read, in a list of pictures or shorthands.
+priv fn has_strange_gradient(s: str) -> bool {
+    for x in split(s, ',') { for w in pieces(slashed(x)) { if w.ends_with(")") && !w.starts_with("url(") && lower(w[0..std.text.find(w, "(") ?? 0].clone()).ends_with("gradient") && read_image(w, Units {}) is .None { return true } } }
+    false
+}
+/// Whether a list of filters has a step that CSS cannot read: a name it does not know, a length without a unit, a shadow with one length, a blur below zero.
+priv fn is_strange_filter(value: str) -> bool {
+    let s = lower(value.trim())
+    if s == "none" { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        if is_space(s.byte(i)) { i += 1; continue }
+        let open = std.text.find_from(s, "(", i) ?? s.len()
+        if open == s.len() { return true }
+        let shut = scan(s, open + 1, ')', ')', ')')
+        let (name, arg) = (s[i..open].clone(), s[open + 1..shut].clone())
+        i = shut + 1
+        if name == "url" { continue }
+        if name == "drop-shadow" { if is_strange_shadow(arg, false) { return true }; continue }
+        let list = pieces(arg)
+        if name == "blur" { if list.len() > 1 || (list.len() == 1 && (!is_size(list[0]) || list[0].starts_with("-"))) { return true }; continue }
+        let turn = name == "hue-rotate"
+        if list.len() > 1 || !(turn || " brightness contrast grayscale invert opacity saturate sepia ".contains(" $name ")) { return true }
+        if list.len() == 0 || list[0].contains("(") { continue }
+        let w = list[0].clone()
+        let k: u64 = 0
+        let .Some(v) = read_number(w, mut k) else { return true }
+        let unit = w[k..].clone()
+        if if turn { unit != "deg" && unit != "turn" && unit != "rad" && unit != "grad" && (unit != "" || v != 0.0) } else { v < 0.0 || (unit != "" && unit != "%") } { return true }
+    }
+    false
+}
+/// A function that no browser with HyperFrames knows.
+priv fn has_strange_call(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if !is_alpha(s.byte(i)) { i += 1; continue }
+        let from = i
+        while i < s.len() && (is_alpha(s.byte(i)) || is_digit(s.byte(i)) || s.byte(i) == '-') { i += 1 }
+        if i < s.len() && s.byte(i) == '(' && !CALLS.contains(" ${lower(s[from..i].clone())} ") { return true }
+    }
+    false
+}
+const CALLS: str = " calc webkit-calc min max clamp round mod rem sin cos tan asin acos atan atan2 pow sqrt hypot log exp abs sign fit-content minmax calc-size anchor anchor-size sibling-index sibling-count progress "

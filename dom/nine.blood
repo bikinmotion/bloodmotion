@@ -61,6 +61,8 @@ pub fn put_frame(mut st: Style, prop: str, s: str, u: Units) {
             f.widths = read_wides(parts[1], u)
             f.outsets = read_wides(parts[2], u)
             if ways.len() > 0 { f.across = ways[0]; f.down = ways[ways.len() - 1] }
+            // The old name always fills the middle too.
+            if prop.starts_with("-webkit-") && f.img != .None { f.filled = true }
         }
     }
     st.frame = if f == (Frame {}) { .None } else { .Some(f) }

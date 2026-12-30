@@ -52,8 +52,8 @@ priv const LANES: [u32; 16] = [0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0
 
 /// Division by 255 as Skia's low precision pipeline rounds it.
 @inline(always) @overflow(wrap) fn div255(v: simd<u16, 16>) -> simd<u16, 16> { (v + w16(255)) >> w16(8) }
-/// The same to the nearest, for products of two bytes.
-@inline(always) @overflow(wrap) fn rounded(v: simd<u16, 16>) -> simd<u16, 16> { let v = v + w16(128); (v + (v >> w16(8))) >> w16(8) }
+/// Division by 255 to the nearest.
+@inline(always) @overflow(wrap) fn near255(v: simd<u16, 16>) -> simd<u16, 16> { let u = v + w16(128); (u + (u >> w16(8))) >> w16(8) }
 @inline(always) fn lo16(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> { std.simd.u16x16.select(a < b, a, b) }
 @inline(always) fn hi16(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> { std.simd.u16x16.select(a > b, a, b) }
 
