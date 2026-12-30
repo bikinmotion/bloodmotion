@@ -326,6 +326,7 @@ see-through-patterns 0.999970
 seek-anime 0.999999
 seek-dotlottie 1.000000
 seek-event 1.000000
+seek-event-when-ready 1.000000
 seek-frame-source 1.000000
 seek-lottie 0.999993
 seek-three 1.000000

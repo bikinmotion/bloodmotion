@@ -38,6 +38,7 @@
 - **SVG files** are drawn on canvases, in `<image>`, as masks on shapes and as WebGL textures, at the size that Chrome gives them.
 - The report of `check` names a clip that cannot be read as `not readable: clip.mp4`. The first letter was missing.
 - `NOTICE.md` says from which package of Ubuntu JavaScriptCore comes, with its checksums and its source.
+- **Pages that wait for `window.__renderReady`** before they draw are no longer blank ([#62](https://github.com/bikinmotion/bloodmotion/issues/62)). HyperFrames sets it before the first frame, and nothing set it here.
 
 ## 0.5.0
 

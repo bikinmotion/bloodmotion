@@ -1,0 +1,9 @@
+<!-- at 1 -->
+<html><body style="margin:0"><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="400" data-height="200" style="position:relative;width:400px;height:200px;overflow:hidden;background:#fff">
+<canvas id="c" width="400" height="200"></canvas>
+</div><script>
+const x = document.getElementById('c').getContext('2d');
+// Draws only once HyperFrames has said that the page is ready to be filmed.
+addEventListener('hf-seek', e => { if (!window.__renderReady) return; x.fillStyle = '#e4572e'; x.fillRect(20, 20, e.detail.time * 200, 160); });
+window.__timelines = {};
+</script></body></html>
