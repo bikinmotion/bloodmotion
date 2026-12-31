@@ -39,10 +39,14 @@ pub fn snapshot(o: Order) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sy
     let bad: Vec<str> = []
     for f in pages { if !there("$dir/${f[0]}") { bad.push(json_text("${f[0]} could not be written")) } }
     let list: Vec<Found> = []
-    add_found(mut list, found_in(mut s.page))
-    for f in list { if f.bad() { bad.push(json_text(f.told())); if !o.json { std.sys.Stdio.eprintln(f.told()) } } }
+    for f in found { add_found(mut list, f) }
+    list.sort_by_key(|f: Found| -> str { f.line() })
+    let lost: u64 = 0
+    for f in list { if f.bad() { lost += 1; bad.push(json_text(f.told())); if !o.json || o.strict { std.sys.Stdio.eprintln(f.told()) } } }
     let told = look(mut s, "envelope({cleared:$gone,warnings:[${std.text.join(bad, ",")}]})")?
     drop_web(s.page)
+    // The pictures stay, so that one can look at what went wrong.
+    if lost > 0 && o.strict { fail Wrong { title: "Snapshot failed", hint: "The page uses $lost things this program cannot draw or play (--strict mode). The pictures are in $dir." } }
     if o.json { say(told) } else { for n in names { say("$dir/$n") }; for l in sheets.split("\n") { if (try std.text.find(l, "\t")).ok() is .Some(i) { say("$dir/${l[0..i]}") } } }
 }
 /// Whether more than one picture is wanted: then it pays that copies share them.
