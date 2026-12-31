@@ -101,8 +101,14 @@ const around = list => { if (!list.length) return new DOMRect(0, 0, 0, 0); const
 const range = () => { let n = null, a = 0, b = 0; const rects = () => { if (!n) return []; const all = under(n); if (n.nodeType !== 3 || all.length !== 1 || (a === 0 && b >= n.data.length)) return all; const w = all[0].width / Math.max(1, n.data.length); return [new DOMRect(all[0].left + a * w, all[0].top, (b - a) * w, all[0].height)]; };
   return { get startContainer() { return n; }, get endContainer() { return n; }, get startOffset() { return a; }, get endOffset() { return b; }, selectNodeContents(x) { n = x; a = 0; b = x.nodeType === 3 ? x.data.length : x.childNodes.length; }, selectNode(x) { this.selectNodeContents(x); }, setStart(x, k) { n = x; a = k; }, setEnd(x, k) { n = x; b = k; }, getClientRects: rects, getBoundingClientRect: () => around(rects()), cloneRange() { return this; }, detach() {} }; };
 
-// What lies under a point. Elements are put in painting order: a stacking context as a whole, inside it negative layers, the flow, then positioned things by z-index. Boxes count, not shapes, and rounded corners are not cut away.
+// What lies under a point. Elements are put in painting order: a stacking context as a whole, inside it negative layers, the flow, then positioned things by z-index. Boxes count, not shapes, and rounded corners are not cut away. Of `clip-path` only `inset()` cuts.
 let order = null;
+const inset = (e, s, box) => {
+  const m = e._svg ? null : /^inset\(([^()]*)\)$/.exec(s.clipPath); if (!m) return null;
+  const v = m[1].split('round')[0].trim().split(/\s+/); if (!v.every(x => /^-?[\d.]+(px|%)?$/.test(x))) return null;
+  const [t, r = t, b = t, l = r] = v, part = (x, size) => x.endsWith('%') ? parseFloat(x) / 100 : parseFloat(x) / (size || 1), w = e.offsetWidth, h = e.offsetHeight;
+  return new DOMRect(box.left + part(l, w) * box.width, box.top + part(t, h) * box.height, Math.max(0, 1 - part(l, w) - part(r, w)) * box.width, Math.max(0, 1 - part(t, h) - part(b, h)) * box.height);
+};
 const layers = () => {
   const out = []; let seq = 0;
   const context = (el, clip) => {
@@ -111,9 +117,9 @@ const layers = () => {
       for (const c of e.children) {
         if (/^(script|style|template|head|link|meta|defs|clippath|mask|filter|lineargradient|radialgradient|symbol|title|desc)$/i.test(c.tagName)) continue;
         const s = getComputedStyle(c); if (s.display === 'none') continue;
-        const pos = s.position !== 'static', z = parseInt(s.zIndex, 10), box = c.getBoundingClientRect(), cut = s.overflowX !== 'visible' || s.overflowY !== 'visible' ? meet(clip2, box) : clip2;
+        const pos = s.position !== 'static', z = parseInt(s.zIndex, 10), box = c.getBoundingClientRect(), part = inset(c, s, box), clip = part ? meet(clip2, part) : clip2, cut = s.overflowX !== 'visible' || s.overflowY !== 'visible' ? meet(clip, box) : clip;
         const ctx = (Number.isFinite(z) && pos) || +s.opacity < 1 || s.transform !== 'none' || s.filter !== 'none' || s.position === 'fixed' || s.isolation === 'isolate' || (s.mixBlendMode && s.mixBlendMode !== 'normal');
-        const item = { e: c, box, clip: clip2, hit: s.visibility !== 'hidden' && s.pointerEvents !== 'none' && box.width > 0 && box.height > 0 };
+        const item = { e: c, s, box, clip, hit: s.visibility !== 'hidden' && box.width > 0 && box.height > 0 };
         if (ctx && !c._svg) later.push({ z: Number.isFinite(z) ? z : 0, n: seq++, item, el: c, cut, ctx: true });
         else if (pos && !c._svg) { const own = []; later.push({ z: 0, n: seq++, item, own }); go(c, cut, own); }
         else { mine.push(item); go(c, cut, mine); }
@@ -126,10 +132,11 @@ const layers = () => {
   const b = document.body, all = new DOMRect(0, 0, G.innerWidth, G.innerHeight); for (const e of [document.documentElement, b]) out.push({ e, box: all, clip: all, hit: true }); context(b, all); return out.reverse();
 };
 const meet = (a, b) => { const l = Math.max(a.left, b.left), t = Math.max(a.top, b.top); return new DOMRect(l, t, Math.max(0, Math.min(a.right, b.right) - l), Math.max(0, Math.min(a.bottom, b.bottom) - t)); };
-// Only what can be hit is kept, as plain numbers: some pages are asked about a hundred thousand points.
-const stack = () => { if (!order) { order = []; for (const i of layers()) if (i.hit) { const l = Math.max(i.box.left, i.clip.left), t = Math.max(i.box.top, i.clip.top), r = Math.min(i.box.right, i.clip.right), b = Math.min(i.box.bottom, i.clip.bottom); if (l < r && t < b) order.push({ e: i.e, l, t, r, b }); } } return order; };
-const under2 = (x, y) => { const s = stack(), out = []; for (let k = 0; k < s.length; k++) { const i = s[k]; if (x >= i.l && x < i.r && y >= i.t && y < i.b) out.push(i.e); } return out; };
-const first = (x, y) => { const s = stack(); for (let k = 0; k < s.length; k++) { const i = s[k]; if (x >= i.l && x < i.r && y >= i.t && y < i.b) return i.e; } return null; };
+// Only what can be hit is kept, as plain numbers: some pages are asked about a hundred thousand points. `pointer-events` is read at each question, because the audits turn it on and off while they look.
+const stack = () => { if (!order) { order = []; for (const i of layers()) if (i.hit) { const l = Math.max(i.box.left, i.clip.left), t = Math.max(i.box.top, i.clip.top), r = Math.min(i.box.right, i.clip.right), b = Math.min(i.box.bottom, i.clip.bottom); if (l < r && t < b) order.push({ e: i.e, s: i.s, l, t, r, b }); } } return order; };
+const touch = (i, x, y) => x >= i.l && x < i.r && y >= i.t && y < i.b && i.s?.pointerEvents !== 'none';
+const under2 = (x, y) => { const s = stack(), out = []; for (let k = 0; k < s.length; k++) if (touch(s[k], x, y)) out.push(s[k].e); return out; };
+const first = (x, y) => { const s = stack(); for (let k = 0; k < s.length; k++) if (touch(s[k], x, y)) return s[k].e; return null; };
 const proto = Object.getPrototypeOf(document);
 // Kinds of nodes are sorted out before the filter is asked.
 const walker = (root, what = -1, filter) => { const out = []; const go = n => { for (const c of n.childNodes) { const bit = c.nodeType === 1 ? 1 : c.nodeType === 3 ? 4 : 128; let f = 1; if (what & bit) { f = filter ? (filter.acceptNode ? filter.acceptNode(c) : filter(c)) : 1; if (f === 1) out.push(c); } if (f !== 2) go(c); } }; go(root); let i = -1; return { root, currentNode: root, nextNode() { return ++i < out.length ? (this.currentNode = out[i]) : null; } }; };
