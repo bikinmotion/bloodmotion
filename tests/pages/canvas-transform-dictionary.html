@@ -1,0 +1,33 @@
+<!-- at 0 -->
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:white}#root{position:relative;width:480px;height:320px;overflow:hidden}canvas{position:absolute}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="480" data-height="320" data-no-timeline></div>
+<script>
+const cases = [
+  [ [{e:20, f:10}], [1,0,0,1,20,10] ],
+  [ [{}], [1,0,0,1,0,0] ],
+  [ [{m41:20,m42:10}], [1,0,0,1,20,10] ],
+  [ [{a:2,m11:'2',e:'20',f:10}], [2,0,0,1,20,10] ],
+  [ [{a:1,m11:2}], 'TypeError' ],
+  [ [{a:NaN,m11:NaN}], [1,0,0,1,5,5] ],
+  [ [null], [1,0,0,1,0,0] ],
+  [ [new DOMMatrix([1,0,0,1,20,10])], [1,0,0,1,20,10] ],
+  [ [1,0,0,1,20,10], [1,0,0,1,20,10] ],
+  [ [{m41:Infinity}], [1,0,0,1,5,5] ],
+  [ [7], 'TypeError' ],
+  [ [], [1,0,0,1,0,0] ],
+  [ [1n,0,0,1,20,10], 'TypeError' ],
+  [ [undefined,0,0,1,20,10], [1,0,0,1,5,5] ],
+  [ [1,2], 'TypeError' ],
+  [ [Object.create({m41:20,m42:10})], [1,0,0,1,20,10] ]
+];
+cases.forEach(([args,want],i)=>{
+  const cv=document.createElement('canvas');cv.width=120;cv.height=80;
+  cv.style.left=(i%4*120)+'px';cv.style.top=(Math.floor(i/4)*80)+'px';
+  document.querySelector('#root').appendChild(cv);
+  const c=cv.getContext('2d');c.setTransform(1,0,0,1,5,5);
+  let got;try{c.setTransform(...args);let m=c.getTransform();got=[m.a,m.b,m.c,m.d,m.e,m.f]}catch(e){got=e.name}
+  const pass=JSON.stringify(got)===JSON.stringify(want);
+  c.fillStyle='#007acc';c.fillRect(10,10,30,20);
+  c.resetTransform(); c.fillStyle=pass?'#008000':'#ff0000'; c.fillRect(0,65,120,10);
+});
+</script></body></html>
