@@ -1,0 +1,5 @@
+<!doctype html><html><head><style>html,body{margin:0;background:#fff}#root{position:relative;width:240px;height:120px}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="240" data-height="120" data-no-timeline><canvas width="240" height="120"></canvas></div><script>
+const ctx=document.querySelector('canvas').getContext('2d');const tile=document.createElement('canvas');tile.width=20;tile.height=20;const t=tile.getContext('2d');t.fillStyle='#007acc';t.fillRect(0,0,10,20);t.fillStyle='#e4572e';t.fillRect(10,0,10,20);
+const pattern=ctx.createPattern(tile,'repeat');pattern.setTransform({e:5,f:3});ctx.fillStyle=pattern;ctx.fillRect(10,10,100,100);
+pattern.setTransform(new DOMMatrix([1,0,0,1,5,3]));ctx.fillStyle=pattern;ctx.fillRect(130,10,100,100);
+</script></body></html>
