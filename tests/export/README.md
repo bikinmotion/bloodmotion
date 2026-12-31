@@ -34,6 +34,7 @@ Left out: `lint` (needs no engine, HyperFrames has it), the assertions of a `.mo
 | Words | Same as HyperFrames |
 |---|---|
 | `--at`, `--range` with `--frames`, `--no-end`, `--keep`, `-o`, `--json`, `--timeout` | yes, tested |
+| `--strict` | only here: exit code 1 at anything that `render --strict` stops at. The pictures are written all the same. Tested |
 | `--review [--range]`: sheets of beats, seams and phone size | yes, the same names and JSON, tested. The sheets are drawn by this engine and do not have the same pixels |
 
 ## doctor
