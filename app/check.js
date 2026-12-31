@@ -228,6 +228,12 @@ const report = o => {
   const seen = got.signs.filter(s => s.l), still = rootOf().hasAttribute('data-no-timeline');
   if (!still && !opt.range && D >= 0.5 && seen.length > 1 && J.allSame(got.signs.map(s => s.hash))) list.push(film('sweep_static', 'warning', 0, 'Nothing on screen moved under seek.', { fixHint: 'If the composition is meant to be still, add `data-no-timeline` to the element with `data-composition-id`. Otherwise confirm it seeks a paused GSAP/CSS timeline under `data-*` timing attributes rather than only autoplaying.' }));
   const all = J.limitLayoutIssues(list, Infinity).issues, shown = all.slice(0, 80);
+  // Only the findings in the report. Several may show in one picture, and one may last for several pictures.
+  if (o.snapshots) {
+    const times = shown.filter(f => f.severity === 'error' || f.severity === 'warning').flatMap(f => f.times ?? [f.time]);
+    const distinct = [...new Set(times.filter(t => Number.isFinite(t) && t >= 0 && t <= D))].sort((a, b) => a - b);
+    G.__look.pictureTimes = () => give(distinct.slice(0, 12).join(','));
+  }
   // Stretches with nothing on the stage.
   const craft = []; let run = []; const allowed = !!document.querySelector('[data-layout-allow-blank]');
   got.signs.filter(s => s.p).forEach((s, i, a) => { if (s.flat) { run.push(s); return; } if (run.length && run[0] !== a[0]) { const from = run[0].t, to = run.at(-1).t; if (to - from + 0.001 >= 0.5 && !allowed) craft.push(film('blank_span', 'warning', from, `Nothing is visible from ${from.toFixed(2)} s to ${to.toFixed(2)} s: the picture has one colour. Check the data-start and data-duration of what should show here and its entrance and exit tweens, or mark a deliberate blank with data-layout-allow-blank.`, { start: from, end: to })); } run = []; });

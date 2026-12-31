@@ -27,7 +27,15 @@ Taken over, with the scripts and rules of HyperFrames: `page_error`, `console_er
 
 Only here: `unsupported`, `supported`, and `ok` is also false when the picture or the sound will differ.
 
-Left out: `lint` (needs no engine, HyperFrames has it), the assertions of a `.motion.json`, `line_unread` and the other craft findings except `blank_span`, faces under text, turned and off-pivot parts, `audio_*`, `hdr`, and the snapshots that `check` can take.
+`check --snapshots` opens the page again to draw full frames at the first 12 distinct times in the reported layout errors and warnings. Two findings at one time share a PNG. Each run writes to a new folder under `.hyperframes/artifacts/snapshots/` in the project. Without any such times it writes nothing. The command prints the paths, or with `--json` gives the absolute paths in `snapshots.files` and the seconds in `snapshots.times` in the same order. A failure to save a picture goes to stderr and leaves the exit code of the check alone. Tested.
+
+Run `bloodmotion check tests/export/overflow.html --at 0,0.5,1.5 --snapshots`. Both names extend beyond their blue boxes at all three times. Here is the first of the three pictures.
+
+![Two names wider than their boxes](overflow.png)
+
+HyperFrames takes pictures during the contrast pass and can crop around findings. Here `--no-contrast` still allows layout pictures and `snapshots.findingFiles` stays empty. Without `--snapshots` the report has no `snapshots` section.
+
+Left out: `lint` (needs no engine, HyperFrames has it), the assertions of a `.motion.json`, `line_unread` and the other craft findings except `blank_span`, faces under text, turned and off-pivot parts, `audio_*` and `hdr`.
 
 ## snapshot
 

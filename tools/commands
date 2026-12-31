@@ -1,7 +1,7 @@
 #!/bin/bash
 # commands: every word of the HyperFrames command line that the skills use (tests/export/README.md), tried one by one. Prints a line for each that does not do what it should.
 . "$(dirname "$0")/env.sh"; cd "$TOP"; export APP=${APP:-$TOP/out/bloodmotion}; T=$(mktemp -d /tmp/bm-XXXXXX); trap 'rm -rf "$T"' EXIT; export T
-cp tests/export/unsupported.txt "$T/"; cp -r tests/export/page "$T/page"; cp -r tests/export/scenes "$T/scenes"; cp -r tests/export/faults "$T/faults"; cd "$T"
+cp tests/export/overflow.html tests/export/unsupported.txt "$T/"; cp -r tests/export/page "$T/page"; cp -r tests/export/scenes "$T/scenes"; cp -r tests/export/faults "$T/faults"; cd "$T"
 try() { # try <name> <expected exit code> <test> <words...>: runs the program, then the test, which sees the folder in $d and the output in $d/out and $d/err
   local name=$1 want=$2 test=$3; shift 3; d=$T/$name; export d; mkdir -p "$d"; "$APP" "$@" > "$d/out" 2> "$d/err"; local r=$?
   if [ $r != "$want" ]; then echo "BAD  $name: exit $r, wanted $want: $(tail -2 "$d/err" | tr '\n' ' ' | cut -c1-200)"; elif ! (eval "$test") > "$d/test" 2>&1; then echo "BAD  $name: $test: $(head -c 200 "$d/test" | tr '\n' ' ')"; else echo "ok   $name"; fi
@@ -9,7 +9,29 @@ try() { # try <name> <expected exit code> <test> <words...>: runs the program, t
 frames() { ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 "$1" | tr -d ,; }
 js() { python3 -I -c "import json,sys,os; r=json.load(open('$d/out')); sys.exit(0 if ($1) else 1)"; }
 size() { ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$1"; }
-export -f try frames js size
+pictures() {
+  "$APP" snapshot overflow.html --at 0,0.5,1.5 --no-end --keep -o "$d" || return 1
+  "$APP" check overflow.html --snapshots --no-contrast --at 0 > "$d/again" || return 1
+  python3 -I - "$d" <<'P'
+import json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+r = json.loads((d / 'out').read_bytes())
+assert r['layout']['warningCount'] == 2
+assert all(f['times'] == [0, 0.5, 1.5] for f in r['layout']['findings'])
+shots = r['snapshots']
+assert shots['enabled'] and shots['times'] == [0, 0.5, 1.5]
+files = list(map(Path, shots['files']))
+assert len(set(files)) == len(files) == 3
+for f, t in zip(files, shots['times']):
+    assert f.read_bytes() == (d / f'at-{t:g}s.png').read_bytes()
+assert files[0].read_bytes() != files[-1].read_bytes()
+again = (d / 'again').read_text(encoding='utf8').splitlines()
+assert again[-1] == 'ok' and Path(again[-2]).parent != files[0].parent
+assert Path(again[-2]).read_bytes() == files[0].read_bytes()
+P
+}
+export -f try frames js size pictures
 cat > jobs <<'J'
 try file-as-before 0 '[ $(frames $d/x.mp4) = 24 ]' render page/index.html -o $T/file-as-before/x.mp4 --quality draft
 try folder-short-words 0 '[ $(frames $d/x.mp4) = 8 ]' render page -c index.html -q draft -f 10 -w 1 -o $T/folder-short-words/x.mp4
@@ -47,7 +69,11 @@ try snapshot-strict-later 1 'grep "not supported: script error TypeError" $d/err
 try snapshot-not-strict 0 'grep "not supported: script error TypeError" $d/err' snapshot later.html --at 0.25,0.5,1.5 --no-end -o $T/snapshot-not-strict
 try snapshot-review 0 'js "len(r[\"review\"][\"seams\"])==2 and len(r[\"review\"][\"scenes\"])==3 and all(os.path.isfile(p) for k in (\"beats\",\"seams\",\"phone\") for p in r[\"review\"][\"sheets\"][k])"' snapshot scenes --review --json
 try snapshot-review-range 0 'js "len(r[\"review\"][\"seams\"])==1 and r[\"review\"][\"window\"]==[0,1.5]"' snapshot scenes --review --json --range 0,1.5
-try check-clean 0 'js "r[\"ok\"] and r[\"supported\"] and r[\"errors\"]==[]"' check scenes --json
+try check-clean 0 'js "r[\"ok\"] and r[\"supported\"] and r[\"errors\"]==[] and \"snapshots\" not in r"' check scenes --json
+try check-no-pictures 0 'js "r[\"snapshots\"][\"files\"]==[]" && [ ! -e clean/.hyperframes ]' check clean --snapshots --json
+try check-pictures 0 'pictures' check overflow.html --snapshots --json --no-contrast --at 0,0.5,1.5
+try check-picture-limit 1 'js "not r[\"ok\"] and r[\"snapshots\"][\"times\"]==[i/10 for i in range(12)] and len(r[\"snapshots\"][\"files\"])==12"' check overflow.html --strict --snapshots --json --no-contrast --at 0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.1,1.2
+try check-picture-blocked 0 'grep "could not save" "$d/err" && grep untouched blocked/.hyperframes && js "r[\"ok\"] and r[\"snapshots\"][\"files\"]==[] and r[\"snapshots\"][\"times\"]==[]"' check blocked --snapshots --json --no-contrast --at 0
 try check-faults 1 'js "not r[\"ok\"] and all(any(c in e for e in r[\"errors\"]+r[\"warnings\"]) for c in (\"contrast_aa_failure\",\"canvas_overflow\",\"blank_span\",\"page_error\",\"console_error\"))"' check faults --json
 try check-text-shown 0 'js "r[\"errors\"]==[]"' check shown.html --json
 try check-text-covered 1 'js "any(\"text_occluded\" in e for e in r[\"errors\"])"' check covered.html --json
@@ -68,6 +94,7 @@ cat > shown.html <<'H'
 <!doctype html><html><body style="margin:0"><div data-composition-id="m" data-no-timeline data-start="0" data-duration="1" data-width="640" data-height="360" style="position:relative;width:640px;height:360px;background:#fff"><div style="position:absolute;inset:0;background:#246;z-index:1"></div><div style="position:absolute;inset:0;z-index:2;pointer-events:none;font:60px sans-serif;color:#fff"><div style="position:absolute;left:100px;top:60px">Hello</div><div style="position:absolute;left:100px;top:220px;clip-path:inset(0)">World</div></div><div style="position:absolute;left:80px;top:40px;width:400px;height:120px;background:#c33;z-index:3;clip-path:inset(0 0 0 95%)"></div></div></body></html>
 H
 sed 's/;clip-path:inset(0 0 0 95%)//' shown.html > covered.html
+mkdir clean blocked; cp shown.html clean/index.html; cp overflow.html blocked/index.html; echo untouched > blocked/.hyperframes
 # A fault that only a later moment shows. Copies of the process share the moments, and what each of them finds has to count.
 cat > later.html <<'H'
 <!doctype html><html><body style="margin:0"><div data-composition-id="m" data-start="0" data-duration="2" data-width="320" data-height="180" style="width:320px;height:180px;background:#246"></div><script>window.__timelines = {}; addEventListener('hf-seek', e => { if (e.detail.time > 1) null.run() })</script></body></html>

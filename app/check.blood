@@ -28,17 +28,60 @@ pub fn check(o: Order) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, s
     asked.sort_by_key(|f: Found| -> str { f.line() })
     let wrong: Vec<str> = []
     for x in s.page.wrong { wrong.push(json_text(x)) }
-    let told = look(mut s, "report({unsupported:${found_list(asked)},wrong:[${std.text.join(wrong, ",")}]})")?
+    let told = look(mut s, "report({unsupported:${found_list(asked)},wrong:[${std.text.join(wrong, ",")}],snapshots:${o.snapshots}})")?
     let ok = told.starts_with("{\n  \"ok\": true")
     s.watch.lap(1)
     if (std.sys.Env.var("BM_TIME") ?? "") != "" { std.sys.Stdio.eprintln(s.watch.tell()) }
     drop_web(s.page)
+    let lines = if o.json { "" } else { look(mut s, "lines()")? }
+    let pictures = Pictures {}
+    if o.snapshots {
+        let times = look(mut s, "pictureTimes()")?
+        if times != "" {
+            let saved: Option<()> = try save_pictures(o, times, d, mut pictures)
+            if saved.is_none() {
+                std.sys.Stdio.eprintln("check: could not save all snapshots under ${o.dir}/.hyperframes/artifacts/snapshots")
+            }
+        }
+        if o.json && told.ends_with("\n}") {
+            told = "${told[0..told.len() - 2]},\n  \"snapshots\": ${std.json.encode(pictures)}\n}"
+        }
+    }
     if o.json { say(told); return ok }
     for f in asked { if f.bad() || o.lint { say(f.told()) } }
-    let lines = look(mut s, "lines()")?
     if lines != "" { say(lines) }
+    for path in pictures.files { say(path) }
     say(if ok { "ok" } else { "not ok" })
     ok
+}
+/// As in HyperFrames, files and times go together. Only pictures that reached disk count.
+@derive(std.Json)
+priv struct Pictures {
+    enabled: bool = true, files: Vec<str> = [], times: Vec<f64> = [], findingFiles: Vec<str> = []
+}
+/// Open the page anew: a script that has seen the end of the film may not play backwards.
+fn save_pictures(o: Order, times: str, duration: f64, mut pictures: Pictures) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { std.sys.IoError, Wrong } {
+    let dir = o.dir.clone()
+    for part in [".hyperframes", "artifacts", "snapshots"] {
+        dir.push("/$part")
+        if !first_to(dir) && !(std.sys.Fs.lstat(dir)?.kind is .Dir) { fail Wrong { title: "Snapshot failed", hint: "$dir is not a folder." } }
+    }
+    dir.push("/${stamp_now()}-${std.sys.Clock.wall().ns}")
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    let order = o.clone()
+    order.kind = "snapshot"
+    let s = Stage.open(order)?
+    defer { drop_web(s.page) }
+    let px: Vec<u8> = []
+    for word in times.split(",") {
+        let .Some(t) = number_of(word) else { continue }
+        if !(t >= 0.0 && t <= duration) { continue }
+        let file = "at-${t}s.png"
+        s.take(Still { t, files: [file.clone()] }, dir, mut px)?
+        pictures.times.push(t)
+        pictures.files.push("$dir/$file")
+        if pictures.times.len() == 12 { break }
+    }
 }
 /// Goes to a moment and lets the script look at it.
 fn Stage.look_at(mut s: Stage, m: Moment, mut px: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, kilat.js.Vm, kilat.media.Pipe, kilat.gl.Gl } fails { Wrong } {
