@@ -4,6 +4,7 @@
 
 - **Canvas transforms set with a matrix object** now move, scale and rotate drawings like the equivalent six-number calls. The object form could leave the drawing unchanged before.
 
+- **`check` no longer calls text covered that shows.** It reported `text_occluded` for text in a layer with `pointer-events: none` when an element with a `clip-path` was on the page, and for text under a box that `clip-path: inset()` cuts away there.
 - **`snapshot --strict` stops at what is missing.** It took the word and did nothing with it. Now it ends with exit code 1 when the page needs a file that is missing or something the engine cannot do, as `render --strict` does. The pictures are written all the same. And `snapshot` now also tells what only a later moment shows, which got lost when several processes shared the pictures.
 - **Older Linux on x86-64, and processors without AVX2.** A second archive runs on Ubuntu 22.04, Debian 12 and others from glibc 2.35 on, and on virtual machines whose processor does not name AVX2. The installer takes it by itself. It draws the same pixels, for about a quarter more processor time. Pages with WebGPU still need glibc 2.38.
 - **WebM and MOV with an older ffmpeg.** With ffmpeg 5.0 to 6.0 they lasted a fraction of a second, because these versions count time in another way when they join the pieces. With 4.4 (Ubuntu 22.04) they could not be made at all.
