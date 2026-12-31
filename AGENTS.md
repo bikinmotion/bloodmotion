@@ -122,7 +122,7 @@ For quick work on the scripts without a build: `SCRIPTS=1 sh dom/build.sh` write
 
 ## Blood, the parts that surprise
 
-Blood 0.0.25. Its documentation is at https://github.com/anomalyco/blood, and each version brings its own in `~/.blood/toolchains/v<version>/share/skill`.
+Blood 0.0.28. Its documentation is at https://github.com/anomalyco/blood, and each version brings its own in `~/.blood/toolchains/v<version>/share/skill`.
 
 **Another version of Blood.** `tools/blood toolchain install <version>`, write it into `workspace.blood` and its checksums into `.github/blood.sha256`, then `tools/blood pkg update`. The default of `~/.blood` has to stay at the oldest version that a checkout still names: it starts the others, and a newer one refuses older checkouts. Then compare whole films with `tools/alike` against a program of the old version. The sines of 0.0.23 and 0.0.24 are nearer to glibc's, which Chrome uses, and changed 101 of 9801 pictures by a few levels. `tools/score` saw none of them. If a page gets worse from that, look for a step that Skia does in another order: conic gradients had one that an old error of the sine had hidden (`conic-gradients-with-hard-stops`).
 

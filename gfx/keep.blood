@@ -16,7 +16,7 @@ fn Keep.new() -> Keep { Keep { slots: [], places: Map.new(), free: [], bytes: 0,
 /// The slot of a key, marked as used in this frame.
 fn Keep.find(mut k: Keep, key: u64) -> Option<u32> {
     let .Some(i) = k.places.get_view(key) else { return .None }
-    let slot: u32 = i.to_owned()
+    let slot: u32 = i
     k.slots[slot.to_u64()].used = k.now
     .Some(slot)
 }

@@ -42,6 +42,7 @@
 - The report of `check` names a clip that cannot be read as `not readable: clip.mp4`. The first letter was missing.
 - `NOTICE.md` says from which package of Ubuntu JavaScriptCore comes, with its checksums and its source.
 - **Pages that wait for `window.__renderReady`** before they draw are no longer blank ([#62](https://github.com/bikinmotion/bloodmotion/issues/62)). HyperFrames sets it before the first frame, and nothing set it here.
+- The program is built with Blood 0.0.28.
 
 ## 0.5.0
 
