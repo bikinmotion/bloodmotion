@@ -95,6 +95,7 @@ fn Font.shape_run(f: Font, mut i: Inst, text: str, from: u64, end: u64, script: 
     f.fill(text, from, end, mut r)
     if i.plans[p].fractions { mark_fractions(mut r) }
     if script == ARABIC { join_letters(mut r) }
+    if script == DEVANAGARI { order_syllables(mut r) }
     if back { f.mirror(mut r) }
     for k in i.plans[p].gsub { f.run_lookup(.Sub, i.gdef, k, mut r) }
     f.start_positions(mut i, mut r)
@@ -282,6 +283,77 @@ priv fn join_letters(mut r: Run) {
         }
         if j != 0 { r.items[k].mask |= if linked { FINA } else { ISOL } }
         prev = k
+    }
+}
+/// What a Devanagari character is in a syllable: 1 a consonant, 2 the halant, 3 the nukta, 4 the vowel sign that is drawn before its consonant, 5 the other vowel signs, 6 the signs that end a syllable, 0 anything else.
+priv fn devanagari(cp: u32) -> u8 {
+    if (cp >= 0x915 && cp <= 0x939) || (cp >= 0x958 && cp <= 0x95F) || (cp >= 0x978 && cp <= 0x97F) { return 1 }
+    if cp == 0x94D { return 2 }
+    if cp == 0x93C { return 3 }
+    if cp == 0x93F { return 4 }
+    if (cp >= 0x93A && cp <= 0x94C && cp != 0x93D) || cp == 0x94E || cp == 0x94F || (cp >= 0x955 && cp <= 0x957) || cp == 0x962 || cp == 0x963 { return 5 }
+    if (cp >= 0x900 && cp <= 0x903) || (cp >= 0x951 && cp <= 0x954) { return 6 }
+    0
+}
+/// Puts each syllable into the order it is drawn in, as the fonts expect it: the vowel sign I before its consonants, a RA that opens the syllable (the reph) behind the vowel signs. The consonants before the last one may take their half forms.
+priv fn order_syllables(mut r: Run) {
+    r.masks |= RPHF | HALF
+    let n = r.items.len()
+    let order: Vec<Item> = []
+    let s: u64 = 0
+    while s < n {
+        if devanagari(r.items[s].cp) != 1 {
+            s += 1
+            continue
+        }
+        let base = s
+        let k = s + 1
+        while k < n {
+            if devanagari(r.items[k].cp) == 3 {
+                k += 1
+                continue
+            }
+            if k + 1 < n && devanagari(r.items[k].cp) == 2 && devanagari(r.items[k + 1].cp) == 1 {
+                base = k + 1
+                k += 2
+                continue
+            }
+            break
+        }
+        // A halant with a joiner behind it asks for the half form of the last consonant too.
+        let halves = if k + 1 < n && devanagari(r.items[k].cp) == 2 && r.items[k + 1].cp == ZWJ { k + 1 } else { base }
+        let end = k
+        while end < n && devanagari(r.items[end].cp) >= 2 { end += 1 }
+        let reph = base > s && r.items[s].cp == 0x930 && devanagari(r.items[s + 1].cp) == 2
+        let first = if reph { s + 2 } else { s }
+        let cluster = r.items[s].cluster
+        order.clear()
+        for q in first..end {
+            if devanagari(r.items[q].cp) == 4 { order.push(r.items[q]) }
+        }
+        for q in first..end {
+            let c = devanagari(r.items[q].cp)
+            if c == 4 || c == 6 { continue }
+            let it = r.items[q]
+            if q < halves { it.mask |= HALF }
+            order.push(it)
+        }
+        if reph {
+            for q in s..s + 2 {
+                let it = r.items[q]
+                it.mask |= RPHF
+                order.push(it)
+            }
+        }
+        for q in first..end {
+            if devanagari(r.items[q].cp) == 6 { order.push(r.items[q]) }
+        }
+        for q in 0..order.len() {
+            let it = order[q]
+            it.cluster = cluster
+            r.items[s + q] = it
+        }
+        s = end
     }
 }
 /// Brackets and arrows of comparison turn round in text that runs from right to left.
