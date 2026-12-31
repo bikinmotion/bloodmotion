@@ -46,6 +46,7 @@ canvas-lines-thin 0.999989
 canvas-shapes 0.999695
 canvas-source-beyond 1.000000
 canvas-text 0.999386
+canvas-transform-dictionary 1.000000
 canvas-video 1.000000
 canvases-before-the-first-drawing 0.999794
 canvases-that-fade 1.000000

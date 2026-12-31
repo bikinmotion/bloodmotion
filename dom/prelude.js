@@ -844,7 +844,19 @@ class CanvasRenderingContext2D {
   reset() { this._n = []; this._s = []; this._at = new Map(); this._st = START(); this._stack = []; this._n.push(0); this.clearRect(0, 0, this.canvas.width, this.canvas.height); }
   _m(m) { for (const v of m) if (v - v !== 0) return; this._st.m = m; this._p(3, ...m); }
   getTransform() { return new DOMMatrix(this._st.m); }
-  setTransform(a, b, c, d, e, f) { if (a === undefined) this._m([1, 0, 0, 1, 0, 0]); else if (typeof a === 'object') this._m([a.a, a.b, a.c, a.d, a.e, a.f]); else this._m([a, b, c, d, e, f].map(Number)); }
+  setTransform(a, b, c, d, e, f) {
+    if (arguments.length >= 6) { this._m([a, b, c, d, e, f].map(x => +x)); return; }
+    if (arguments.length > 1 || (a != null && typeof a !== 'object' && typeof a !== 'function')) throw new TypeError('Expected a 2D matrix or six numbers.');
+    // DOMMatrix2DInit: omitted components take identity values, and the two spellings must agree.
+    const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'm11', 'm12', 'm21', 'm22', 'm41', 'm42'];
+    const v = keys.map(k => { const x = a?.[k]; return x === undefined ? undefined : +x; });
+    const m = [1, 0, 0, 1, 0, 0].map((d, i) => {
+      const x = v[i], y = v[i + 6];
+      if (x !== undefined && y !== undefined && x !== y && !(Number.isNaN(x) && Number.isNaN(y))) throw new TypeError('Conflicting matrix components.');
+      return y ?? x ?? d;
+    });
+    this._m(m);
+  }
   resetTransform() { this._m([1, 0, 0, 1, 0, 0]); }
   transform(a, b, c, d, e, f) { const m = this._st.m; this._m([m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]]); }
   translate(x, y) { this.transform(1, 0, 0, 1, x, y); } scale(x, y) { this.transform(x, 0, 0, y, 0, 0); } rotate(r) { const c = evened(Math.cos(r)), s = evened(Math.sin(r)); this.transform(c, s, -s, c, 0, 0); }
