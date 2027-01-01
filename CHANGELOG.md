@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0
+
 - **Canvas patterns** now move with partial matrix transforms, including when a pattern is moved after being assigned to a fill or stroke. Previously it could disappear or stay in its old position.
 - **Canvas transforms set with a matrix object** now move, scale and rotate drawings like the equivalent six-number calls. The object form could leave the drawing unchanged before.
 
