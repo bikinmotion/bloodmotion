@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Ruqaa and Nastaliq.** Words in hands that climb along a slope are joined as in Chrome. Their letters lay on one line before, with gaps and edges where they meet, and some Nastaliq letters had the wrong form.
 - **Canvas transforms set with a matrix object** now move, scale and rotate drawings like the equivalent six-number calls. The object form could leave the drawing unchanged before.
 
 - **`check` no longer calls text covered that shows.** It reported `text_occluded` for text in a layer with `pointer-events: none` when an element with a `clip-path` was on the page, and for text under a box that `clip-path: inset()` cuts away there.

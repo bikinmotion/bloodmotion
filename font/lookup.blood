@@ -20,6 +20,7 @@ fn Font.run_lookup(f: Font, side: Side, scalars: [f32], p: Pick, mut r: Run) {
     if p.mask & r.masks == 0 { return }
     let l: view Lookup = if side == .Sub { f.subs[p.lookup()] } else { f.places[p.lookup()] }
     let turn = Turn { side, value: p.value, mask: p.mask }
+    if side == .Sub && l.kind == 8 { return f.run_backward(turn, l, mut r) }
     let at: u64 = 0
     while at < r.items.len() {
         let it = r.items[at]
@@ -30,6 +31,36 @@ fn Font.run_lookup(f: Font, side: Side, scalars: [f32], p: Pick, mut r: Run) {
         let next = f.apply(turn, l, scalars, mut r, at)
         at = if next == MISS { at + 1 } else { next }
     }
+}
+
+/// GSUB 8 goes from the last glyph to the first, so that a letter's form can hang on the form of the one after it.
+/// Nastaliq needs that. Other lookups cannot call it.
+fn Font.run_backward(f: Font, turn: Turn, l: Lookup, mut r: Run) {
+    for k in 0..r.items.len() {
+        let at = r.items.len() - 1 - k
+        let it = r.items[at]
+        if it.mask & turn.mask == 0 || f.skips(l, it) { continue }
+        for s in l.subs {
+            if !s.starts.may(it.glyph.to_u64()) { continue }
+            if !r.burn() { return }
+            if f.backward_sub(turn, l, s.at, mut r, at) { break }
+        }
+    }
+}
+fn Font.backward_sub(f: Font, turn: Turn, l: Lookup, sub: u64, mut r: Run, at: u64) -> bool {
+    let d: [u8] = f.data
+    let index = coverage(d, link16(d, sub, sub + 2), r.items[at].glyph.to_u64())
+    let before = Names16 { by: .Cover, base: sub, at: sub + 6, count: be16(d, sub + 4) }
+    let a = before.at + before.count * 2
+    let after = Names16 { by: .Cover, base: sub, at: a + 2, count: be16(d, a) }
+    let glyphs = after.at + after.count * 2
+    if index >= be16(d, glyphs) { return false }
+    let none = Names16 { by: .Any, base: 0 }
+    let frame = r.stack.len()
+    let hit = f.rule_fits(turn, l, Rule { before, input: none, after, records: 0, actions: 0 }, mut r, at, frame)
+    r.stack.truncate(frame)
+    if hit { f.put(mut r, at, be16(d, glyphs + 2 + index * 2), 0) }
+    hit
 }
 
 /// Applies a lookup at one glyph. Answers where to go on, or `MISS`.
@@ -58,6 +89,7 @@ fn Font.apply_sub(f: Font, turn: Turn, l: Lookup, sub: u64, scalars: [f32], mut 
     match l.kind {
         1 => f.single_pos(sub, scalars, mut r, at)
         2 => f.pair_pos(turn, l, sub, scalars, mut r, at)
+        3 => f.cursive(turn, l, sub, scalars, mut r, at)
         4 => f.mark_to_base(sub, scalars, mut r, at)
         5 => f.mark_to_ligature(sub, scalars, mut r, at)
         6 => f.mark_to_mark(turn, l, sub, scalars, mut r, at)

@@ -24,12 +24,14 @@ priv const MULTIPLIED: u8 = 16
 priv const MADE_SPACE: u8 = 32
 
 /// Font units, y up. `anchor` is how many glyphs back the one this mark sits on is, 0 for none.
+/// `lead` is how many glyphs on the letter lies that this one is joined to and takes its height from, 0 for none.
 @derive(Copy)
 struct Pos {
     adv: f32
     dx: f32 = 0.0
     dy: f32 = 0.0
     anchor: u64 = 0
+    lead: i64 = 0
 }
 
 /// The buffers of a shaping run, kept for the next one.
@@ -40,10 +42,12 @@ struct Run {
     stack: Vec<u64>
     masks: u32
     ligs: u8
+    /// Whether the text runs from right to left.
+    back: bool
     /// Matching steps left, so that no font can make a run take forever.
     fuel: u64
 }
-fn Run.new() -> Run { Run { items: [], pos: [], stack: [], masks: ALL, ligs: 0, fuel: 0 } }
+fn Run.new() -> Run { Run { items: [], pos: [], stack: [], masks: ALL, ligs: 0, back: false, fuel: 0 } }
 fn Run.burn(mut r: Run) -> bool {
     if r.fuel == 0 { return false }
     r.fuel -= 1
@@ -91,6 +95,7 @@ fn Font.shape_run(f: Font, mut i: Inst, text: str, from: u64, end: u64, script: 
     r.items.clear()
     r.masks = ALL
     r.ligs = 0
+    r.back = back
     r.fuel = 100_000 + (end - from) * 20_000
     f.fill(text, from, end, mut r)
     if i.plans[p].fractions { mark_fractions(mut r) }
@@ -100,7 +105,7 @@ fn Font.shape_run(f: Font, mut i: Inst, text: str, from: u64, end: u64, script: 
     f.start_positions(mut i, mut r)
     for k in i.plans[p].gpos { f.run_lookup(.Pos, i.gdef, k, mut r) }
     if i.plans[p].kern { f.kern(mut r) }
-    f.finish(mut r, back, mut out)
+    f.finish(mut r, mut out)
     i.run = r
 }
 
@@ -327,8 +332,9 @@ fn Font.start_positions(f: Font, mut i: Inst, mut r: Run) {
 }
 
 /// Drops the advances of marks, sets marks on their bases, and hands the glyphs over.
-fn Font.finish(f: Font, mut r: Run, back: bool, mut out: Vec<Shaped>) {
+fn Font.finish(f: Font, mut r: Run, mut out: Vec<Shaped>) {
     let free = !f.t.gpos.has()
+    for k in 0..r.pos.len() { r.take_height(k, 0) }
     for k in 0..r.items.len() {
         let it = r.items[k]
         if it.class & MARK != 0 {
@@ -341,7 +347,7 @@ fn Font.finish(f: Font, mut r: Run, back: bool, mut out: Vec<Shaped>) {
             let base = r.pos[k - p.anchor]
             p.dx += base.dx
             p.dy += base.dy
-            if back { for q in k - p.anchor + 1..k + 1 { p.dx += r.pos[q].adv } }
+            if r.back { for q in k - p.anchor + 1..k + 1 { p.dx += r.pos[q].adv } }
             else { for q in k - p.anchor..k { p.dx -= r.pos[q].adv } }
             r.pos[k] = p
         }
