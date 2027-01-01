@@ -799,7 +799,21 @@ const OPS = { save: 1, restore: 2, setTransform: 3, begin: 4, move: 5, line: 6, 
   style: 22, width: 23, cap: 24, join: 25, miter: 26, dash: 27, dashAt: 28, alpha: 29, blend: 30, shadow: 31, font: 32, align: 33, baseline: 34, smooth: 35, filter: 36, path: 37, arcTo: 38, roundRect: 39, spacing: 40, svgPath: 41, addPath: 42, words: 43, kerning: 44, wipeBlack: 46, blackBehind: 47, print: 48, deep: 49 };
 const BLENDS = 'source-over multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity lighter copy destination-in destination-out destination-over destination-atop source-in source-out source-atop xor'.split(' ');
 class CanvasGradient { constructor(k, a) { this.k = k; this.a = a; this.stops = []; } addColorStop(o, c) { if (!(o >= 0 && o <= 1)) throw new DOMException('The provided value is outside the range (0.0, 1.0).', 'IndexSizeError'); this.stops.push([o, String(c)]); } }
-class CanvasPattern { constructor(i, r) { this.i = i; this.r = r; this.m = [1, 0, 0, 1, 0, 0]; } setTransform(m) { this.m = m ? [m.a, m.b, m.c, m.d, m.e, m.f] : [1, 0, 0, 1, 0, 0]; } }
+// DOMMatrix2DInit: omitted components take identity values, and the two spellings must agree.
+function matrix2DInit(a) {
+  if (a != null && typeof a !== 'object' && typeof a !== 'function') throw new TypeError('Expected a 2D matrix.');
+  const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'm11', 'm12', 'm21', 'm22', 'm41', 'm42'];
+  const v = keys.map(k => { const x = a?.[k]; return x === undefined ? undefined : +x; });
+  return [1, 0, 0, 1, 0, 0].map((d, i) => {
+    const x = v[i], y = v[i + 6];
+    if (x !== undefined && y !== undefined && x !== y && !(Number.isNaN(x) && Number.isNaN(y))) throw new TypeError('Conflicting matrix components.');
+    return y ?? x ?? d;
+  });
+}
+class CanvasPattern {
+  constructor(i, r) { this.i = i; this.r = r; this.m = [1, 0, 0, 1, 0, 0]; }
+  setTransform(m) { const v = matrix2DInit(m); if (v.every(Number.isFinite)) this.m = v; }
+}
 // A call with a number that is not finite does nothing.
 function put(n, a) { const at = n.length; for (let i = 0; i < a.length; i++) { const v = +a[i]; if (v - v !== 0) { n.length = at; return; } n[at + i] = v; } }
 const pathCalls = {
@@ -836,8 +850,13 @@ class CanvasRenderingContext2D {
   _ink(v) { if (typeof v === 'object' && v) return v; v = String(v); const c = v.charCodeAt(0); if ((c === 35 && (v.length === 7 || v.length === 4)) || ((c === 114 || c === 104) && v.charCodeAt(v.length - 1) === 41)) return v; if (/currentcolor/i.test(v)) v = v.replace(/currentcolor/gi, this.canvas.isConnected ? getComputedStyle(this.canvas).color : '#000000'); return inkName(v) === null ? null : v; }
   _paint(kind, v) {
     if (v instanceof CanvasGradient) { this._n.push(22, kind, 1 + v.k, ...v.a, v.stops.length); for (const [o, c] of v.stops) this._n.push(o, this._str(c)); }
-    else if (v instanceof CanvasPattern) { sync(v.i); this._uses(v.i); this._n.push(22, kind, 4, v.i._id, v.r, ...v.m); }
+    else if (v instanceof CanvasPattern) { sync(v.i); this._uses(v.i); this._n.push(22, kind, 4, v.i._id, v.r, ...v.m); this._st[kind ? 'strokePatternMatrix' : 'fillPatternMatrix'] = v.m; }
     else this._n.push(22, kind, 0, this._str(v));
+  }
+  // A pattern already assigned to a paint can be moved before the next draw, even across save and restore.
+  _pattern(kind) {
+    const v = this._st[kind ? 'strokeStyle' : 'fillStyle'];
+    if (v instanceof CanvasPattern && v.m !== this._st[kind ? 'strokePatternMatrix' : 'fillPatternMatrix']) this._paint(kind, v);
   }
   save() { this._stack.push({ ...this._st, m: this._st.m.slice(), dash: this._st.dash.slice() }); this._p(1); }
   restore() { const s = this._stack.pop(); if (s) { this._st = s; this._p(2); } }
@@ -846,25 +865,17 @@ class CanvasRenderingContext2D {
   getTransform() { return new DOMMatrix(this._st.m); }
   setTransform(a, b, c, d, e, f) {
     if (arguments.length >= 6) { this._m([a, b, c, d, e, f].map(x => +x)); return; }
-    if (arguments.length > 1 || (a != null && typeof a !== 'object' && typeof a !== 'function')) throw new TypeError('Expected a 2D matrix or six numbers.');
-    // DOMMatrix2DInit: omitted components take identity values, and the two spellings must agree.
-    const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'm11', 'm12', 'm21', 'm22', 'm41', 'm42'];
-    const v = keys.map(k => { const x = a?.[k]; return x === undefined ? undefined : +x; });
-    const m = [1, 0, 0, 1, 0, 0].map((d, i) => {
-      const x = v[i], y = v[i + 6];
-      if (x !== undefined && y !== undefined && x !== y && !(Number.isNaN(x) && Number.isNaN(y))) throw new TypeError('Conflicting matrix components.');
-      return y ?? x ?? d;
-    });
-    this._m(m);
+    if (arguments.length > 1) throw new TypeError('Expected a 2D matrix or six numbers.');
+    this._m(matrix2DInit(a));
   }
   resetTransform() { this._m([1, 0, 0, 1, 0, 0]); }
   transform(a, b, c, d, e, f) { const m = this._st.m; this._m([m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]]); }
   translate(x, y) { this.transform(1, 0, 0, 1, x, y); } scale(x, y) { this.transform(x, 0, 0, y, 0, 0); } rotate(r) { const c = evened(Math.cos(r)), s = evened(Math.sin(r)); this.transform(c, s, -s, c, 0, 0); }
   beginPath() { this._p(4); }
-  _with(op, a, b) { let p = a instanceof Path2D ? a : null, rule = p ? b : a; if (p) { const base = this._s.length; this._n.push(37, p.n.length, base); for (const v of p.n) this._n.push(v); this._s.push(...p.s); } this._n.push(op, rule === 'evenodd' ? 1 : 0, p ? 1 : 0); }
+  _with(op, a, b) { if (op === 13 || op === 14) this._pattern(op === 14 ? 1 : 0); let p = a instanceof Path2D ? a : null, rule = p ? b : a; if (p) { const base = this._s.length; this._n.push(37, p.n.length, base); for (const v of p.n) this._n.push(v); this._s.push(...p.s); } this._n.push(op, rule === 'evenodd' ? 1 : 0, p ? 1 : 0); }
   fill(a, b) { this._with(13, a, b); } stroke(p) { this._with(14, p); } clip(a, b) { this._with(15, a, b); }
-  fillRect(x, y, w, h) { this._p(16, x, y, w, h); } strokeRect(x, y, w, h) { this._p(17, x, y, w, h); } clearRect(x, y, w, h) { this._p(18, x, y, w, h); }
-  fillText(s, x, y, w) { this._p(19, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); } strokeText(s, x, y, w) { this._p(20, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); }
+  fillRect(x, y, w, h) { this._pattern(0); this._p(16, x, y, w, h); } strokeRect(x, y, w, h) { this._pattern(1); this._p(17, x, y, w, h); } clearRect(x, y, w, h) { this._p(18, x, y, w, h); }
+  fillText(s, x, y, w) { this._pattern(0); this._p(19, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); } strokeText(s, x, y, w) { this._pattern(1); this._p(20, this._str(String(s).replace(/[\t\n\f\r]/g, ' ')), x, y, w === undefined ? -1 : w); }
   _al(a) { return this._st.direction !== 'rtl' ? a : a === 'start' ? 'right' : a === 'end' ? 'left' : a; }
   // How wide a gap between letters or words is. The font of the canvas gives all sizes of letters, and what would go by the page counts for nothing.
   _gap(v) {
