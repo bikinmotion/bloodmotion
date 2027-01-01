@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Arabic with all its marks.** A shadda and a vowel on one letter stand above each other as in Chrome. They lay on top of each other where the text had the vowel first, which is the order most texts have.
+## 0.6.0
+
 - **Canvas patterns** now move with partial matrix transforms, including when a pattern is moved after being assigned to a fill or stroke. Previously it could disappear or stay in its old position.
 - **Canvas transforms set with a matrix object** now move, scale and rotate drawings like the equivalent six-number calls. The object form could leave the drawing unchanged before.
 
@@ -47,6 +49,7 @@
 - The report of `check` names a clip that cannot be read as `not readable: clip.mp4`. The first letter was missing.
 - `NOTICE.md` says from which package of Ubuntu JavaScriptCore comes, with its checksums and its source.
 - **Pages that wait for `window.__renderReady`** before they draw are no longer blank ([#62](https://github.com/bikinmotion/bloodmotion/issues/62)). HyperFrames sets it before the first frame, and nothing set it here.
+- The program is built with Blood 0.0.28.
 
 ## 0.5.0
 

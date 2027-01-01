@@ -1,10 +1,11 @@
 Package {
     name: "kilat.app"
-    version: "0.5.0"
+    version: "0.6.0"
     entry: "kilat.app.main"
     deps: [
         Dep { name: "kilat.js", allow_ffi: true }
         Dep { name: "kilat.dom", allow_ffi: true }
+        Dep { name: "kilat.geom" }
         Dep { name: "kilat.gfx" }
         Dep { name: "kilat.h264" }
         Dep { name: "kilat.media", allow_ffi: true }
