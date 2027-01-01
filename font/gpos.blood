@@ -105,6 +105,67 @@ fn Font.anchor(f: Font, at: u64, scalars: [f32]) -> (f32, f32) {
     (x + f.device_delta(at, be16(d, at + 6), scalars), y + f.device_delta(at, be16(d, at + 8), scalars))
 }
 
+/// Joins glyph `at` to the one before it, so that the entry of the one lies on the exit of the other. Slanted hands such as
+/// Ruqaa and Nastaliq climb along their words this way. The lookup's first flag says which of the two stays on the line.
+fn Font.cursive(f: Font, turn: Turn, l: Lookup, sub: u64, scalars: [f32], mut r: Run, at: u64) -> u64 {
+    let entry = f.cursive_anchor(sub, r.items[at], 0)
+    if entry == 0 { return MISS }
+    let prev = f.step(turn, l, mut r, at, true, false, Names16 { by: .Any, base: 0 }, 0)
+    if prev == MISS { return MISS }
+    let exit = f.cursive_anchor(sub, r.items[prev], 2)
+    if exit == 0 { return MISS }
+    let (ex, ey) = f.anchor(entry, scalars)
+    let (ox, oy) = f.anchor(exit, scalars)
+    if r.back {
+        let d = ox + r.pos[prev].dx
+        r.pos[prev].adv -= d
+        r.pos[prev].dx -= d
+        r.pos[at].adv = ex + r.pos[at].dx
+    } else {
+        r.pos[prev].adv = ox + r.pos[prev].dx
+        let d = ex + r.pos[at].dx
+        r.pos[at].adv -= d
+        r.pos[at].dx -= d
+    }
+    let (child, parent, rise) = if l.flag & 1 != 0 { (prev, at, ey - oy) } else { (at, prev, oy - ey) }
+    r.turn_leads(child, parent, 0)
+    r.pos[child].lead = parent.to_i64() - child.to_i64()
+    r.pos[child].dy = rise
+    if r.pos[parent].lead == 0 - r.pos[child].lead {
+        r.pos[parent].lead = 0
+        r.pos[parent].dy = 0.0
+    }
+    at + 1
+}
+/// The entry (`side` 0) or the exit (`side` 2) of a glyph in a cursive subtable, 0 when it has none.
+fn Font.cursive_anchor(f: Font, sub: u64, it: Item, side: u64) -> u64 {
+    let d: [u8] = f.data
+    let index = coverage(d, link16(d, sub, sub + 2), it.glyph.to_u64())
+    if index >= be16(d, sub + 4) { 0 } else { link16(d, sub, sub + 6 + index * 4 + side) }
+}
+/// Turns a chain of joined letters round before its glyph `k` follows another one, so that the whole chain goes with it.
+fn Run.turn_leads(mut r: Run, k: u64, parent: u64, depth: u64) {
+    let lead = r.pos[k].lead
+    if lead == 0 || depth > MAX_CHAIN { return }
+    r.pos[k].lead = 0
+    let to = (k.to_i64() + lead).to_u64()
+    if to == parent { return }
+    r.turn_leads(to, parent, depth + 1)
+    r.pos[to].dy = 0.0 - r.pos[k].dy
+    r.pos[to].lead = 0 - lead
+}
+/// Adds the height of the letter that glyph `k` is joined to, after that one has its own.
+fn Run.take_height(mut r: Run, k: u64, depth: u64) {
+    let lead = r.pos[k].lead
+    if lead == 0 || depth > MAX_CHAIN { return }
+    r.pos[k].lead = 0
+    let to = (k.to_i64() + lead).to_u64()
+    r.take_height(to, depth + 1)
+    r.pos[k].dy += r.pos[to].dy
+}
+/// How far a chain of joined letters is followed, as in HarfBuzz.
+priv const MAX_CHAIN: u64 = 64
+
 /// The last glyph before a mark that is not a mark itself.
 fn Run.base_before(r: Run, at: u64) -> u64 {
     for back in 1..at + 1 {

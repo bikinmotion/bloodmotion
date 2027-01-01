@@ -226,6 +226,7 @@ letters-as-the-font-scaler-cuts-them 0.999962
 letters-fade-together 0.999961
 letters-in-frames-and-drawings 0.999334
 letters-in-layers-on-the-move 1.000000
+letters-joined-along-a-slope 1.000000
 letters-measured-on-canvases 0.994228
 letters-of-a-drawing-in-a-layer 0.999971
 letters-on-canvases-by-size 1.000000

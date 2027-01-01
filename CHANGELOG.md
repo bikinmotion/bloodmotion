@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Ruqaa and Nastaliq.** Words in hands that climb along a slope are joined as in Chrome. Their letters lay on one line before, with gaps and edges where they meet, and some Nastaliq letters had the wrong form.
 ## 0.6.0
 
 - **Canvas patterns** now move with partial matrix transforms, including when a pattern is moved after being assigned to a fill or stroke. Previously it could disappear or stay in its old position.
