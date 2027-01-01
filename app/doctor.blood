@@ -1,7 +1,7 @@
 /// `doctor`: is everything there that a render needs?
 namespace kilat.app
 
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.6.0"
 
 struct Fact { name: str, ok: bool, detail: str, hint: str, optional: bool }
 

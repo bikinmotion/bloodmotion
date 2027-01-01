@@ -1,6 +1,6 @@
 # Installs bloodmotion on Windows 10 and 11 (x86-64), for this user:
 #   irm https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.ps1 | iex
-# $env:BLOODMOTION_VERSION = '0.5.0' takes that version, $env:BLOODMOTION_HOME names another folder. Running it again updates.
+# $env:BLOODMOTION_VERSION = '0.6.0' takes that version, $env:BLOODMOTION_HOME names another folder. Running it again updates.
 & {
   $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
   $repo = 'https://github.com/bikinmotion/bloodmotion'

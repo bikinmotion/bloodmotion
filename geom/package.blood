@@ -1,2 +1,2 @@
 /// Paths and affine maps shared by every kilat package.
-Package { name: "kilat.geom", version: "0.5.0", caps: [] }
+Package { name: "kilat.geom", version: "0.6.0", caps: [] }
