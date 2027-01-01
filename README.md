@@ -122,6 +122,7 @@ The film is [`examples/launch-film`](examples/launch-film). Both programs ran on
 | `bloodmotion render film/ --resolution 4k --fps 60` | another size or rate |
 | `bloodmotion render film/ --batch rows.json -o 'out/{name}.mp4'` | one page, many videos, with other texts in each |
 | `bloodmotion check film/ --json` | what is wrong with the page, and what this engine cannot do |
+| `bloodmotion check film/ --snapshots` | save a PNG at each of the first 12 distinct times with a layout error or warning |
 | `bloodmotion snapshot film/ --review` | sheets of stills from every scene and cut |
 | `bloodmotion doctor` | is everything there that a render needs? |
 

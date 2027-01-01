@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body { margin: 0 }
+#route { position: relative; width: 320px; height: 180px; background: #f3f5fa; color: #172f54; font: bold 24px sans-serif }
+.stop { position: absolute; left: 32px; width: 88px; white-space: nowrap; background: #cddbf1; line-height: 36px }
+</style></head>
+<body>
+<div id="route" data-composition-id="m" data-no-timeline data-start="0" data-duration="2" data-width="320" data-height="180">
+  <div class="stop" style="top:36px"><span>San Francisco</span></div>
+  <div class="stop" style="top:108px"><span>Los Angeles</span></div>
+</div>
+<script>addEventListener('hf-seek', e => { document.getElementById('route').style.color = e.detail.time < 1 ? '#172f54' : '#802240' })</script>
+</body></html>
