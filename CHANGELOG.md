@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Arabic with all its marks.** A shadda and a vowel on one letter stand above each other as in Chrome. They lay on top of each other where the text had the vowel first, which is the order most texts have.
+- **Canvas patterns** now move with partial matrix transforms, including when a pattern is moved after being assigned to a fill or stroke. Previously it could disappear or stay in its old position.
 - **Canvas transforms set with a matrix object** now move, scale and rotate drawings like the equivalent six-number calls. The object form could leave the drawing unchanged before.
 
 - **`check` no longer calls text covered that shows.** It reported `text_occluded` for text in a layer with `pointer-events: none` when an element with a `clip-path` was on the page, and for text under a box that `clip-path: inset()` cuts away there.

@@ -43,6 +43,8 @@ canvas-blend 0.999958
 canvas-filters 0.999282
 canvas-lines 1.000000
 canvas-lines-thin 0.999989
+canvas-pattern-transform-dictionary 1.000000
+canvas-pattern-transform-live 1.000000
 canvas-shapes 0.999695
 canvas-source-beyond 1.000000
 canvas-text 0.999386
