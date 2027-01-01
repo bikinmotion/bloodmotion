@@ -440,7 +440,7 @@ HTML and CSS
 - `all: initial` on an inline element sets its line one pixel too high, and `all: revert` also drops the browser's own rules
 - backdrop blur in perspective: its size and its cut edge (0.9915 on a test scene). Blended layers under an overlay of noise come out about one level too dark (0.993)
 - a `from()` on `letter-spacing: .2em` differs when a page jumps straight to a moment, because Chrome's player has run every tween once before
-- letters that trade places in Indic scripts (`indic`)
+- letters that trade places in Indic scripts other than Devanagari, and Devanagari where a vowel sign I follows a halant that the font leaves standing (`indic`)
 - `anchor()` in a margin, `position-try-order`
 - a margin at the top of a column, which Chrome drops. `view-transition-name` does not make a box stack by itself here
 - `text-wrap: pretty` was measured, not read: 5 of 508 paragraphs break elsewhere (`wrap-pretty`)

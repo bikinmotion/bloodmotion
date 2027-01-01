@@ -226,6 +226,10 @@ priv const ISOL: u32 = 16
 priv const FINA: u32 = 32
 priv const MEDI: u32 = 64
 priv const INIT: u32 = 128
+/// And two parts of a Devanagari syllable: the RA that becomes a reph, and the consonants before the last one.
+priv const RPHF: u32 = 256
+priv const HALF: u32 = 512
+priv const DEVANAGARI: u64 = 0x64657632
 
 /// One lookup's turn. `order` is the stage, then the lookup index. `value` picks among alternates.
 @derive(Copy)
@@ -249,11 +253,26 @@ struct Plan {
 }
 
 priv const DEFAULTS: str = "rvrnltraltrmabvmblwmccmploclmarkmkmkrligcaltcligcursdistkernligarclt"
+/// What a syllable of an Indic script is built with, in the order the fonts expect: first the forms of its parts, then what joins them.
+priv const INDIC: str = "nuktakhnrkrfprefblwfabvfpstfvatucjctpresabvsblwspstshaln"
+priv const INDIC_ORDER: str = "nuktakhnrphfrkrfprefblwfabvfhalfpstfvatucjct"
+priv fn indic_stage(name: u64) -> u64 {
+    if name == tag("ccmp") || name == tag("locl") { return 1 }
+    for k in 0..INDIC_ORDER.len() / 4 {
+        if name == tag(INDIC_ORDER[k * 4..k * 4 + 4]) { return k + 2 }
+    }
+    20
+}
 
 /// The features in force: Chrome's defaults, the masked ones of automatic fractions, then the caller's changes.
-priv fn wanted(changes: [Want]) -> Vec<Want> {
+priv fn wanted(script: u64, changes: [Want]) -> Vec<Want> {
     let out: Vec<Want> = []
     for k in 0..DEFAULTS.len() / 4 { out.push(Want { tag: tag(DEFAULTS[k * 4..k * 4 + 4]), value: 1 }) }
+    if script == DEVANAGARI {
+        for k in 0..INDIC.len() / 4 { out.push(Want { tag: tag(INDIC[k * 4..k * 4 + 4]), value: 1 }) }
+        out.push(Want { tag: tag("rphf"), value: 1, mask: RPHF })
+        out.push(Want { tag: tag("half"), value: 1, mask: HALF })
+    }
     out.push(Want { tag: tag("numr"), value: 1, mask: NUMERATOR })
     out.push(Want { tag: tag("dnom"), value: 1, mask: DENOMINATOR })
     out.push(Want { tag: tag("frac"), value: 1, mask: FRACTION })
@@ -269,7 +288,7 @@ priv fn wanted(changes: [Want]) -> Vec<Want> {
 }
 
 fn Font.plan(f: Font, coords: [i32], script: u64, move changes: Vec<Want>) -> Plan {
-    let wants = wanted(changes)
+    let wants = wanted(script, changes)
     let (gsub, subs) = f.picks(.Sub, coords, script, wants)
     let (gpos, places) = f.picks(.Pos, coords, script, wants)
     let kern = tag("kern")
@@ -317,7 +336,7 @@ fn Font.picks(f: Font, side: Side, coords: [i32], script: u64, wants: [Want]) ->
         let feature = swapped(d, swaps, index, link16(d, list, row + 4))
         // Variation alternates apply before anything else sees the glyphs.
         // The forms of Arabic letters come before what joins them, one after the other.
-        let stage: u64 = if name == tag("rvrn") { 0 } else if script != 0x61726162 || side == .Pos { 1 }
+        let stage: u64 = if name == tag("rvrn") { 0 } else if script == DEVANAGARI && side == .Sub { indic_stage(name) } else if script != 0x61726162 || side == .Pos { 1 }
             else if name == tag("ccmp") || name == tag("locl") { 1 } else if name == tag("isol") { 2 } else if name == tag("fina") { 3 } else if name == tag("medi") { 4 } else if name == tag("init") { 5 } else if name == tag("rlig") { 6 } else { 7 }
         for q in 0..fit(d, feature + 4, be16(d, feature + 2), 2) {
             let order = (stage << 16) | be16(d, feature + 4 + q * 2)
