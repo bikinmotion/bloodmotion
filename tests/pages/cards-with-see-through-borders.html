@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:960px;height:360px;overflow:hidden;background:#205080}#root>div{position:absolute;width:86px;height:56px;border-radius:12px}
+.b{border:1px solid rgba(255,255,255,.4)}.g{background:rgba(255,255,255,.12)}.k{backdrop-filter:blur(6px) saturate(1.5)}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="360"></div><script>
+// A round box with a ground and a border one can see through is painted on a layer that is cut to the outer edge, so its corners are weighed twice. Without a ground, or with a full border, they are not.
+const G = 'background:rgba(255,255,255,.12);';
+[['b'], ['b g'], ['b', 'will-change:transform'], ['b g', 'will-change:transform'], ['b k'], ['b g k'], ['g k'], ['k'],
+  ['b k', 'opacity:.7'], ['b g k', 'opacity:.7'], ['k', 'border:2px solid rgba(255,255,255,.4)'], ['g k', 'border:2px solid rgba(255,255,255,.4)'], ['k', 'border:1px solid #fff'], ['g k', 'border:1px solid #fff'], ['b g', 'opacity:.7'], ['b g', 'backdrop-filter:invert(0)'],
+  ['b', 'background:linear-gradient(135deg,rgba(255,255,255,.25),rgba(255,255,255,.02))'], ['g', 'border:3px solid rgba(255,200,0,.5)'], ['g', 'border:9px double rgba(255,255,255,.6)'], ['g', 'border:2px solid;border-color:rgba(255,0,0,.5) rgba(0,255,0,.5)'], ['g', 'border-style:solid;border-width:1px 4px 7px 2px;border-color:rgba(255,255,255,.4)'], ['g', 'border:3px dotted #fff'], ['g', 'border-top:3px solid rgba(255,255,255,.6)'], ['g', 'border-left:4px solid #f80'],
+  ['g', 'border:1.5px solid rgba(255,255,255,.3);margin:.4px 0 0 .7px'], ['b g', 'transform:scale(1.07)'], ['g', 'border:6px ridge rgba(200,120,80,.7)'], ['b g', 'border-radius:99px'], ['b g', 'border-radius:30px 4px'], ['b g', 'box-shadow:0 8px 20px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.5)'], ['b g', 'transform:translate(.3px,.6px)'], ['b g', 'mix-blend-mode:screen'],
+].forEach(([kind, css], i) => { const d = document.createElement('div'); d.className = kind; d.style.cssText = `left:${14 + i % 8 * 118}px;top:${14 + Math.floor(i / 8) * 88}px;${css || ''}`; document.getElementById('root').append(d); });
+window.__timelines = {};
+</script></body></html>

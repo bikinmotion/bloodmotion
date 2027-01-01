@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:900px;height:600px;overflow:hidden;background:#ededef}#root>div{position:absolute;transform-origin:0 0;will-change:transform}i{position:absolute;box-sizing:border-box;border-radius:12px;background:linear-gradient(120deg,#fff,#9b5de5)}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="600"></div><script>
+// A layer is as large as what is painted in it, and a box counts with its shadows as it was laid out. The pattern of a gradient begins in the corner of the layer.
+const shades = ['0 4px 12px rgba(0,0,0,.4)', '0 0 0 1px rgba(0,0,0,.2),0 8px 21px rgba(0,0,0,.3)', '3.5px 2.5px 5px 2px rgba(0,0,0,.4)', 'inset 0 0 9px #333', '0 0 7px -2px #000,inset 0 1px 0 #fff'];
+[[0, 0], [.5, .5], [.3, .7], [.5, 0]].forEach(([dx, dy], y) => shades.forEach((s, x) => {
+  const d = document.createElement('div'), e = document.createElement('i'); d.style.cssText = `left:${30 + x * 176}px;top:${26 + y * 146}px;transform:${y == 3 ? 'scale(.9)' : 'none'}`;
+  e.style.cssText = `left:${dx}px;top:${dy}px;width:${110 + dx}px;height:${80 + dy}px;box-shadow:${s}`; d.append(e); document.getElementById('root').append(d);
+}));
+window.__timelines = {};
+</script></body></html>

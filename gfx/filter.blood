@@ -68,15 +68,15 @@ fn Planner.filtered(mut p: Planner, layer: Layer, inside: [Op], key: u64, mut s:
     // Steps that only change colors need no surface of their own, turned or not.
     let inks = only_inks(layer.filter)
     let .Some(room) = if inks && kilat.geom.Mat.affine(m) && (m.b != 0.0 || m.c != 0.0) { Option<Room>.Some(Room { into: kilat.geom.Mat.id(), back: kilat.geom.Mat.id(), own: m, sx: 1.0, sy: 1.0, flat: true }) } else { Room.of(m, !inks && p.lens.way.leans(layer)) } else { return }
-    let fade = byte_of(clamp01(layer.opacity))
+    let fade = layer.fade()
     let own = mix(key, p.plan.clips[p.clip].key)
     // Chrome fades the backdrop and the content one after the other, not as one picture.
     if layer.backdrop.len() > 0 {
         let veil = veil_of(inside)
-        p.backdrop(layer, room, fade, inside[veil..inside.len()], own, mut s)
+        p.backdrop(layer, room, inside[veil..inside.len()], own, mut s)
     }
-    let grouped = layer.filter.len() == 0 || layer.luma || unbounded(layer.blend)
-    if grouped { p.push(fade, layer.blend, layer.luma, layer.sum, own) }
+    let grouped = layer.filter.len() == 0 || layer.luma || unbounded(layer.blend) || layer.laid && fade < 255
+    if grouped { p.push(fade, layer.blend, layer.luma, layer.sum, layer.laid, own) }
     let fine = (room.flat || kilat.geom.Mat.affine(room.back)) && (grouped || layer.blend == .Over)
     if layer.filter.len() == 0 { p.run(inside, mut s) } else if p.content(layer, room, inside, fine, mut s) is .Some(made) {
         let turned = fine && !room.flat
@@ -96,15 +96,17 @@ fn Planner.content(mut p: Planner, layer: Layer, room: Room, inside: [Op], fine:
     let (rx, ry) = reach_of(nodes, room.sx, room.sy)
     let seen = room.seen(p.room())
     let tiles = p.lens.tiles.within(room, nodes, p.room())
-    let plan = plan_ops(inside, seen.grow(rx, ry), Lens { mat: kilat.geom.Mat.mul(room.into, p.lens.mat), same: false, way: p.lens.way.into(layer), tiles }, 0, mut s)
-    let used = plan.used(0)
+    let plan = plan_ops(inside, seen.grow(rx, ry), Lens { mat: kilat.geom.Mat.mul(room.into, p.lens.mat), same: false, whole: room.flat && (p.lens.same || p.lens.whole), way: p.lens.way.into(layer), tiles }, 0, mut s)
+    let all = plan.sheet(0)
+    let used = spared(plan.used(0).meet(all), all, nodes, room)
+    for i in 0..plan.cmds.len() { plan.cmds[i].area = plan.cmds[i].area.meet(used) }
     let edges = plan.begin(tiles, used)
     let want = if fills(nodes) { seen } else { used.grow(rx, ry).meet(seen) }
     if want.empty() { return .None }
     let turned = fine && !room.flat
     // The same thing may stand upright elsewhere, and that one is kept in 16 bits.
-    let key = mix_area(mix_mat(mix_nodes(mix(plan.key(), if turned { 3 } else if fine { 1 } else { 0 }), nodes, s.pics), room.own), want)
-    if edges { key = mix(mix(key, tiles.dx.to_u32().to_u64()), tiles.dy.to_u32().to_u64()) }
+    let key = mix_area(mix_area(mix_mat(mix_nodes(mix(plan.key(), if turned { 3 } else if fine { 1 } else { 0 }), nodes, s.pics), room.own), want), used)
+    if edges { key = mix(mix(key, tiles.left.to_u32().to_u64()), tiles.top.to_u32().to_u64()) }
     // A turn that stays as it is.
     let flat = if turned { mix_area(mix_mat(mix(key, 2), room.back), p.room()) } else { 0 }
     if turned { if s.keep.find(flat) is .Some(slot) { return .Some((slot, key)) } }
@@ -158,21 +160,20 @@ fn Keep.hold(mut k: Keep, key: u64, move s: Surf) -> u32 {
 priv fn Tiles.within(t: Tiles, room: Room, nodes: [FilterNode], clip: Area) -> Tiles {
     if !t.page { return Tiles {} }
     let (more_x, more_y, soft) = before_of(nodes, room.sx, room.sy)
-    let own = Tiles { page: true, inner: true, more_x, more_y, cut_x: -WIDE, cut_y: -WIDE }
+    let own = Tiles { page: true, inner: true, more: [more_x, more_y], cut: [-WIDE, -WIDE] }
     if !room.flat { return own }
     let (x, y) = (room.back.e.to_i32(), room.back.f.to_i32())
-    if soft { return Tiles { cut_x: clip.x0 - x, cut_y: clip.y0 - y, ..own } }
-    Tiles { x: t.x, y: t.y, dx: t.dx + x, dy: t.dy + y, cut_x: clip.x0 + t.dx, cut_y: clip.y0 + t.dy, ..own }
+    if soft { return Tiles { cut: [clip.x0 - x, clip.y0 - y], ..own } }
+    Tiles { x: t.x, y: t.y, left: t.left + x, top: t.top + y, cut: [clip.x0 + t.left, clip.y0 + t.top], ..own }
 }
 /// Tells the gradients of a plan where its content begins, clipped or not. True when a tile ends within `used`, so that the place on the page matters.
 priv fn Plan.begin(mut p: Plan, tiles: Tiles, used: Area) -> bool {
     if !tiles.inner || p.grads.len() == 0 || used.empty() { return false }
-    let whole = NOWHERE
-    for c in p.cmds { whole = whole.join(p.reach(c.form, c.area)) }
-    for i in 0..p.grads.len() { if p.grads[i].tiles.inner { p.grads[i].tiles.left = whole.x0; p.grads[i].tiles.top = whole.y0 } }
-    let (x, y) = (used.x0 + tiles.dx, used.y0 + tiles.dy)
-    tile_of(x, tiles.x) != tile_of(used.x1 - 1 + tiles.dx, tiles.x) || tile_of(y, tiles.y) != tile_of(used.y1 - 1 + tiles.dy, tiles.y)
-        || whole.x0 + tiles.dx < tile_of(x, tiles.x) * tiles.x - tiles.more_x || whole.y0 + tiles.dy < tile_of(y, tiles.y) * tiles.y - tiles.more_y
+    let whole = p.sheet(0)
+    for i in 0..p.grads.len() { if p.grads[i].tiles.inner { p.grads[i].tiles.first = [whole.x0, whole.y0] } }
+    let (x, y) = (used.x0 + tiles.left, used.y0 + tiles.top)
+    tile_of(x, tiles.x) != tile_of(used.x1 - 1 + tiles.left, tiles.x) || tile_of(y, tiles.y) != tile_of(used.y1 - 1 + tiles.top, tiles.y)
+        || whole.x0 + tiles.left < tile_of(x, tiles.x) * tiles.x - tiles.more[0] || whole.y0 + tiles.top < tile_of(y, tiles.y) * tiles.y - tiles.more[1]
 }
 /// The content of a whole plan.
 fn Plan.key(p: Plan) -> u64 {
@@ -209,23 +210,39 @@ fn veil_of(ops: [Op]) -> u64 {
     ops.len()
 }
 /// Draws the filtered pixels below over themselves. `veil` are the steps of the mask, which cuts them as well.
-fn Planner.backdrop(mut p: Planner, layer: Layer, room: Room, fade: u32, veil: [Op], key: u64, mut s: Store) needs { std.tasks.Tasks } {
-    let sized_box = layer.within.w > 0.0 && layer.within.h > 0.0
+fn Planner.backdrop(mut p: Planner, layer: Layer, room: Room, veil: [Op], key: u64, mut s: Store) needs { std.tasks.Tasks } {
+    let w = layer.within
+    let sized_box = w.w > 0.0 && w.h > 0.0
+    let ends = sized_box && layer.holds[2] > layer.holds[0]
+    let (start, ground, all) = p.below()
+    let (rx, ry) = reach_of(layer.backdrop, room.sx, room.sy)
+    let folds = all
     if sized_box {
-        let form = p.boxed(layer.within, p.lens.of(layer.mat))
+        let m = p.lens.of(layer.mat)
+        if p.lens.same || p.lens.whole { m = pane_at(w, m) }
+        let form = p.pane(w, m, all)
+        let (kx, ky, slack) = lengths(layer, m)
+        let v = whole_pane(w, kx, ky)
+        all = all.meet(if kilat.geom.Mat.affine(m) { pixels_of(v.x, v.y, v.x + v.w, v.y + v.h, m) } else { p.reach(form) })
+        let plate = glass_plate(w, m, kx, ky, all, rx > 0 || ry > 0)
+        all = all.meet(plate.sheet).meet(plate.folds)
+        folds = plate.folds
+        let v = plate.sheet
+        p.clip_to(on_whole(v.x0.to_f32(), v.y0.to_f32(), v.x1.to_f32(), v.y1.to_f32()), false, key)
         p.clip_to(form, false, key)
+        if ends { let form = p.surface_box(layer.holds, m, kx, ky, slack); p.clip_to(form, false, key) }
     }
     let at = p.room()
-    if !at.empty() {
+    // What something around the element cuts off still shines in. Only at the edges of the element and of the surface the ground is mirrored.
+    let near = all.meet(at.grow(rx, ry))
+    if !at.empty() && !near.empty() {
         p.make_masks(mut s)
-        let (start, ground) = p.below()
-        let (rx, ry) = reach_of(layer.backdrop, room.sx, room.sy)
-        let k = mix_area(mix(mix_nodes(mix(22, ground.to_u64()), layer.backdrop, s.pics), std.f32.to_bits(room.sx).to_u64()), at)
-        for i in start.cmd..p.plan.cmds.len() { if !p.plan.cmds[i].area.meet(at).empty() { k = mix_area(mix(k, p.plan.cmds[i].key), p.plan.cmds[i].area) } }
+        let k = mix_area(mix_area(mix_area(mix(mix_nodes(mix(22, ground.to_u64()), layer.backdrop, s.pics), std.f32.to_bits(room.sx).to_u64()), at), near), folds)
+        for i in start.cmd..p.plan.cmds.len() { if !p.plan.cmds[i].area.meet(near).empty() { k = mix_area(mix(k, p.plan.cmds[i].key), p.plan.cmds[i].area) } }
         let slot = if s.keep.find(k) is .Some(slot) { slot } else {
             s.costs.begin()
-            let px = paint_all(p.plan, s, eights(at), start, ground)
-            let source = mirror(px, at, rx, ry)
+            let px = paint_all(p.plan, s, eights(near), start, ground)
+            let source = mirror(px, near, folds, at.grow(rx, ry))
             s.costs.note(s.costs.name("under", layer.backdrop, room, at), at)
             let own = Room { into: kilat.geom.Mat.id(), back: kilat.geom.Mat.id(), own: room.own, sx: room.sx, sy: room.sy, flat: true }
             let done = run_nodes(layer.backdrop, move source, own, at, mut s)
@@ -233,32 +250,99 @@ fn Planner.backdrop(mut p: Planner, layer: Layer, room: Room, fade: u32, veil: [
             s.costs.note(s.costs.name("backdrop", layer.backdrop, room, at), at)
             s.keep.hold(k, move done)
         }
-        if veil.len() > 0 { p.push(255, .Over, false, false, key) }
-        p.put_kept((slot, k), Room.of(kilat.geom.Mat.id(), false) ?? room, false, fade, .Over, key, s)
+        let start = p.plan.cmds.len()
+        if veil.len() > 0 { p.push(255, .Over, false, false, false, key) }
+        p.put_kept((slot, s.keep.slots[slot.to_u64()].key), Room.of(kilat.geom.Mat.id(), false) ?? room, false, 255, .Over, key, s)
+        p.plan.texs[p.plan.texs.len() - 1].rounding = .Pane { fade: clamp01(layer.opacity) }
         if veil.len() > 0 {
+            let cut = p.plan.cmds.len()
             p.run(veil, mut s)
             p.pop()
+            for i in [start, cut] { if p.plan.cmds[i].form is .Push { opacity, luma, sum, end, dims, .. } { p.plan.cmds[i].form = .Push { opacity, luma, sum, end, how: .Glass, dims } } }
         }
     }
-    if sized_box { p.pop() }
+    if ends { p.pop() }
+    if sized_box { p.pop(); p.pop() }
 }
-/// Where the steps of the innermost open layer start, and what they are drawn on.
-fn Planner.below(p: Planner) -> (Start, u32) {
+/// The map for the box of glass. The browser's compositor puts a surface that is only moved and scaled on whole pixels, the last ones before its corner. What is drawn on it keeps its fraction of a pixel,
+/// but the box of the glass does not know of that, so it moves in steps (`PixelAlignmentOffset` in cc).
+fn pane_at(w: RRect, m: kilat.geom.Mat) -> kilat.geom.Mat {
+    if !kilat.geom.Mat.affine(m) || m.b != 0.0 || m.c != 0.0 { return m }
+    let (x, y) = (m.x(w.x, w.y), m.y(w.x, w.y))
+    // A place that is a whole one but for the last bits of a sum counts as whole.
+    kilat.geom.Mat { e: m.e + (std.f32.floor(x + 0.0005) - x), f: m.f + (std.f32.floor(y + 0.0005) - y), ..m }
+}
+/// The form of the box of glass. The browser cuts it in a picture of its own that begins where the glass does, so its curves are worked out from there (`SoftwareRenderer::GetBackdropFilterShader` in viz).
+fn Planner.pane(mut p: Planner, w: RRect, m: kilat.geom.Mat, all: Area) -> Form {
+    let a = all.meet(pixels_of(w.x, w.y, w.x + w.w, w.y + w.h, m))
+    if a.empty() || !kilat.geom.Mat.affine(m) { let form = p.boxed(w, m); return p.in_runs(form, false) }
+    let tiles = std.mem.replace(mut p.lens.tiles, Tiles {})
+    let form = p.boxed(w, kilat.geom.Mat { e: m.e - a.x0.to_f32(), f: m.f - a.y0.to_f32(), ..m })
+    p.lens.tiles = tiles
+    p.plan.carry(p.in_runs(form, false), a.x0, a.y0)
+}
+/// The box of a glass in whole pixels of its surface, `kx` and `ky` of them to a unit, in the space of its map.
+fn whole_pane(w: RRect, kx: f32, ky: f32) -> RRect {
+    let (r, b) = (std.f32.ceil(w.w * kx) / kx, std.f32.ceil(w.h * ky) / ky)
+    RRect { x: w.x, y: w.y, w: r, h: b }
+}
+/// What the compositor works glass out on: the pixels it has for that, and those at whose edges a blur sees the ground reflected.
+struct Plate { sheet: Area, folds: Area }
+/// The pixels lie upright over the glass, but there are as many as the element has around these pixels when they are turned back.
+/// So with something turned some are empty, on the right and below, or there are too few and the glass ends early (`SoftwareRenderer::GetBackdropFilterShader`).
+/// The compositor gives a blur (`blurs`) the element's pixels in their final size, and then makes them larger once more together with the filter, counted from the corner of the element.
+/// So a larger glass mixes with nothing on the right and below, and a smaller one reflects the ground before it ends.
+fn glass_plate(w: RRect, m: kilat.geom.Mat, kx: f32, ky: f32, at: Area, blurs: bool) -> Plate {
+    let plain = Plate { sheet: at, folds: at }
+    let upright = kilat.geom.Mat.affine(m) && m.b == 0.0 && m.c == 0.0
+    let twice = blurs && (std.f32.abs(kx - 1.0) > 0.000001 || std.f32.abs(ky - 1.0) > 0.000001)
+    if at.empty() || upright && !twice { return plain }
+    let .Some(back) = kilat.geom.Mat.invert(m) else { return plain }
+    let c = pixels_of(at.x0.to_f32(), at.y0.to_f32(), at.x1.to_f32(), at.y1.to_f32(), kilat.geom.Mat.mul(kilat.geom.Mat { a: kx, d: ky, e: -w.x * kx, f: -w.y * ky }, back))
+    if c.empty() { return plain }
+    let sheet = if upright { at } else { Area { x1: at.x0 + c.w().to_i32(), y1: at.y0 + c.h().to_i32(), ..at } }
+    if !twice { return Plate { sheet, folds: sheet } }
+    let (dx, dy) = (at.x0 - c.x0, at.y0 - c.y0)
+    let folds = Area { x0: ceil_px(c.x0.to_f32() * kx - 0.001) + dx, y0: ceil_px(c.y0.to_f32() * ky - 0.001) + dy, x1: floor_px(c.x1.to_f32() * kx + 0.001) + dx, y1: floor_px(c.y1.to_f32() * ky + 0.001) + dy }
+    Plate { sheet, folds }
+}
+/// How long a unit is on both axes, from the last digits of the map where those are known, and how far a side in pixels may be off. What stands in perspective is filled at its own size.
+fn lengths(layer: Layer, m: kilat.geom.Mat) -> (f32, f32, f32) {
+    if !kilat.geom.Mat.affine(m) { return (1.0, 1.0, 0.0) }
+    let (x, y, v) = (long(m.a, m.b), long(m.c, m.d), layer.turn)
+    let (u, z) = (long(v[0], v[1]), long(v[2], v[3]))
+    if std.f32.abs(u - x) + std.f32.abs(z - y) < 0.0001 { (u, z, 0.0) } else { (x, y, 0.001) }
+}
+priv fn long(x: f32, y: f32) -> f32 { if y == 0.0 { std.f32.abs(x) } else if x == 0.0 { std.f32.abs(y) } else { let (u, v) = (x.to_f64(), y.to_f64()); std.f64.sqrt(u * u + v * v).to_f32() } }
+/// What the compositor lays down with a surface: whole pixels of that surface, and on the screen those whose middle lies in it (`SoftwareRenderer::DrawRenderPassQuad`, which draws glass without soft edges).
+fn Planner.surface_box(mut p: Planner, h: [f32; 4], m: kilat.geom.Mat, kx: f32, ky: f32, slack: f32) -> Form {
+    p.crisp_box(RRect { x: h[0], y: h[1], w: std.f32.ceil((h[2] - h[0]) * kx - slack) / kx, h: std.f32.ceil((h[3] - h[1]) * ky - slack) / ky }, m)
+}
+/// Where the steps of the innermost open layer start, what they are drawn on, and how far that reaches.
+fn Planner.below(p: Planner) -> (Start, u32, Area) {
     let i = p.open.len()
     while i > 0 {
         i -= 1
-        if p.open[i] is .Layer { cmd, .. } { return (Start { cmd: cmd + 1, depth: p.depth }, 0) }
+        if p.open[i] is .Layer { cmd, back, .. } { return (Start { cmd: cmd + 1, depth: p.depth }, 0, p.plan.clips[back].area) }
     }
-    (FRONT, p.ground)
+    (FRONT, p.ground, p.plan.clips[0].area)
 }
-/// Pixels with their own reflection around them. `px` holds `eights(at)`.
-fn mirror(px: [u8], at: Area, rx: i32, ry: i32) -> Surf {
-    let out = Surf.blank(at.grow(rx, ry), false)
+/// Pixels with their own reflection around them, as far as `want`. `px` holds `eights(at)`. The edges of `all` reflect, and what that has beyond `at` is empty.
+fn mirror(px: [u8], at: Area, all: Area, want: Area) -> Surf {
+    let out = Surf.blank(want, false)
     let from = Sheet { at, stride: eights(at).w() * 4 }
     let to = out.sheet()
-    for y in out.at.y0..out.at.y1 {
-        let v = bounce(y, at.y0, at.y1)
-        for x in out.at.x0..out.at.x1 { std.bytes.store_u32_le(mut out.px.items, to.byte(x, y), std.bytes.load_u32_le(px, from.byte(bounce(x, at.x0, at.x1), v))) }
+    let d = out.px.view_of_mut()
+    for y in to.at.y0..to.at.y1 {
+        let v = bounce(y, all.y0, all.y1)
+        if v < at.y0 || v >= at.y1 { continue }
+        copy_row(mut d, to.byte(at.x0, y), px, from.byte(at.x0, v), at.w())
+        for (a, z) in [(to.at.x0, at.x0), (at.x1, to.at.x1)] {
+            for x in a..z {
+                let u = bounce(x, all.x0, all.x1)
+                if u >= at.x0 && u < at.x1 { std.bytes.store_u32_le_slice(mut d, to.byte(x, y), std.bytes.load_u32_le(px, from.byte(u, v))) }
+            }
+        }
     }
     out.pad = 0
     out
@@ -272,4 +356,20 @@ fn bounce(v: i32, lo: i32, hi: i32) -> i32 {
 
 test "reflections repeat the edge pixel first" {
     assert bounce(-1, 0, 4) == 0 && bounce(-2, 0, 4) == 1 && bounce(4, 0, 4) == 3 && bounce(9, 0, 4) == 1 && bounce(2, 0, 4) == 2
+}
+test "how many pixels turned and scaled glass is worked out on" {
+    let w = RRect { x: 30.0, y: 20.0, w: 81.0, h: 50.0 }
+    let at = Area { x0: 45, y0: 4, x1: 95, y1: 85 }
+    // On its side it has as many pixels as before it was turned: some stay empty on the right, and there are too few below.
+    let side = glass_plate(w, kilat.geom.Mat { a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: 95.0, f: -26.0 }, 1.0, 1.0, at, true)
+    assert side.sheet == Area { x0: 45, y0: 4, x1: 126, y1: 54 } && side.folds == side.sheet
+    let box = Area { x0: 30, y0: 20, x1: 111, y1: 70 }
+    let still = glass_plate(w, kilat.geom.Mat {}, 1.0, 1.0, box, true)
+    assert still.sheet == box && still.folds == box
+    // A blur counts a scale twice, any other filter once.
+    let big = kilat.geom.Mat { a: 1.5, d: 1.5, e: -15.0, f: -10.0 }
+    let grown = Area { x0: 30, y0: 20, x1: 152, y1: 95 }
+    let blur = glass_plate(w, big, 1.5, 1.5, grown, true)
+    assert blur.sheet == grown && blur.folds == Area { x0: 30, y0: 20, x1: 213, y1: 132 }
+    assert glass_plate(w, big, 1.5, 1.5, grown, false).folds == grown
 }

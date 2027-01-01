@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0}#root{position:relative;width:720px;height:470px;overflow:hidden;background:#fff;color:#123}
+.b{position:absolute;overflow:hidden;width:20px;height:16px}.b i{position:absolute;inset:-20px;background:#123}.s{position:absolute;width:20px;height:16px;background:#123}.r{background:none;border:3px solid;box-sizing:border-box}
+svg{position:absolute;left:0;top:0}canvas{position:absolute;width:20px;height:16px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="720" data-height="470"></div>
+<script>
+// Upright boxes at fractions of a pixel, a kind per row and a fraction per column. Chrome gives their sides three kinds of soft edges:
+// a box that is drawn as one has exact ones, a path that is a box only while it is small, and a clip goes by quarters of a row, or by whole pixels when all four sides are near one.
+const F = [0, .05, .12, .13, .2, .3, .37, .4, .5, .6, .7, .8, .88, .95], root = document.getElementById('root'), svg = [];
+const put = (html, x, y, css) => root.insertAdjacentHTML('beforeend', `<div style="left:${x}px;top:${y}px;${css}" ${html}</div>`);
+const at = v => v.toFixed(3), draw = (x, y, go) => { const c = document.createElement('canvas'); c.width = 20; c.height = 16; c.style.left = x + 'px'; c.style.top = y + 'px'; root.append(c); const g = c.getContext('2d'); g.fillStyle = g.strokeStyle = '#123'; go(g); };
+const rows = [
+  (x, y, f) => put('class="s">', x, y, `transform:translate(${f}px,${f}px)`),
+  (x, y, f) => put('class="s r">', x, y, `transform:translate(${f}px,${f}px)`),
+  (x, y, f) => put('class="b"><i></i>', x, y, `transform:translate(${f}px,${f}px)`),
+  (x, y, f) => put('class="b"><i></i>', x, y, `transform:translate(${f}px,0)`),
+  (x, y, f) => put(`class="b"><div class="b" style="left:3px;top:2px;width:14px;height:11px;transform:translate(${at((f + .6) % 1)}px,${at((f + .6) % 1)}px)"><i></i></div>`, x, y, 'transform:translate(.4px,.4px)'),
+  (x, y, f) => put('class="s">', x, y, `clip-path:inset(${f}px ${at(4 - f)}px ${at(4 - f)}px ${f}px)`),
+  (x, y, f) => svg.push(`<clipPath id="c${x}"><rect x="${at(x + f)}" y="${at(y + f)}" width="18" height="14"/></clipPath><path d="M${x - 4} ${y - 4}h40v24h-40z" clip-path="url(#c${x})"/>`),
+  (x, y, f) => svg.push(`<rect x="${at(x + f)}" y="${at(y + f)}" width="18" height="14"/>`),
+  (x, y, f) => svg.push(`<rect x="${at(x + 1 + f)}" y="${at(y + 1 + f)}" width="16" height="12" fill="none" stroke="#123"/>`),
+  (x, y, f) => svg.push(`<rect x="${at(x + 2 + f)}" y="${at(y + 2 + f)}" width="15" height="11" fill="none" stroke="#123" stroke-width="2.4"/>`),
+  (x, y, f) => svg.push(`<rect x="${at(x + 1 + f)}" y="${at(y + 1 + f)}" width="16" height="12" fill="none" stroke="#123" stroke-width=".6"/>`),
+  (x, y, f) => svg.push(`<polygon points="${at(x + f)},${at(y + f)} ${at(x + 18 + f)},${at(y + f)} ${at(x + 18 + f)},${at(y + 14 + f)} ${at(x + f)},${at(y + 14 + f)}"/>`),
+  (x, y, f) => svg.push(`<path d="M${at(x + f)} ${at(y + 4 + f)}H${at(x + 40 + f)}" stroke="#123" stroke-width="3"/><path d="M${at(x + f)} ${at(y + 11 + f)}H${at(x + 14 + f)}" stroke="#123" stroke-width="3"/>`),
+  (x, y, f) => draw(x, y, g => { g.beginPath(); g.rect(1 + f, 1 + f, 12, 11); g.fill(); g.fillRect(15 + f, 1 + f, 2.3, 11.4); }),
+  (x, y, f) => draw(x, y, g => { g.lineWidth = 2.2; g.strokeRect(2 + f, 2 + f, 13, 9); g.lineWidth = .7; g.strokeRect(5 + f, 5 + f, 6, 3); }),
+  (x, y, f) => draw(x, y, g => { g.beginPath(); g.moveTo(8 + f, 1 + f); g.lineTo(16 + f, 1 + f); g.lineTo(16 + f, 12 + f); g.lineTo(1 + f, 12 + f); g.lineTo(1 + f, 1 + f); g.fill(); }),
+];
+rows.forEach((go, r) => F.forEach((f, k) => go(10 + k * 50, 8 + r * 29, f)));
+root.insertAdjacentHTML('beforeend', `<svg width="720" height="470" fill="#123">${svg.join('')}</svg>`);
+window.__timelines = {};
+</script></body></html>

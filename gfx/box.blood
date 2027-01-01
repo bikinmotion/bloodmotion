@@ -1,0 +1,221 @@
+/// The coverage of upright boxes. Skia finds it in three ways, and each of them rounds the sides in its own.
+namespace kilat.gfx
+
+/// What an upright box is drawn as, which decides how its sides cut pixels.
+@derive(Copy, Eq)
+enum Edging {
+    /// A box. Its sides lie on 1/256 of a pixel (`SkScan::AntiFillRect`).
+    Drawn
+    /// A path around a small one: the share of each pixel, cut to a byte, where nearly nothing is nothing and nearly all is all (`blitFatAntiRect`).
+    Small
+    /// Any other path, and a clip: the walk over the edges, with rows in quarters of a pixel (`aaa_walk_convex_edges`). `thin` for what is small, but less than three pixels wide.
+    Walked { thin: bool }
+}
+
+/// The left, top, right and bottom of a shape that is one upright box, like many an I or a dash.
+fn bar_of(list: [Mono]) -> Option<(f32, f32, f32, f32)> {
+    let sides: u64 = 0
+    let flat = false
+    let (x0, y0, x1, y1) = (FAR, FAR, -FAR, -FAR)
+    for m in list {
+        if m.a.x == m.b.x && m.a.y == m.b.y { continue }
+        let level = m.a.y == m.b.y
+        if m.n != 1 || (!level && m.a.x != m.b.x) || sides == 4 || (sides > 0 && level == flat) { return .None }
+        sides += 1
+        flat = level
+        x0 = std.f32.min(x0, m.a.x); y0 = std.f32.min(y0, m.a.y); x1 = std.f32.max(x1, m.a.x); y1 = std.f32.max(y1, m.a.y)
+    }
+    if sides == 4 { .Some((x0, y0, x1, y1)) } else { .None }
+}
+
+/// Whether Skia adds a path of this size up in a mask: 32 pixels wide and 1024 in all, in rows of whole fours.
+fn in_mask(a: Area) -> bool { a.w() <= 32 && (a.w() + 3) / 4 * 4 * a.h() <= 1024 }
+/// A path around an upright box.
+fn pathed_box(x0: f32, y0: f32, x1: f32, y1: f32) -> Form {
+    let a = Area { x0: floor_px(x0), y0: floor_px(y0), x1: ceil_px(x1), y1: ceil_px(y1) }
+    if in_mask(a) && a.w() >= 3 { .Box { x0, y0, x1, y1, side: .Small } } else { walked_box(x0, y0, x1, y1, in_mask(a)) }
+}
+fn walked_box(x0: f32, y0: f32, x1: f32, y1: f32, thin: bool) -> Form { .Box { x0: cut256(x0), y0: by_quarter(y0), x1: cut256(x1), y1: by_quarter(y1), side: .Walked { thin } } }
+/// A box that clips. With all sides within an eighth of whole pixels Skia cuts there, unless a soft clip is around it.
+fn clip_box(f: Form, soft: bool) -> Form {
+    let .Box { x0, y0, x1, y1, .. } = f else { return f }
+    if !soft && near_px(x0) && near_px(y0) && near_px(x1) && near_px(y1) { on_whole(x0, y0, x1, y1) } else { walked_box(x0, y0, x1, y1, false) }
+}
+/// The box moved to the nearest whole pixels.
+fn on_whole(x0: f32, y0: f32, x1: f32, y1: f32) -> Form { .Box { x0: std.f32.floor(x0 + 0.5), y0: std.f32.floor(y0 + 0.5), x1: std.f32.floor(x1 + 0.5), y1: std.f32.floor(y1 + 0.5) } }
+priv fn near_px(v: f32) -> bool { v + 0.125 - std.f32.floor(v + 0.125) < 0.25 }
+priv fn cut256(v: f32) -> f32 { let u = v * 256.0; (if u < 0.0 { std.f32.ceil(u) } else { std.f32.floor(u) }) / 256.0 }
+priv fn by_quarter(v: f32) -> f32 { std.f32.floor(cut256(v) * 4.0 + 0.5) / 4.0 }
+
+/// How much of the pixel [i, i + 1) lies in [l, r).
+fn overlap(i: i32, l: f32, r: f32) -> f32 { clamp01(std.f32.min(r, (i + 1).to_f32()) - std.f32.max(l, i.to_f32())) }
+
+/// Fills `c` with the coverage of an upright box over `at`.
+fn scan_box(x0: f32, y0: f32, x1: f32, y1: f32, side: Edging, at: Area, mut c: Cover) {
+    if side == .Drawn {
+        scan_drawn(near8(x0), near8(y0), near8(x1), near8(y1), at, mut c)
+        return
+    }
+    c.reset(at)
+    let (l, r) = (floor_px(x0), ceil_px(x1))
+    let (first, last) = (overlap(l, x0, x1), overlap(r - 1, x0, x1))
+    for y in at.y0..at.y1 {
+        c.start_row()
+        let v = overlap(y, y0, y1)
+        if v <= 0.0 || l >= r { continue }
+        let snaps = side == .Small || (v < 1.0 && side == Edging.Walked { thin: false })
+        c.add_row(l, r, lit_part(first * v, side, snaps), lit_part(v, side, snaps), lit_part(last * v, side, snaps))
+    }
+}
+priv fn lit_part(v: f32, side: Edging, snaps: bool) -> u32 {
+    let a = if side == .Small { (v * 255.0).to_u32() } else { byte_of(v) }
+    if !snaps { a } else if a > 247 { 255 } else if a < 8 { 0 } else { a }
+}
+/// The same for sides in 1/256 of a pixel. A row or a column that holds all of the box is one step fainter.
+fn scan_drawn(l: i32, t: i32, r: i32, b: i32, at: Area, mut c: Cover) {
+    c.reset(at)
+    let (x0, x1) = (l >> 8, (r + 255) >> 8)
+    let (y0, y1) = (t >> 8, (b + 255) >> 8)
+    let (first, last) = (if x1 - x0 == 1 { r - l } else { 256 - (l & 255) }, if r & 255 == 0 { 256 } else { r & 255 })
+    for y in at.y0..at.y1 {
+        c.start_row()
+        if l >= r || t >= b || y < y0 || y >= y1 { continue }
+        let v = if y1 - y0 == 1 { b - t - 1 } else if y == y0 { 256 - (t & 255) } else if y == y1 - 1 && b & 255 != 0 { b & 255 } else { 256 }
+        if v < 256 { c.add_row(x0, x1, (v * first >> 8).to_u32(), v.to_u32(), (v * last >> 8).to_u32()) }
+        else { c.add_row(x0, x1, if x1 - x0 == 1 { (first - 1).to_u32() } else { std.num.min(first, 255).to_u32() }, 255, std.num.min(last, 255).to_u32()) }
+    }
+}
+
+/// The stroke that runs along the box `r`, `w` wide (`SkScan::AntiFrameRect`).
+fn framed(r: RRect, w: f32, m: kilat.geom.Mat) -> Form {
+    let .Box { x0, y0, x1, y1, .. } = box_form(r, m) else { return .Whole }
+    let (wx, wy) = (std.f32.abs((m.a + m.c) * w), std.f32.abs((m.b + m.d) * w))
+    let (x, y) = (wx / 2.0, wy / 2.0)
+    let o = [in256(x0 - x), in256(y0 - y), in256(x1 + x), in256(y1 + y)]
+    let i = [in256(x0 + x), in256(y0 + y), in256(x1 - x), in256(y1 - y)]
+    if wx < 1.0 || wy < 1.0 {
+        for k in 0..2u64 {
+            // A line within one pixel begins at its edge.
+            if o[k] >> 8 == i[k] >> 8 { i[k] -= o[k] & 255; o[k] -= o[k] & 255 }
+            if o[k + 2] >> 8 == i[k + 2] >> 8 { o[k + 2] -= i[k + 2] & 255; i[k + 2] -= i[k + 2] & 255 }
+        }
+    }
+    .Frame { outer: o, inner: i }
+}
+priv fn in256(v: f32) -> i32 { (std.f32.clamp(v, -FAR, FAR) * 256.0).to_i32() }
+/// Fills `c` with the stroke of a box. The outer sides are those of a box, the inner ones are rounded the other way.
+fn scan_frame(o: [i32; 4], i: [i32; 4], at: Area, mut c: Cover) {
+    let hollow = i[0] < i[2] && i[1] < i[3]
+    let (a, b) = (i[0] >> 8, (i[2] + 255) >> 8)
+    let (top, low) = (i[1] >> 8, (i[3] + 255) >> 8)
+    c.reset(at)
+    let (x0, x1) = (o[0] >> 8, (o[2] + 255) >> 8)
+    let (y0, y1) = (o[1] >> 8, (o[3] + 255) >> 8)
+    let (first, last) = (if x1 - x0 == 1 { o[2] - o[0] } else { 256 - (o[0] & 255) }, if o[2] & 255 == 0 { 256 } else { o[2] & 255 })
+    for y in at.y0..at.y1 {
+        c.start_row()
+        if y < y0 || y >= y1 { continue }
+        let v = if y1 - y0 == 1 { o[3] - o[1] - 1 } else if y == y0 { 256 - (o[1] & 255) } else if y == y1 - 1 && o[3] & 255 != 0 { o[3] & 255 } else { 256 }
+        if v < 256 { c.add_row(x0, x1, (v * first >> 8).to_u32(), v.to_u32(), (v * last >> 8).to_u32()); continue }
+        let (f, e) = (if x1 - x0 == 1 { (first - 1).to_u32() } else { std.num.min(first, 255).to_u32() }, std.num.min(last, 255).to_u32())
+        if !hollow || y < top || y >= low { c.add_row(x0, x1, f, 255, e); continue }
+        if a > x0 { c.add_row(x0, a, f, 255, 255) }
+        // The share of the row that lies outside the inner box.
+        let h = if low - top == 1 { 256 - (i[3] - i[1]) } else if y == top { i[1] & 255 } else if y == low - 1 && i[3] & 255 != 0 { 255 - (i[3] & 255) } else { 0 }
+        let (l, r) = (i[0] & 255, if i[2] & 255 == 0 { 0 } else { 255 - (i[2] & 255) })
+        // Skia mixes in the inside of a hole one pixel wide where it means the outside.
+        let one = if h == 0 { either(l, r) } else { either(h, std.num.min(i[2] - i[0], 255)) }
+        c.add_row(a, b, if b - a == 1 { one } else { either(h, l) }, h.to_u32(), either(h, r))
+        if x1 > b { c.add_row(b, x1, if x1 - b == 1 { e } else { 255 }, 255, e) }
+    }
+}
+/// 1 - (1 - a) * (1 - b)
+priv fn either(a: i32, b: i32) -> u32 { let k = a * b + 128; (a + b - ((k + (k >> 8)) >> 8)).to_u32() }
+/// One row of a box over the columns `l..r`: its first pixel, those between and its last one.
+fn Cover.add_row(mut c: Cover, l: i32, r: i32, first: u32, mid: u32, last: u32) {
+    let (from, to) = (c.at.x0, c.at.x1)
+    if l >= from { c.add(l, std.num.min(l + 1, to), first) }
+    if r - l < 2 { return }
+    c.add(std.num.max(l + 1, from), std.num.min(r - 1, to), mid)
+    if r - 1 >= from { c.add(r - 1, std.num.min(r, to), last) }
+}
+
+fn test_box(f: Form, x: i32, y: i32) -> u32 {
+    let c = Cover.new()
+    let at = Area { x0: 0, y0: 0, x1: 60, y1: 60 }
+    if f is .Box { x0, y0, x1, y1, side } { scan_box(x0, y0, x1, y1, side, at, mut c) }
+    if f is .Frame { outer, inner } { scan_frame(outer, inner, at, mut c) }
+    test_at(c, x, y)
+}
+// The numbers are those of Chrome 158.
+test "the sides of a box, of a path around it and of a clip are rounded in three ways" {
+    let drawn = Form.Box { x0: 4.3125, y0: 4.15625, x1: 44.3125, y1: 34.15625 }
+    assert test_box(drawn, 4, 20) == 176 && test_box(drawn, 44, 20) == 80 && test_box(drawn, 20, 4) == 216 && test_box(drawn, 20, 34) == 40 && test_box(drawn, 4, 4) == 148 && test_box(drawn, 20, 20) == 255
+    let path = pathed_box(4.3125, 4.15625, 44.3125, 34.15625)
+    assert test_box(path, 4, 20) == 175 && test_box(path, 44, 20) == 80 && test_box(path, 20, 4) == 191 && test_box(path, 20, 34) == 64
+    let small = pathed_box(4.3125, 4.03125, 24.3125, 34.03125)
+    assert test_box(small, 4, 20) == 175 && test_box(small, 24, 20) == 79 && test_box(small, 10, 4) == 247 && test_box(small, 10, 34) == 0
+    // An eighth of a pixel is near enough for a clip, but not next to a soft one.
+    assert clip_box(Form.Box { x0: 4.0625, y0: 3.9, x1: 44.0625, y1: 34.1 }, false) == Form.Box { x0: 4.0, y0: 4.0, x1: 44.0, y1: 34.0 }
+    assert clip_box(Form.Box { x0: 4.0625, y0: 4.0, x1: 44.0625, y1: 34.0 }, true) == walked_box(4.0625, 4.0, 44.0625, 34.0, false)
+    assert clip_box(Form.Box { x0: 4.125, y0: 4.0, x1: 44.0625, y1: 34.0 }, false) == walked_box(4.125, 4.0, 44.0625, 34.0, false)
+}
+test "the inner sides of a border are rounded the other way" {
+    let line = framed(RRect { x: 1.5, y: 1.5, w: 37.0, h: 27.0 }, 3.0, kilat.geom.Mat.shift(4.3125, 4.15625))
+    assert test_box(line, 4, 20) == 176 && test_box(line, 6, 20) == 255 && test_box(line, 7, 20) == 80 && test_box(line, 8, 20) == 0
+    assert test_box(line, 41, 20) == 175 && test_box(line, 43, 20) == 255 && test_box(line, 44, 20) == 80
+    assert test_box(line, 20, 4) == 216 && test_box(line, 20, 7) == 40 && test_box(line, 20, 31) == 215 && test_box(line, 20, 34) == 40
+    assert test_box(line, 4, 4) == 148 && test_box(line, 44, 4) == 67 && test_box(line, 4, 34) == 27 && test_box(line, 44, 34) == 12
+    assert test_box(line, 7, 7) == 107 && test_box(line, 41, 7) == 188 && test_box(line, 7, 31) == 228 && test_box(line, 41, 31) == 242
+    // A line that lies within one pixel begins at its edge.
+    let thin = framed(RRect { x: 0.5, y: 0.5, w: 39.0, h: 29.0 }, 1.0, kilat.geom.Mat { a: 0.5, d: 0.5, e: 4.3125, f: 4.15625, ..kilat.geom.Mat.id() })
+    assert test_box(thin, 4, 10) == 128 && test_box(thin, 5, 10) == 0 && test_box(thin, 10, 4) == 128 && test_box(thin, 4, 4) == 192
+}
+fn test_row(c: Cover, y: i32, want: [u32]) -> bool {
+    for x in 0..want.len() { if test_at(c, c.at.x0 + x.to_i32(), y) != want[x] { return false } }
+    true
+}
+test "small boxes and thin lines around them" {
+    let at = Area { x0: 0, y0: 0, x1: 12, y1: 12 }
+    let c = Cover.new()
+    // What Chrome answers for fillRect(1.25, 1.4, 5.5, 3.3) and fillRect(1.25, 1.4, .3, .3).
+    scan_box(1.25, 1.4, 6.75, 4.7, .Drawn, at, mut c)
+    assert test_row(c, 0, [0, 0, 0, 0, 0, 0, 0, 0]) && test_row(c, 1, [0, 115, 154, 154, 154, 154, 115, 0])
+    assert test_row(c, 2, [0, 192, 255, 255, 255, 255, 192, 0]) && test_row(c, 4, [0, 134, 179, 179, 179, 179, 134, 0])
+    scan_box(1.25, 1.4, 1.55, 1.7, .Drawn, at, mut c)
+    assert test_row(c, 1, [0, 22, 0, 0]) && test_row(c, 2, [0, 0, 0, 0])
+    // Chrome's strokeRect(3, 3, 6.3, 5.6) with a line of .2.
+    let .Frame { outer, inner } = framed(RRect { x: 3.0, y: 3.0, w: 6.3, h: 5.6 }, 0.2, kilat.geom.Mat.id()) else { assert false; return }
+    scan_frame(outer, inner, at, mut c)
+    assert test_row(c, 1, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) && test_row(c, 2, [0, 0, 2, 26, 26, 26, 26, 26, 26, 5, 0])
+    assert test_row(c, 3, [0, 0, 26, 48, 25, 25, 25, 25, 25, 51, 0]) && test_row(c, 4, [0, 0, 26, 25, 0, 0, 0, 0, 0, 51, 0])
+    assert test_row(c, 8, [0, 0, 5, 51, 51, 51, 51, 51, 51, 10, 0]) && test_row(c, 9, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    // A little further down, the upper line lies in the lower of its two rows as a whole.
+    let .Frame { outer: a, inner: h } = framed(RRect { x: 3.0, y: 3.12, w: 6.3, h: 5.6 }, 0.2, kilat.geom.Mat.id()) else { assert false; return }
+    scan_frame(a, h, at, mut c)
+    assert test_row(c, 2, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) && test_row(c, 3, [0, 0, 26, 71, 51, 51, 51, 51, 51, 51, 0])
+}
+test "next to nothing at the corner of a large path is nothing" {
+    let path = walked_box(2.0, 0.5, 42.05, 3.0, true)
+    assert test_box(path, 42, 0) == 6 && test_box(path, 42, 1) == 12
+    let large = walked_box(2.0, 0.5, 42.05, 3.0, false)
+    assert test_box(large, 42, 0) == 0 && test_box(large, 42, 1) == 12 && test_box(large, 20, 0) == 128
+}
+test "a box that fits into one row or one column" {
+    let low = Form.Box { x0: 4.0, y0: 4.0, x1: 44.0, y1: 4.4 }
+    assert test_box(low, 20, 4) == 101 && test_box(low, 20, 5) == 0
+    let slim = Form.Box { x0: 4.0, y0: 4.0, x1: 4.4, y1: 24.0 }
+    assert test_box(slim, 4, 10) == 101 && test_box(slim, 5, 10) == 0
+    let bar = pathed_box(12.0, 2.0, 13.3, 22.0)
+    assert test_box(bar, 12, 10) == 255 && test_box(bar, 13, 10) == 76
+}
+test "a box is the same in any region" {
+    for f in [Form.Box { x0: 4.3125, y0: 4.15625, x1: 44.3125, y1: 34.15625 }, pathed_box(4.3125, 4.15625, 44.3125, 34.15625), pathed_box(4.3125, 4.15625, 24.3125, 24.15625)] {
+        let .Box { x0, y0, x1, y1, side } = f else { continue }
+        for at in [Area { x0: 0, y0: 0, x1: 8, y1: 8 }, Area { x0: 5, y0: 5, x1: 24, y1: 24 }, Area { x0: 24, y0: 24, x1: 45, y1: 40 }, Area { x0: 44, y0: 4, x1: 45, y1: 5 }] {
+            let c = Cover.new()
+            scan_box(x0, y0, x1, y1, side, at, mut c)
+            for y in at.y0..at.y1 { for x in at.x0..at.x1 { assert test_at(c, x, y) == test_box(f, x, y) } }
+        }
+    }
+}

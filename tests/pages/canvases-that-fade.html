@@ -1,0 +1,13 @@
+<!-- A canvas has a layer of its own, and so has what lies over it. The compositor fades those, and cuts their opacity to a byte where painting rounds it. Nothing here moves or says it will. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:640px;height:440px;overflow:hidden;background:#30343c}
+.r{position:absolute;left:0;width:640px;height:50px}.r>*{position:absolute;top:4px;width:50px;height:42px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="640" data-height="440"></div><script>
+const O = [.1, .3, .35, .5, .66, .7, .9, .9958, .9995, 1], root = document.getElementById('root');
+const tones = [[0,0,0],[1,1,1],[2,2,2],[5,6,7],[10,20,30],[40,50,60],[64,64,64],[90,80,70],[100,110,120],[127,128,129],[150,140,130],[160,170,180],[200,190,180],[220,230,240],[254,254,254],[255,255,255],[255,0,0],[0,255,0],[0,0,255],[20,0,250],[0,60,200],[180,0,80],[3,200,100],[250,240,5],[12,12,200]];
+const canvas = () => { const c = document.createElement('canvas'); c.width = 50; c.height = 42; const x = c.getContext('2d'); tones.forEach((t, i) => { x.fillStyle = `rgb(${t})`; x.fillRect(i % 5 * 10, Math.floor(i / 5) * 9, 10, 9); }); return c; };
+const box = () => { const d = document.createElement('div'); tones.forEach((t, i) => { const e = document.createElement('i'); e.style.cssText = `position:absolute;left:${i % 5 * 10}px;top:${Math.floor(i / 5) * 9}px;width:10px;height:9px;background:rgb(${t})`; d.append(e); }); return d; };
+const over = () => { const d = document.createElement('div'), c = canvas(), e = box(); e.style.cssText = 'position:absolute;left:12px;top:6px;width:30px;height:30px;overflow:hidden'; d.append(c, e); return d; };
+const rows = [[box, ''], [canvas, ''], [canvas, 'filter:blur(0.01px)'], [canvas, 'filter:saturate(.5)'], [canvas, 'mix-blend-mode:multiply'], [over, ''], [over, 'filter:blur(0.01px)'], [box, '']];
+rows.forEach(([make, css], y) => { const r = document.createElement('div'); r.className = 'r'; r.style.top = 5 + y * 54 + 'px'; O.forEach((o, x) => { const d = make(); d.style.cssText = `left:${5 + x * 63}px;opacity:${o};${css}`; r.append(d); }); root.append(r); });
+window.__timelines = {};
+</script></body></html>

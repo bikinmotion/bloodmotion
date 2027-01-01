@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:1000px;height:512px;overflow:hidden;background:#fff}#under{position:absolute;inset:0;background:#e8e4d8;will-change:transform}#root>div+div{position:absolute;width:80px;height:46px}p{position:absolute;margin:0;inset:0;background:#c33}i{position:absolute;left:12px;top:8px;width:34px;height:22px;background:#36c}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="1000" data-height="512"><div id="under"></div></div><script>
+// Cards over something that has a layer: each is a picture laid down turned, scaled or in depth. An upright one in perspective is mixed between the pixels too, and so are its sides.
+const kinds = [['', '<p></p><i></i>'], ['overflow:hidden', '<p></p>'], ['overflow:hidden', '<p></p><i></i>'], ['opacity:.6', '<p></p><i></i>'], ['opacity:.6', '<p></p><i style="will-change:transform"></i>'], ['overflow:hidden', '<p></p><i style="will-change:transform"></i>']];
+const turns = ['rotate(3deg) scale(1.2)', 'rotate(-8deg)', 'rotate(12deg) scale(.9)', 'perspective(400px) translateZ(80px)', 'perspective(400px) translateZ(-100px)', 'rotateY(40deg)', 'rotate(5deg) rotateY(30deg)', 'skewX(9deg)'];
+kinds.forEach(([css, inner], y) => turns.forEach((turn, x) => { const d = document.createElement('div'); d.style.cssText = `left:${22 + Math.floor(x / 2) * 256 + x % 2 * 118}px;top:${18 + Math.floor(y / 3) * 256 + y % 3 * 82}px;transform:${turn};${css}`; d.innerHTML = inner; document.getElementById('root').append(d); }));
+window.__timelines = {};
+</script></body></html>

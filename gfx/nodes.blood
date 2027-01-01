@@ -85,8 +85,6 @@ fn still_keys(nodes: [FilterNode], room: Room, wide: Area, pics: [Pic]) -> Vec<u
     }
     keys
 }
-/// Chrome rounds a shift of less than a pixel to whole pixels, and keeps the fraction of a longer one.
-fn short_step(v: f32) -> f32 { if std.f32.abs(v) < 1.0 { std.f32.floor(v + 0.5) } else { v } }
 
 /// Is a node worth keeping?
 fn FilterOp.heavy(o: FilterOp) -> bool { match o { .Flood { .. } => false, .Image { .. } => false, .Offset { .. } => false, _ => true } }
@@ -158,15 +156,23 @@ fn look_up(lut: [u8], mut o: [u8]) {
 }
 @inline(always) fn blend_k(a: simd<f32, 8>, b: simd<f32, 8>, k1: f32, k2: f32, k3: f32, k4: f32) -> simd<f32, 8> { unit8(a * b * f8(k1) + a * f8(k2) + b * f8(k3) + f8(k4)) }
 
-/// The edge a moved surface leaves behind: pixels to add before and after, and how much of the first and the last one is covered. `d` is the distance, `f` what whole pixels leave of it.
+/// The edge a moved surface leaves behind: pixels to add before and after, and how much of the first and the last one is covered, as a byte of alpha. `d` is the distance, `f` what whole pixels leave of it.
 @derive(Copy, Eq)
 struct Behind { before: i32, after: i32, first: f32, last: f32 }
 fn Behind.of(d: f32, f: f32) -> Behind {
     let none = Behind { before: 0, after: 0, first: 1.0, last: 1.0 }
     if std.f32.abs(f) < 0.002 { return none }
-    if d > 0.0 { return if f > 0.0 { Behind { first: 1.0 - f, ..none } } else { Behind { before: 1, first: -f, ..none } } }
-    if f < 0.0 { Behind { last: 1.0 + f, ..none } } else { Behind { after: 1, last: f, ..none } }
+    if d > 0.0 { return if f > 0.0 { Behind { first: covered(1.0 - f), ..none } } else { Behind { before: 1, first: covered(-f), ..none } } }
+    if f < 0.0 { Behind { last: covered(1.0 + f), ..none } } else { Behind { after: 1, last: covered(f), ..none } }
 }
+/// How many pixels more than its own the moved surface touches, before and after.
+fn Behind.touches(b: Behind) -> (i32, i32) { if b.first < 1.0 { (b.before, 1 - b.before) } else if b.last < 1.0 { (1 - b.after, b.after) } else { (0, 0) } }
+fn touched(own: Area, x: Behind, y: Behind) -> Area {
+    let ((l, r), (t, b)) = (x.touches(), y.touches())
+    Area { x0: own.x0 - l, y0: own.y0 - t, x1: own.x1 + r, y1: own.y1 + b }
+}
+/// A part of a pixel in 256ths, of which the last one does not fit into a byte.
+priv fn covered(v: f32) -> f32 { std.f32.min(std.f32.floor(v * 256.0 + 0.5), 255.0) / 255.0 }
 /// A distance as whole pixels, and what is left as the share of the pixel here, left, above and above left out of 65536.
 fn slide_of(dx: f32, dy: f32) -> (i32, i32, [u32; 4]) {
     let (ix, iy) = (floor_px(dx + 0.002), floor_px(dy + 0.002))

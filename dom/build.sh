@@ -3,8 +3,9 @@
 cd "$(dirname "$0")"
 python3 -I -X utf8 - <<'P'
 import json
+chrome = json.load(open('chrome.json')); listed, first, passed = (chrome.pop(k) for k in ('listed', 'first', 'passed'))
 esc = lambda t: t.replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '')
-open('prelude.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from prelude.js.\npub const PRELUDE: str = "' + esc(open('prelude.js').read()) + '"\n\n/// Made by build.sh from web.sh.\npub const FETCH: str = "' + esc(open('web.sh').read()) + '"\n\n/// Made by build.sh from chrome.json: the names of all properties that Chrome knows.\npub const CHROME_PROPS: str = " ' + ' '.join(json.load(open('chrome.json'))['css']) + ' "\n')
+open('prelude.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from prelude.js.\npub const PRELUDE: str = "' + esc(open('prelude.js').read()) + '"\n\n/// Made by build.sh from web.sh.\npub const FETCH: str = "' + esc(open('web.sh').read()) + '"\n\n/// Made by build.sh from chrome.json: every property that Chrome knows, what it starts with, and `l` for those that `getComputedStyle` lists, in its order, and `p` for those that are handed down.\npub const CHROME_PROPS: str = "' + esc('\n' + ''.join(k + '\t' + first[k] + '\t' + 'l' * (k in listed) + 'p' * (k in passed) + '\n' for k in listed + [k for k in chrome['css'] if k not in listed])) + '"\n')
 # How HyperFrames moves a timeline: its own functions, lifted out of the runtime.
 run = open('../hf/runtime.js').read()
 a, z = run.index('var V9="__hfPageProgress"'), run.index('var Ta=()=>window.gsap;')
@@ -49,7 +50,7 @@ for l in body('style.blood', 'put_back').split('\n'):
 words = set(); 
 for f, t in src.items(): words |= set(re.findall(r'"(-?[A-Za-z][\w-]{0,40})"', re.sub(r'priv const DESCRIPTORS.*', '', t)))
 tags = set(); [tags.update(re.findall(r'"([A-Za-z]\w{0,30})"', t)) for f, t in src.items() if f not in ('tree.blood', 'page.blood')]  # the parser and the scripts name tags that nothing draws
-report = "((KNOWN" + open('audit.js').read().split('\n(KNOWN', 1)[1].rstrip() + ')(' + json.dumps({'hooks': [h for h in ('hf-seek', '__hfLottie', '__hfAnime', '__hfThreeTime', '__hfTypegpuTime', '__hfMaplibre', '__hfMapbox', '__hfLeaflet', '__hfGoogleMaps', '__hfHoldScenes', '__hfSwapScenes', 'data-vfx-chain') if h not in open('prelude.js').read()], 'props': sorted(props), 'words': sorted(words), 'tags': sorted(tags)}) + ',' + open('chrome.json').read().strip() + ',globalThis);'
+report = "((KNOWN" + open('audit.js').read().split('\n(KNOWN', 1)[1].rstrip() + ')(' + json.dumps({'hooks': [h for h in ('hf-seek', '__hfLottie', '__hfAnime', '__hfThreeTime', '__hfTypegpuTime', '__hfMaplibre', '__hfMapbox', '__hfLeaflet', '__hfGoogleMaps', '__hfHoldScenes', '__hfSwapScenes', 'data-vfx-chain') if h not in open('prelude.js').read()], 'props': sorted(props), 'words': sorted(words), 'tags': sorted(tags)}) + ',' + json.dumps(chrome) + ',globalThis);'
 open('audit.blood', 'w').write('namespace kilat.dom\n\n/// Made by build.sh from audit.js, chrome.json and the engine itself.\npub const AUDIT: str = "' + esc(report) + '"\n')
 # The scripts of the command line: variables, check and snapshot.
 judge = open('../hf/judge.js').read(); names = sorted(set(re.findall(r'^function (\w+)\(', judge, re.M)))

@@ -1,0 +1,36 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Clips inside clips</title>
+<!-- A clip-path that draws an upright box is a clip like that of overflow: Chrome makes one of it and the one around it when one holds the other, so a soft edge counts once. -->
+<style>
+*{margin:0;padding:0}
+#root{position:relative;width:762px;height:508px;overflow:hidden;background:#fff}
+.w{position:absolute}
+.o{width:70px;height:60px}.i{width:70px;height:60px}.f{width:70px;height:76px;background:#0b7285}
+</style></head><body>
+<div id="root" data-composition-id="main" data-width="762" data-height="508" data-start="0" data-duration="1">
+<div class="w" style="left:26.4px;top:28.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:inset(0)"><div class="f"></div></div></div></div>
+<div class="w" style="left:153.4px;top:28.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:inset(0 round 14px)"><div class="f"></div></div></div></div>
+<div class="w" style="left:280.4px;top:28.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:polygon(0 0,100% 0,100% 100%,0 100%)"><div class="f"></div></div></div></div>
+<div class="w" style="left:407.4px;top:28.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:polygon(0 0,60% 0,60% 100%,0 100%)"><div class="f"></div></div></div></div>
+<div class="w" style="left:534.4px;top:28.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="overflow:hidden"><div class="f"></div></div></div></div>
+<div class="w" style="left:661.4px;top:28.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:inset(0 30% 0 0)"><div class="f"></div></div></div></div>
+<div class="w" style="left:26.4px;top:155.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:polygon(0 0,100% 0,100% 100%,0 100%);overflow:hidden"><div class="f"></div></div></div></div>
+<div class="w" style="left:153.4px;top:155.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:inset(0);height:76px"><div class="f"></div></div></div></div>
+<div class="w" style="left:280.4px;top:155.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:polygon(0 0,100% 0,50% 100%)"><div class="f"></div></div></div></div>
+<div class="w" style="left:407.4px;top:155.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:path("M0 0H70V60H0Z")"><div class="f"></div></div></div></div>
+<div class="w" style="left:534.4px;top:155.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:inset(0)"><div class="f"></div></div></div></div>
+<div class="w" style="left:661.4px;top:155.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:inset(0 round 14px)"><div class="f"></div></div></div></div>
+<div class="w" style="left:26.4px;top:282.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:polygon(0 0,100% 0,100% 100%,0 100%)"><div class="f"></div></div></div></div>
+<div class="w" style="left:153.4px;top:282.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:polygon(0 0,60% 0,60% 100%,0 100%)"><div class="f"></div></div></div></div>
+<div class="w" style="left:280.4px;top:282.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="overflow:hidden"><div class="f"></div></div></div></div>
+<div class="w" style="left:407.4px;top:282.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:inset(0 30% 0 0)"><div class="f"></div></div></div></div>
+<div class="w" style="left:534.4px;top:282.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:polygon(0 0,100% 0,100% 100%,0 100%);overflow:hidden"><div class="f"></div></div></div></div>
+<div class="w" style="left:661.4px;top:282.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:inset(0);height:76px"><div class="f"></div></div></div></div>
+<div class="w" style="left:26.4px;top:409.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:polygon(0 0,100% 0,50% 100%)"><div class="f"></div></div></div></div>
+<div class="w" style="left:153.4px;top:409.7px;transform:scale(1.03)"><div class="o" style="overflow:hidden;border-radius:14px"><div class="i" style="clip-path:path("M0 0H70V60H0Z")"><div class="f"></div></div></div></div>
+<div class="w" style="left:280.4px;top:409.7px;transform:rotate(5deg)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:inset(0)"><div class="f"></div></div></div></div>
+<div class="w" style="left:407.4px;top:409.7px;transform:rotate(5deg)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:polygon(0 0,100% 0,100% 100%,0 100%)"><div class="f"></div></div></div></div>
+<div class="w" style="left:534.4px;top:409.7px;transform:rotate(5deg)"><div class="o" style="overflow:hidden"><div class="i" style="overflow:hidden"><div class="f"></div></div></div></div>
+<div class="w" style="left:661.4px;top:409.7px;transform:rotate(5deg)"><div class="o" style="overflow:hidden"><div class="i" style="clip-path:inset(0);height:76px"><div class="f"></div></div></div></div>
+</div>
+<script>window.__timelines = {}</script>
+</body></html>

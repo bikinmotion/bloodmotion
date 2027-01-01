@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- Every cell is blue, and then a value follows that Chrome cannot read. It passes over that, so the cell stays blue. In the last rows the value is good, though it looks odd. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; background: #fff; }
+  #root { position: relative; width: 860px; height: 420px; overflow: hidden; }
+  #cells { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; }
+  #cells div { box-sizing: border-box; width: 44px; height: 36px; }
+  svg { position: absolute; left: 10px; bottom: 10px; }
+  :root { --odd: red foo; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="860" data-height="420">
+  <div id="cells"></div>
+  <svg width="840" height="40" fill="#2563eb" stroke="#0f172a" stroke-width="2">
+    <rect x="2" y="2" width="36" height="36" fill="foo"/><rect x="52" y="2" width="36" height="36" fill=""/><rect x="102" y="2" width="36" height="36" fill="rgb(1)" stroke="12"/><rect x="152" y="2" width="36" height="36" style="fill: orange; fill: orange lime"/><rect x="202" y="2" width="36" height="36" fill="url(#none) orange"/><rect x="252" y="2" width="36" height="36" fill="url(#none) foo"/><rect x="302" y="2" width="36" height="36" fill="NONE"/>
+  </svg>
+</div>
+<script>
+  const bad = {
+    background: ['linear-gradient(90, red, lime)', 'linear-gradient(right, red, lime)', 'linear-gradient(to center, red, lime)', 'linear-gradient(to left right, red, lime)', 'linear-gradient(90deg, in oklch, red, lime)', 'linear-gradient(red, foo, lime)', 'linear-gradient(10% red, lime)', 'linear-gradient(red 10, lime)', 'linear-gradient(red, lime, 30%)', 'linear-gradient(red, 30%, 40%, lime)', 'linear-gradient(red 10% 20% 30%, lime)', 'linear-gradient(red, lime green)', 'linear-gradient(90deg)', 'linear-gradient(in oklab longer hue, red, lime)',
+      'radial-gradient(center, circle, red, lime)', 'radial-gradient(50%, red, lime)', 'radial-gradient(circle 50%, red, lime)', 'radial-gradient(circle 20px 20px, red, lime)', 'radial-gradient(at left left, red, lime)', 'radial-gradient(90deg, red, lime)', 'conic-gradient(45deg, red, lime)', 'conic-gradient(at 10% 20% from 45deg, red, lime)', 'conic-gradient(red 10px, lime)', 'red lime', 'red foo', 'rgb(1)', 'hsl(1, 2, 3)', 'rgb(1%, 2, 3)', 'fixed local red', 'cross-fade(url(a.png), url(b.png), 50%)', 'var(--odd)'],
+    'box-shadow': ['0 0 -5px red', '0 0 red 5px', '0 0 5px 5px 5px red', '0 0 5px foo', '0 0 5px red lime', '0 0 10% red', 'none, 0 0 9px red', '0 0 9 red'],
+    border: ['4px solid red lime', '4px solid 2px', '4px solid foo'],
+    'border-color': ['red lime red lime red', 'red, lime'],
+  };
+  const good = ['linear-gradient(red)', 'linear-gradient(0, red, lime)', 'linear-gradient(to top right, red, lime)', 'linear-gradient(in oklch 90deg, red, lime)', 'linear-gradient(red -10%, lime 120%)', 'radial-gradient(50px circle, red, lime)', 'radial-gradient(20% 50px ellipse, red, lime)', 'radial-gradient(at left 10px top 20px, red, lime)', 'conic-gradient(from 0, red calc(10deg + 5%), lime)', 'conic-gradient(red 0 90deg, lime 90deg .5turn, blue 0)', 'repeating-linear-gradient(red, lime 10px)', '-webkit-linear-gradient(left, red, lime)', '-webkit-linear-gradient(90deg, red, lime)', '-webkit-linear-gradient(30deg, red, lime)', '-webkit-radial-gradient(10px 10px, circle cover, red, lime)', '-webkit-radial-gradient(circle, red, lime)', 'image(red)', 'none red', 'red 50% 50% / 10px no-repeat'];
+  const put = css => { const d = document.createElement('div'); d.style.cssText = css; document.getElementById('cells').append(d); };
+  for (const p in bad) for (const v of bad[p]) put(`${p === 'background' ? 'background: #2563eb' : p === 'box-shadow' ? 'background: #dbeafe; box-shadow: 0 0 0 4px #2563eb' : 'background: #dbeafe; border: 6px solid #2563eb'}; ${p}: ${v}`);
+  for (const v of good) put(`background: #2563eb; background: ${v}`);
+  window.__timelines = window.__timelines || {};
+</script>
+</body>
+</html>

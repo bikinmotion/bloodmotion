@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0}#r{position:relative;overflow:hidden;width:900px;height:620px;background:#f4f1ea;font:500 16px/1.35 Outfit,sans-serif;color:#1d2433;padding:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-items:start}
+table{border-collapse:collapse;width:100%}td,th{border:2px solid #8892a6;padding:3px 8px}
+.mixed td{border-width:1px 4px 6px 2px;border-style:solid dashed double dotted}
+.hot td{border:4px solid #1f6f5c}.hot .h{border-color:#d1495b}
+.see td{border:8px solid #1f6f5c80}.see td+td{border-color:#d1495b80}
+.cut{overflow:hidden;border-radius:12px}.cut td{border:6px solid #334}
+.own{overflow:hidden;border-radius:14px;border:10px solid #334}
+.none{border-style:hidden}.none td{border:3px solid #1f6f5c}
+.some td{border:3px solid #1f6f5c}.some .no{border-style:hidden}
+.groove td{border:8px groove #8892a6}.ridge td{border:8px ridge #8892a6}.in td{border:8px inset #8892a6}.out td{border:8px outset #8892a6}
+.rtl{direction:rtl}.rtl td{border-width:1px 6px 2px 3px}.rtl td:first-child{border-color:#d1495b}
+.rows td{border:0}.rows tr{border-bottom:3px solid #d1495b;border-top:1px solid #1f6f5c}.group td{border:1px solid #8892a6}.group tbody{border:4px solid #1f6f5c}.group thead{border:4px solid #d1495b}
+.span td{border:4px solid #8892a6}.span .h{border:4px double #d1495b}
+.back{background:#ffd}.back td{background:#fff8;border:7px solid #1f6f5c88}.back tr{background:#def}
+</style></head><body><div id="r" data-composition-id="main" data-width="900" data-height="620" data-start="0" data-duration="1">
+<table class="mixed"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="hot"><tr><td>one</td><td class="h">two</td><td>x</td></tr><tr><td class="h">a</td><td>b</td><td>x</td></tr><tr><td>one</td><td class="h">two</td><td>x</td></tr></table>
+<table class="see"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="cut"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="own"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="own" style="border-radius:0"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="none"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="some"><tr><td>one</td><td class="no">two</td><td>x</td></tr><tr><td>a</td><td>b</td><td>x</td></tr></table>
+<table class="groove"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="ridge"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="in"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="out"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="rtl"><tr><td>one</td><td>two</td><td>x</td></tr><tr><td>a</td><td>b</td><td>x</td></tr></table>
+<table class="rows"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table class="group"><tbody><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></tbody><thead><tr><td>head</td><td>of it</td></tr></thead></table>
+<table class="span"><tr><td rowspan="2">tall</td><td>two</td><td class="h">x</td></tr><tr><td>b</td><td>x</td></tr><tr><td colspan="2" class="h">wide</td><td>x</td></tr></table>
+<table class="back"><tr><td>one</td><td>two</td></tr><tr style="opacity:.6"><td>a</td><td>b</td></tr><tr><td>one</td><td>two</td></tr></table>
+<table style="border:9px solid #1d2433"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+<table><tr><td>one</td><td>two</td><td>three</td></tr><tr><td>a</td></tr></table>
+<table style="border:5px dotted #d1495b"><tr><td>one</td><td>two</td></tr><tr><td>a</td><td>b</td></tr></table>
+</div><script>window.__timelines = {};</script></body></html>

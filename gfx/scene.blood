@@ -40,6 +40,8 @@ pub struct Stroke {
     /// Empty for a solid line. The caller has already doubled an odd list.
     pub dash: Vec<f32> = []
     pub dash_offset: f32 = 0.0
+    /// How far out of its path a browser lets it reach, when that is known.
+    pub room: Option<f32> = .None
 }
 
 /// How a shape or a layer lands on what is below it. `Over` to `Luminosity` are the CSS blend modes. The rest are canvas and mask operators.
@@ -124,25 +126,60 @@ pub struct Layer {
     pub luma: bool = false
     /// Start from the filtered pixels below, instead of an empty surface (`backdrop-filter`).
     pub backdrop: Vec<FilterNode> = []
-    /// Where the backdrop shows: the border box in the space of `mat`. Without a size it fills the clip.
+    /// Where the backdrop shows: the border box in the space of `mat`. Without a size it fills the clip. Or how far a group reaches that `starts`.
     pub within: RRect = RRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// Left, top, right and bottom of all that lies on this surface, in the space of `mat`. No glass shows beyond that.
+    pub holds: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     /// A layer of the page. It is filled and rounded on its own even if it holds a single shape.
     pub sheet: bool = false
+    /// A surface of the page that the browser's compositor lays down. It cuts the opacity to 8 bits, where painting rounds it.
+    pub laid: bool = false
+    /// It is a single layer and no surface, so its pixels fade while they are laid down and not before.
+    pub once: bool = false
+    /// An opaque surface of the page. The compositor copies it with its soft edges, where it mixes others.
+    pub copied: bool = false
     /// Holds only layers, which are added up (`Plus`) in 16 bits and rounded once.
     pub sum: bool = false
     /// `a`, `b`, `c` and `d` of the filter's map to the last digit, and whether something moved the space between the filter around this one and this one.
     pub turn: [f32; 4] = [1.0, 0.0, 0.0, 1.0]
     pub apart: bool = false
+    /// The grid of its own that Chrome fills it on.
+    pub grid: Grid = Grid {}
+    /// Chrome paints the group on a surface of its own that reaches as far as `within`, and the pattern of gradients begins anew there. A `thin` group does nothing else.
+    /// `parts` is what lies in it.
+    pub starts: bool = false
+    pub thin: bool = false
+    pub parts: Vec<Part> = []
 }
+/// The box around something in a group, and whether it is a single shape right in the group.
+@derive(Copy, Eq)
+pub struct Part { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub lone: bool }
+/// How large a layer of the page is in its own pixels, and which one of them the first pixel of a surface is. Chrome fills it in tiles that begin at its corner. Without a size there is no such grid.
+@derive(Copy, Eq)
+pub struct Grid { pub w: u32 = 0, pub h: u32 = 0, pub x: i32 = 0, pub y: i32 = 0 }
 
-/// One glyph: an outline registered with `Raster.add_outline`, at a pen position in the space of the op's `mat`.
+/// Is it filled with a gradient?
+pub fn Op.shaded(q: Op) -> bool {
+    match q {
+        .Fill { paint, .. } => paint.shaded()
+        .Line { paint, .. } => paint.shaded()
+        .Box { paint, .. } => paint.shaded()
+        .Ring { paint, .. } => paint.shaded()
+        .Text { paint, .. } => paint.shaded()
+        _ => false
+    }
+}
+fn Paint.shaded(p: Paint) -> bool { match p { .Linear { .. } => true, .Radial { .. } => true, .Conic { .. } => true, _ => false } }
+
+/// One glyph: an outline registered with `Raster.add_letter`, at a pen position in the space of the op's `mat`.
 @derive(Copy, Eq)
 pub struct Glyph { pub outline: u32, pub x: f32, pub y: f32 }
 
 @derive(Eq)
 pub enum Op {
-    Fill { path: kilat.geom.Path, even_odd: bool, mat: kilat.geom.Mat, paint: Paint, blend: Blend }
-    Line { path: kilat.geom.Path, stroke: Stroke, mat: kilat.geom.Mat, paint: Paint, blend: Blend }
+    /// `box`: the page asked for a box and not for a path, which gives the sides another rounding. For a `Line` it is that or a straight line.
+    Fill { path: kilat.geom.Path, even_odd: bool, mat: kilat.geom.Mat, paint: Paint, blend: Blend, box: bool = false }
+    Line { path: kilat.geom.Path, stroke: Stroke, mat: kilat.geom.Mat, paint: Paint, blend: Blend, box: bool = false }
     Box { rect: RRect, mat: kilat.geom.Mat, paint: Paint }
     /// The ring between two rounded boxes (a CSS border of one color).
     Ring { outer: RRect, inner: RRect, mat: kilat.geom.Mat, paint: Paint }
@@ -150,12 +187,17 @@ pub enum Op {
     Text { glyphs: Vec<Glyph>, scale: f32, mat: kilat.geom.Mat, paint: Paint }
     /// The source rectangle in image pixels goes to the box, clipped to its corners.
     /// `hard`: each pixel is in or out, by its middle.
-    Picture { image: u32, sx: f32, sy: f32, sw: f32, sh: f32, to: RRect, smooth: bool, alpha: f32, mat: kilat.geom.Mat, blend: Blend, hard: bool = false }
+    /// `copied`: a layer of the page that hides what lies beneath. Chrome copies it over that instead of mixing the two, and then Skia looks between the pixels
+    /// in floats and not in steps of 1/16.
+    /// `open`: what lies beside the source rectangle mixes in at its sides.
+    Picture { image: u32, sx: f32, sy: f32, sw: f32, sh: f32, to: RRect, smooth: bool, alpha: f32, mat: kilat.geom.Mat, blend: Blend, hard: bool = false, copied: bool = false, open: bool = false }
     /// A blurred box. Outer shadows are not drawn inside `hole`. Inset shadows are drawn inside `hole` and outside `rect`.
     Shadow { rect: RRect, hole: RRect, sigma: f32, inset: bool, color: Color, mat: kilat.geom.Mat }
     /// `crisp` keeps or drops whole pixels, by their centers.
     Clip { path: kilat.geom.Path, even_odd: bool, mat: kilat.geom.Mat, crisp: bool = false }
-    ClipBox { rect: RRect, mat: kilat.geom.Mat }
+    /// `edge`: the end of a surface that is laid down, not a clip. Skia cuts at whole pixels when a clip is close to them.
+    /// `joins`: the clip of an element. Chrome makes one clip of it and the one around it when nothing was drawn between them.
+    ClipBox { rect: RRect, mat: kilat.geom.Mat, edge: bool = false, joins: bool = false }
     Push { layer: Layer }
     /// Ends the last `Clip`, `ClipBox` or `Push`.
     Pop

@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:1000px;height:500px;overflow:hidden;background:repeating-linear-gradient(27deg,#c03060 0 7px,#f0c060 7px 19px,#20a080 19px 23px)}#root>div{position:absolute}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="1000" data-height="500"></div><script>
+// How large scaled glass is comes from numbers of 32 bits: 100 pixels at 1.2 are 120.0000076, which is 121 whole ones. Turned as well, they have 64 bits. What a blur sees behind it is cut in the same way.
+const root = document.getElementById('root'), put = (i, w, h, css) => { const d = document.createElement('div'); d.style.cssText = `left:${32 + i % 6 * 163}px;top:${16 + Math.floor(i / 6) * 97}px;width:${w}px;height:${h}px;${css}`; root.append(d); };
+[[100, 60, 1.2], [60, 70, 1.2], [90, 50, 1.2], [80, 64, 1.2], [100, 60, 1.1], [100, 60, 1.4], [100, 60, 1.3], [100, 60, .9], [100, 70, 1.2], [100, 60, .7], [100, 50, 1.6], [100, 61, 1.07]].forEach(([w, h, s], i) => put(i, w, h, `backdrop-filter:invert(1);transform:scale(${s})`));
+['scale(1.2)', 'scale(1.2);transform-origin:0 0', 'scale(.8)', 'scale(1.2,1)', 'rotate(3deg) scale(1.2)', 'rotate(3deg) scale(1.2);transform-origin:0 0', 'rotate(-3deg) scale(1.2)', 'rotate(3deg) scale(.8)', 'rotate(3deg) scale(1.02)', 'rotate(180deg) scale(1.2)', 'skewX(8deg)', 'rotate(3deg) scale(1.2);background:rgba(255,255,255,.2)']
+  .forEach((t, i) => put(i + 12, 100, 60, `backdrop-filter:blur(5px);transform:${t}`));
+['invert(1);transform:rotate(3deg) scale(1.2)', 'blur(1px);transform:rotate(3deg) scale(1.2)', 'blur(8px);transform:scale(.8);opacity:.6', 'blur(5px);transform:scale(1.3);border-radius:14px', 'invert(1);transform:scale(1.13);opacity:.5', 'saturate(2) blur(3px);transform:scale(1.2)'].forEach((f, i) => put(i + 24, 100, 60, `backdrop-filter:${f}`));
+window.__timelines = {};
+</script></body></html>

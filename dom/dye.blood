@@ -1,0 +1,552 @@
+namespace kilat.dom
+// Colors: the ways to write one, the spaces they stand in, how two of them mix, and what scripts are told of them.
+
+pub const NAMED: str = " aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff firebrick b22222 floralwhite fffaf0 forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080 honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd lightblue add8e6 lightcoral f08080 lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3 lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32 linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000 rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32 "
+/// The colors of the system, as Chrome has them without a screen.
+const SYSTEM: str = " accentcolor 0075ff accentcolortext ffffff activeborder 000000 activecaption ffffff activetext ff0000 appworkspace ffffff background ffffff buttonborder 000000 buttonface efefef buttonhighlight efefef buttonshadow efefef buttontext 000000 canvas ffffff canvastext 000000 captiontext 000000 field ffffff fieldtext 000000 graytext 808080 highlight 0041c6cc highlighttext ffffff inactiveborder 000000 inactivecaption ffffff inactivecaptiontext 808080 infobackground ffffff infotext 000000 linktext 0000ee mark ffff00 marktext 000000 menu ffffff menutext 000000 scrollbar ffffff selecteditem 1967d2 selecteditemtext ffffff threeddarkshadow 000000 threedface efefef threedhighlight 000000 threedlightshadow 000000 threedshadow 000000 visitedtext 551a8b window ffffff windowframe 000000 windowtext 000000 "
+
+pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> kilat.gfx.Color { kilat.gfx.Color { r, g, b, a } }
+/// Stands for `currentcolor` until paint.
+pub fn current() -> kilat.gfx.Color { rgba(0.0, 0.0, 0.0, -1.0) }
+pub fn is_current(c: kilat.gfx.Color) -> bool { c.a < 0.0 }
+pub fn solid(c: kilat.gfx.Color, now: kilat.gfx.Color) -> kilat.gfx.Color { if is_current(c) { now } else { c } }
+/// Where the word `currentcolor` stands next in a text, in letters of any size.
+pub fn ink_at(s: str, from: u64) -> Option<u64> {
+    let i = from
+    while i + 12 <= s.len() {
+        if (s.byte(i) | 32) == 'c' && (s.byte(i + 7) | 32) == 'c' && lower(s[i..i + 12].clone()) == "currentcolor" { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// The spaces. In those with a turn the turn is kept last, and `hsl` and `hwb` keep shares of one.
+const SRGB: u8 = 0
+const LINEAR: u8 = 1
+const OKLAB: u8 = 2
+const OKLCH: u8 = 3
+const LAB: u8 = 4
+const LCH: u8 = 5
+const HSL: u8 = 6
+const HWB: u8 = 7
+const P3: u8 = 8
+const P3_LINEAR: u8 = 9
+const REC2020: u8 = 10
+const A98: u8 = 11
+const PROPHOTO: u8 = 12
+const XYZ65: u8 = 13
+const XYZ50: u8 = 14
+/// sRGB as names, `#`, `rgb()`, `hsl()` and `hwb()` give it. Whoever asks is told whole bytes.
+const BYTES: u8 = 15
+
+/// A color as it is written: three channels in a space, and how much of it covers.
+@derive(Copy, Eq)
+pub struct Dye {
+    pub space: u8 = 15
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub z: f64 = 0.0
+    pub a: f64 = 1.0
+    /// The channels that are `none`: 1, 2 and 4 for the three, 8 for the alpha.
+    pub gone: u8 = 0
+}
+
+priv fn space_named(s: str) -> Option<u8> {
+    .Some(match s {
+        "srgb" => SRGB, "srgb-linear" => LINEAR, "oklab" => OKLAB, "oklch" => OKLCH, "lab" => LAB, "lch" => LCH, "hsl" => HSL, "hwb" => HWB
+        "display-p3" => P3, "display-p3-linear" => P3_LINEAR, "rec2020" => REC2020, "a98-rgb" => A98, "prophoto-rgb" => PROPHOTO, "xyz" | "xyz-d65" => XYZ65, "xyz-d50" => XYZ50
+        _ => return .None
+    })
+}
+priv fn space_name(k: u8) -> str { (["srgb", "srgb-linear", "oklab", "oklch", "lab", "lch", "hsl", "hwb", "display-p3", "display-p3-linear", "rec2020", "a98-rgb", "prophoto-rgb", "xyz-d65", "xyz-d50", "srgb"])[k.to_u64()].clone() }
+priv fn has_turn(k: u8) -> bool { k == OKLCH || k == LCH || k == HSL || k == HWB }
+
+// From one space to another
+
+/// Red, green and blue of a space, or its own X, Y and Z, as XYZ with the white of D50. These are the numbers of Skia, which has them in fractions of 65536.
+priv fn primaries(k: u8) -> [f64; 9] {
+    match k {
+        P3 | P3_LINEAR => [0.515102, 0.291965, 0.157153, 0.241182, 0.692236, 0.0665819, -0.00104941, 0.0418818, 0.784378]
+        REC2020 => [0.673459, 0.165661, 0.125100, 0.279033, 0.675338, 0.0456288, -0.00193139, 0.0299794, 0.797162]
+        A98 => [0.6097412109, 0.2052764893, 0.1491851807, 0.3111114502, 0.6256713867, 0.0632171631, 0.0194702148, 0.0608673096, 0.7445678711]
+        PROPHOTO => [0.7976700747, 0.1351939515, 0.0313559634, 0.2880390235, 0.7118744008, 0.0000866118, 0.000000274, -0.0000014405, 0.8252111126]
+        XYZ65 => [1.0478573189, 0.0229073745, -0.0501622474, 0.0295705001, 0.9904755577, -0.0170615182, -0.009240472, 0.0150529215, 0.7519708531]
+        XYZ50 => [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        _ => [0.436065674, 0.385147095, 0.143066406, 0.222488403, 0.716873169, 0.060607910, 0.013916016, 0.097076416, 0.714096069]
+    }
+}
+/// How much each cone of the eye gets, and Oklab from the roots of that.
+const CONES: [f64; 9] = [0.8190224379967030, 0.3619062600528904, -0.1288737815209879, 0.0329836539323885, 0.9292868615863434, 0.0361446663506424, 0.0481771893596242, 0.2642395317527308, 0.6335478284694309]
+const ROOTS: [f64; 9] = [0.2104542683093140, 0.7936177747023054, -0.0040720430116193, 1.9779985324311684, -2.4285922420485799, 0.4505937096174110, 0.0259040424655478, 0.7827717124575296, -0.8086757549230774]
+
+priv fn times_three(m: [f64; 9], v: (f64, f64, f64)) -> (f64, f64, f64) { (m[0] * v.0 + m[1] * v.1 + m[2] * v.2, m[3] * v.0 + m[4] * v.1 + m[5] * v.2, m[6] * v.0 + m[7] * v.1 + m[8] * v.2) }
+priv fn undone(m: [f64; 9]) -> [f64; 9] {
+    let (a, b, c) = (m[4] * m[8] - m[5] * m[7], m[5] * m[6] - m[3] * m[8], m[3] * m[7] - m[4] * m[6])
+    let k = 1.0 / (m[0] * a + m[1] * b + m[2] * c)
+    [a * k, (m[2] * m[7] - m[1] * m[8]) * k, (m[1] * m[5] - m[2] * m[4]) * k, b * k, (m[0] * m[8] - m[2] * m[6]) * k, (m[2] * m[3] - m[0] * m[5]) * k, c * k, (m[1] * m[6] - m[0] * m[7]) * k, (m[0] * m[4] - m[1] * m[3]) * k]
+}
+/// The light that a channel stands for, and back.
+priv fn light(v: f64, k: u8) -> f64 {
+    let a = std.f64.abs(v)
+    std.f64.copysign(match k {
+        SRGB | P3 => if a <= 0.04045 { a / 12.92 } else { std.f64.pow((a + 0.055) / 1.055, 2.4) }
+        REC2020 => if a < 0.08124285829863519 { a / 4.5 } else { std.f64.pow((a + 0.09929682680944) / 1.09929682680944, 1.0 / 0.45) }
+        A98 => std.f64.pow(a, 2.2)
+        PROPHOTO => std.f64.pow(a, 1.8)
+        _ => a
+    }, v)
+}
+priv fn unlight(v: f64, k: u8) -> f64 {
+    let a = std.f64.abs(v)
+    std.f64.copysign(match k {
+        SRGB | P3 => if a <= 0.0031308 { a * 12.92 } else { 1.055 * std.f64.pow(a, 1.0 / 2.4) - 0.055 }
+        REC2020 => if a < 0.018053968510807 { a * 4.5 } else { 1.09929682680944 * std.f64.pow(a, 0.45) - 0.09929682680944 }
+        A98 => std.f64.pow(a, 1.0 / 2.2)
+        PROPHOTO => std.f64.pow(a, 1.0 / 1.8)
+        _ => a
+    }, v)
+}
+priv fn lab_root(t: f64) -> f64 { if t > 0.008856451679035631 { std.f64.cbrt(t) } else { t * 7.787037037037037 + 0.13793103448275862 } }
+priv fn lab_cube(t: f64) -> f64 { if t > 0.20689655172413793 { t * t * t } else { (t - 0.13793103448275862) * 0.12841854934601665 } }
+priv fn to_d50(v: (f64, f64, f64), k: u8) -> (f64, f64, f64) {
+    if k == LAB { let y = (v.0 + 16.0) / 116.0; return (lab_cube(y + v.1 / 500.0) * 0.9642, lab_cube(y), lab_cube(y - v.2 / 200.0) * 0.8251) }
+    if k == OKLAB {
+        let q = times_three(undone(ROOTS), v)
+        return times_three(primaries(XYZ65), times_three(undone(CONES), (q.0 * q.0 * q.0, q.1 * q.1 * q.1, q.2 * q.2 * q.2)))
+    }
+    times_three(primaries(k), (light(v.0, k), light(v.1, k), light(v.2, k)))
+}
+priv fn from_d50(v: (f64, f64, f64), k: u8) -> (f64, f64, f64) {
+    if k == LAB { let (x, y, z) = (lab_root(v.0 / 0.9642), lab_root(v.1), lab_root(v.2 / 0.8251)); return (116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)) }
+    if k == OKLAB {
+        let q = times_three(CONES, times_three(undone(primaries(XYZ65)), v))
+        return times_three(ROOTS, (std.f64.cbrt(q.0), std.f64.cbrt(q.1), std.f64.cbrt(q.2)))
+    }
+    let q = times_three(undone(primaries(k)), v)
+    (unlight(q.0, k), unlight(q.1, k), unlight(q.2, k))
+}
+/// The space without a turn that one with a turn goes by.
+priv fn flat_of(k: u8) -> u8 { match k { OKLCH => OKLAB, LCH => LAB, HSL | HWB | BYTES => SRGB, _ => k } }
+priv fn unroll(v: (f64, f64, f64), k: u8) -> (f64, f64, f64) {
+    if k == OKLCH || k == LCH { let r = v.2 * 0.017453292519943295; return (v.0, v.1 * std.f64.cos(r), v.1 * std.f64.sin(r)) }
+    if k == HSL { return of_hue(v.2, v.0, v.1) }
+    if k != HWB { return v }
+    if v.0 + v.1 >= 1.0 { let g = v.0 / (v.0 + v.1); return (g, g, g) }
+    let (c, m) = (of_hue(v.2, 1.0, 0.5), 1.0 - v.0 - v.1)
+    (c.0 * m + v.0, c.1 * m + v.0, c.2 * m + v.0)
+}
+priv fn roll(v: (f64, f64, f64), k: u8) -> (f64, f64, f64) {
+    if k == OKLCH || k == LCH { return (v.0, std.f64.hypot(v.1, v.2), std.f64.rem_euclid(std.f64.atan2(v.2, v.1) * 57.29577951308232, 360.0)) }
+    let (hi, lo) = (std.f64.max(v.0, std.f64.max(v.1, v.2)), std.f64.min(v.0, std.f64.min(v.1, v.2)))
+    let d = hi - lo
+    let h = if d == 0.0 { 0.0 } else if hi == v.0 { std.f64.rem_euclid((v.1 - v.2) / d, 6.0) } else if hi == v.1 { (v.2 - v.0) / d + 2.0 } else { (v.0 - v.1) / d + 4.0 }
+    if k == HWB { return (lo, 1.0 - hi, h * 60.0) }
+    let l = (hi + lo) / 2.0
+    (if l <= 0.0 || l >= 1.0 { 0.0 } else { (hi - l) / std.f64.min(l, 1.0 - l) }, l, h * 60.0)
+}
+priv fn of_hue(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
+    let (turn, m) = (std.f64.rem_euclid(h, 360.0) / 30.0, s * std.f64.min(l, 1.0 - l))
+    (hue_part(turn, 0.0, l, m), hue_part(turn, 8.0, l, m), hue_part(turn, 4.0, l, m))
+}
+priv fn hue_part(turn: f64, n: f64, l: f64, m: f64) -> f64 { let k = std.f64.rem_euclid(n + turn, 12.0); l - m * std.f64.max(-1.0, std.f64.min(std.f64.min(k - 3.0, 9.0 - k), 1.0)) }
+
+/// The same color in another space. Chrome goes there by way of XYZ. A color that is as good as gray has no turn there, and what was `none` stays so where the other space has a channel for the same thing.
+pub fn Dye.into(d: Dye, space: u8) -> Dye {
+    if d.space == space { return d }
+    let (from, to) = (flat_of(d.space), flat_of(space))
+    let v = unroll((d.x, d.y, d.z), d.space)
+    if from != to { v = from_d50(to_d50(v, from), to) }
+    v = if space == to || space == BYTES { v } else { roll(v, space) }
+    let gone = d.gone & 8
+    let (fair, was) = (space >= OKLAB && space <= LCH, d.space >= OKLAB && d.space <= LCH)
+    if fair && was { gone |= d.gone & 1; if has_turn(space) && has_turn(d.space) { gone |= d.gone & 6 } }
+    if !fair && !was && !has_turn(space) && !has_turn(d.space) { gone |= d.gone }
+    if match space { OKLCH | LCH => v.1 <= 0.02, HSL => v.0 < 0.0000001, HWB => v.0 + v.1 > 0.9999999, _ => false } { gone |= 4 }
+    Dye { space, x: v.0, y: v.1, z: v.2, a: d.a, gone }
+}
+/// Whether it is written in one of the old ways, which have no space of their own.
+pub fn Dye.is_old(d: Dye) -> bool { d.space == BYTES }
+/// A color of the page as if it was written in an old way.
+pub fn dye_of(c: kilat.gfx.Color) -> Dye { Dye { x: c.r.to_f64(), y: c.g.to_f64(), z: c.b.to_f64(), a: c.a.to_f64() } }
+/// The same color in sRGB, which may lie outside of what a screen shows.
+pub fn Dye.raw(d: Dye) -> kilat.gfx.Color {
+    let v = d.into(SRGB)
+    rgba(v.x.to_f32(), v.y.to_f32(), v.z.to_f32(), if d.gone & 8 != 0 { 0.0 } else { d.a.to_f32() })
+}
+/// What is drawn when it stands alone. Chrome cuts off what is below zero, and leaves what is too bright until the alpha has dimmed it.
+pub fn Dye.seen(d: Dye) -> kilat.gfx.Color { let c = d.raw(); rgba(std.f32.max(0.0, c.r), std.f32.max(0.0, c.g), std.f32.max(0.0, c.b), c.a) }
+priv fn unit(v: f32) -> f32 { std.f32.min(1.0, std.f32.max(0.0, v)) }
+/// What a screen shows of it.
+pub fn clipped(c: kilat.gfx.Color) -> kilat.gfx.Color { rgba(unit(c.r), unit(c.g), unit(c.b), c.a) }
+
+// Reading
+
+priv fn hex_color(h: str) -> Option<kilat.gfx.Color> {
+    for i in 0..h.len() { let b = h.byte(i); if !is_digit(b) && !((b | 32) >= 'a' && (b | 32) <= 'f') { return .None } }
+    if h.len() == 3 || h.len() == 4 {
+        let a = if h.len() == 4 { hex_digit(h.byte(3)).to_f32() / 15.0 } else { 1.0 }
+        return .Some(rgba(hex_digit(h.byte(0)).to_f32() / 15.0, hex_digit(h.byte(1)).to_f32() / 15.0, hex_digit(h.byte(2)).to_f32() / 15.0, a))
+    }
+    if h.len() == 6 || h.len() == 8 { return .Some(rgba(hex_pair(h, 0), hex_pair(h, 2), hex_pair(h, 4), if h.len() == 8 { hex_pair(h, 6) } else { 1.0 })) }
+    .None
+}
+priv fn hex_pair(h: str, i: u64) -> f32 { (hex_digit(h.byte(i)) * 16 + hex_digit(h.byte(i + 1))).to_f32() / 255.0 }
+
+/// A color as the screen shows it.
+pub fn read_color(text: str) -> Option<kilat.gfx.Color> {
+    let s = text.trim()
+    if s.len() == 0 { return .None }
+    if s.byte(0) == '#' { return hex_color(s[1..].clone()) }
+    if s.byte(s.len() - 1) != ')' {
+        for i in 0..s.len() { if !is_alpha(s.byte(i)) { return .None } }
+        let name = lower(s)
+        if name == "transparent" { return .Some(rgba(0.0, 0.0, 0.0, 0.0)) }
+        if name == "currentcolor" { return .Some(current()) }
+        for list in [NAMED, SYSTEM] {
+            if (try std.text.find(list, " $name ")).ok() is .Some(at) { let from = at + name.len() + 2; return hex_color(list[from..std.text.find_from(list, " ", from) ?? list.len()].clone()) }
+        }
+        return .None
+    }
+    if plain_rgb(s) is .Some(c) { return .Some(c) }
+    if read_dye(s, Dye {}) is .Some(d) { .Some(d.seen()) } else { .None }
+}
+/// A color as a script gives it to a canvas. Blink has a quick reader for that, which takes `rgb()` and `hsl()` of plain numbers and makes bytes of the alpha of both and of the channels of `rgb()`.
+pub fn read_ink(text: str) -> Option<kilat.gfx.Color> {
+    let .Some(c) = read_color(text) else { return .None }
+    let s = lower(text.trim())
+    let rgb = s.starts_with("rgb")
+    if !(rgb || s.starts_with("hsl")) || s.contains("none") || s.contains("from ") { return .Some(c) }
+    let open = (std.text.find(s, "(") ?? 0) + 1
+    if s[open..].contains("(") { return .Some(c) }
+    // Four numbers, the last one in percent?
+    let (n, i) = (0u64, open)
+    while i < s.len() { if is_digit(s.byte(i)) || s.byte(i) == '.' { n += 1; while i < s.len() && !(is_space(s.byte(i)) || s.byte(i) == ',' || s.byte(i) == '/') { i += 1 } } else { i += 1 } }
+    if n > 3 && s.ends_with("%)") { return .Some(c) }
+    let a = to_byte(c.a.to_f64())
+    .Some(if rgb { rgba(to_byte(c.r.to_f64()), to_byte(c.g.to_f64()), to_byte(c.b.to_f64()), a) } else { rgba(c.r, c.g, c.b, a) })
+}
+/// `rgb(1, 2, 3)` and `rgba(1, 2, 3, .4)` as scripts write them for every frame. All other ways take longer. The commas make one byte of the alpha.
+priv fn plain_rgb(s: str) -> Option<kilat.gfx.Color> {
+    if !s.starts_with("rgb") { return .None }
+    let i: u64 = if s.len() > 5 && s.byte(3) == 'a' { 4 } else { 3 }
+    if s.byte(i) != '(' { return .None }
+    let v: [f64; 4] = [0.0, 0.0, 0.0, 1.0]
+    let k: u64 = 0
+    loop {
+        i += 1
+        while i < s.len() && s.byte(i) == ' ' { i += 1 }
+        let .Some(x) = read_number(s, mut i) else { return .None }
+        if k == 4 || s.byte(i - 1) == '.' { return .None }
+        v[k] = x
+        k += 1
+        while i < s.len() && s.byte(i) == ' ' { i += 1 }
+        if s.byte(i) == ')' { break }
+        if s.byte(i) != ',' { return .None }
+    }
+    if i + 1 != s.len() || k < 3 { return .None }
+    .Some(rgba(unit64(v[0] / 255.0).to_f32(), unit64(v[1] / 255.0).to_f32(), unit64(v[2] / 255.0).to_f32(), to_byte(v[3])))
+}
+priv fn unit64(v: f64) -> f64 { std.f64.clamp(v, 0.0, 1.0) }
+priv fn to_byte(v: f64) -> f32 { (std.f64.floor(unit64(v) * 255.0 + 0.5) / 255.0).to_f32() }
+
+/// One channel between the brackets of a color function. `kind` 0 is a number, 1 a share of a hundred, 2 a turn in degrees, 3 `none`.
+@derive(Copy)
+priv struct Channel { v: f64 = 0.0, kind: u8 = 0 }
+priv fn read_channel(w: str) -> Option<Channel> {
+    if w == "none" { return .Some(Channel { kind: 3 }) }
+    let i: u64 = 0
+    if w.contains("(") {
+        let .Some(n) = read_dim(w, mut i, Units {}) else { return .None }
+        if i != w.len() || (n.pct != 0.0 && n.a != 0.0) { return .None }
+        return .Some(if n.pct != 0.0 { Channel { v: n.pct, kind: 1 } } else { Channel { v: n.a, kind: if n.bare || n.a == 0.0 { 0 } else { 2 } } })
+    }
+    let .Some(v) = read_number(w, mut i) else { return .None }
+    if w.byte(i - 1) == '.' { return .None }
+    match w[i..] { "" => .Some(Channel { v }), "%" => .Some(Channel { v, kind: 1 }), "deg" => .Some(Channel { v, kind: 2 }), "grad" => .Some(Channel { v: v * 0.9, kind: 2 }), "rad" => .Some(Channel { v: v * 57.29577951308232, kind: 2 }), "turn" => .Some(Channel { v: v * 360.0, kind: 2 }), _ => .None }
+}
+/// The three channels and the alpha. The old functions may have commas between all of them, and then nothing is `none`.
+priv fn read_channels(arg: str, old: bool, hue: bool) -> Option<Vec<Channel>> {
+    let w = split(arg, ',')
+    let commas = w.len() > 1
+    if commas { if !old { return .None } } else {
+        w = pieces(slashed(arg))
+        if w.len() == 5 && w[3] == "/" { let _ = try w.remove(3) } else if w.len() != 3 { return .None }
+    }
+    if w.len() != 3 && w.len() != 4 { return .None }
+    let out: Vec<Channel> = []
+    for x in w { let .Some(c) = read_channel(x) else { return .None }; if commas && c.kind == 3 { return .None }; out.push(c) }
+    // With commas the channels are all numbers or all shares, and those of `hsl()` behind the turn always shares.
+    if commas && (out[1].kind != out[2].kind || out[2].kind != (if hue { 1u8 } else { out[0].kind })) { return .None }
+    if out.len() == 3 { out.push(Channel { v: 1.0 }) }
+    if out[3].kind == 2 { return .None }
+    .Some(out)
+}
+/// A number, or a share of `full`.
+priv fn amount(c: Channel, full: f64) -> f64 { if c.kind == 1 { c.v / 100.0 * full } else if c.kind == 3 { 0.0 } else { c.v } }
+/// Puts the channels together in the order they are written. `other` says that they were taken from another color.
+priv fn mixed_from(name: str, space: u8, c: Vec<Channel>, other: bool) -> Option<Dye> {
+    let turn: u64 = if space == HSL || space == HWB { 0 } else if has_turn(space) { 2 } else { 9 }
+    for i in 0..3u64 { if if i == turn { c[i].kind == 1 } else { c[i].kind == 2 } { return .None } }
+    let gone: u8 = 0
+    for i in 0..4u64 { if c[i].kind == 3 { gone |= 1u8 << (if turn == 0 && i < 3 { (i + 2) % 3 } else { i }).to_u8() } }
+    let a = std.f64.clamp(amount(c[3], 1.0), 0.0, 1.0)
+    let old = name.starts_with("rgb")
+    let v = match space {
+        HSL | HWB => (if c[1].kind == 0 { c[1].v / 100.0 } else { amount(c[1], 1.0) }, if c[2].kind == 0 { c[2].v / 100.0 } else { amount(c[2], 1.0) }, amount(c[0], 1.0))
+        LAB => (std.f64.clamp(amount(c[0], 100.0), 0.0, 100.0), amount(c[1], 125.0), amount(c[2], 125.0))
+        LCH => (std.f64.clamp(amount(c[0], 100.0), 0.0, 100.0), std.f64.max(0.0, amount(c[1], 150.0)), amount(c[2], 1.0))
+        OKLAB => (std.f64.clamp(amount(c[0], 1.0), 0.0, 1.0), amount(c[1], 0.4), amount(c[2], 0.4))
+        OKLCH => (std.f64.clamp(amount(c[0], 1.0), 0.0, 1.0), std.f64.max(0.0, amount(c[1], 0.4)), amount(c[2], 1.0))
+        _ => if old { (amount(c[0], 255.0) / 255.0, amount(c[1], 255.0) / 255.0, amount(c[2], 255.0) / 255.0) } else { (amount(c[0], 1.0), amount(c[1], 1.0), amount(c[2], 1.0)) }
+    }
+    if turn != 9 { v.2 = std.f64.rem_euclid(v.2, 360.0) }
+    if space == HWB && !other { v.0 = unit64(v.0); v.1 = unit64(v.1) }
+    if space == HSL { v.0 = std.f64.max(0.0, v.0); if !other { v.0 = std.f64.min(1.0, v.0) } }
+    let d = Dye { space, x: v.0, y: v.1, z: v.2, a, gone }
+    if !old && space != HSL && space != HWB { return .Some(d) }
+    // A stylesheet keeps the numbers of the old functions as they are written. They stay within bounds, unless something is missing or comes from elsewhere.
+    if gone & 7 != 0 && !old { return .Some(d) }
+    d = d.into(SRGB)
+    if gone != 0 || other { return .Some(Dye { gone, ..d }) }
+    .Some(Dye { space: BYTES, x: unit64(d.x), y: unit64(d.y), z: unit64(d.z), a: d.a })
+}
+
+/// Reads a color and keeps the space it is written in. `now` is what `currentcolor` stands for.
+pub fn read_dye(text: str, now: Dye) -> Option<Dye> {
+    let s = lower(text.trim())
+    if s == "currentcolor" { return .Some(now) }
+    if !s.ends_with(")") { return if read_color(s) is .Some(c) { .Some(dye_of(c)) } else { .None } }
+    let open = std.text.find(s, "(") ?? 0
+    let (name, arg) = (s[0..open].clone(), s[open + 1..s.len() - 1].trim())
+    match name {
+        "color-mix" => return mix(arg, now)
+        "light-dark" => { let w = split(arg, ','); return if w.len() == 2 && read_dye(w[1], now) is .Some(_) { read_dye(w[0], now) } else { .None } }
+        // What lies between two keys of an animation, one of them with `currentcolor` in it. Only `mix_text` writes this.
+        "between-keys" => {
+            let w = split(arg, ',')
+            if w.len() != 3 { return .None }
+            let .Some(a) = read_dye(w[0], now) else { return .None }
+            let .Some(b) = read_dye(w[1], now) else { return .None }
+            return .Some(halfway(a, b, num_or(w[2], Units {}, 0.0).to_f64()))
+        }
+        // Black or white, whichever stands out more.
+        "contrast-color" => { let .Some(d) = read_dye(arg, now) else { return .None }; let v = if to_d50(unroll((d.x, d.y, d.z), d.space), flat_of(d.space)).1 > 0.179 { 0.0 } else { 1.0 }; return .Some(Dye { x: v, y: v, z: v }) }
+        _ => ()
+    }
+    let space = match name { "rgb" | "rgba" | "color" | "alpha" => SRGB, "hsla" => HSL, "hsl" | "hwb" | "lab" | "lch" | "oklab" | "oklch" => space_named(name) ?? SRGB, _ => return .None }
+    if arg.starts_with("from ") { return from_other(name, space, pieces(slashed(arg)), now) }
+    if name == "alpha" { return .None }
+    if name == "color" {
+        let w = pieces(slashed(arg))
+        let .Some(k) = space_named(if w.len() > 0 { w[0] } else { "" }) else { return .None }
+        if k >= OKLAB && k <= HWB { return .None }
+        space = k
+        arg = rest_of(w, 1)
+    }
+    let .Some(c) = read_channels(arg, name.starts_with("rgb") || name.starts_with("hsl"), space == HSL) else { return .None }
+    let .Some(d) = mixed_from(name, space, c, false) else { return .None }
+    // `rgb()` with commas makes one byte of its alpha, and nothing else does.
+    if name.starts_with("rgb") && split(arg, ',').len() > 1 { d.a = to_byte(d.a).to_f64() }
+    .Some(d)
+}
+/// `oklch(from red l c h)`: the channels of the first color stand in for their names.
+priv fn from_other(name: str, own: u8, w: Vec<str>, now: Dye) -> Option<Dye> {
+    if w.len() < 2 { return .None }
+    let .Some(base) = read_dye(w[1], now) else { return .None }
+    let space = own
+    let first: u64 = 2
+    if name == "color" {
+        let .Some(k) = space_named(if w.len() > 2 { w[2] } else { "" }) else { return .None }
+        if k >= OKLAB && k <= HWB { return .None }
+        space = k
+        first = 3
+    }
+    // Only the alpha changes.
+    if name == "alpha" {
+        if w.len() != 4 || w[2] != "/" { return .None }
+        let d = if base.space == BYTES { base.into(SRGB) } else { base }
+        let .Some(c) = read_channel(told(w[3], [("alpha", d.a, d.gone & 8 != 0)])) else { return .None }
+        return if c.kind == 2 { .None } else { .Some(Dye { a: std.f64.clamp(amount(c, 1.0), 0.0, 1.0), gone: d.gone & 7 | (if c.kind == 3 { 8u8 } else { 0 }), ..d }) }
+    }
+    let d = base.into(space)
+    let k = if name.starts_with("rgb") { 255.0f64 } else if space == HSL || space == HWB { 100.0 } else { 1.0 }
+    let ids: [str; 3] = match space { HSL => ["s", "l", "h"], HWB => ["w", "b", "h"], LAB | OKLAB => ["l", "a", "b"], LCH | OKLCH => ["l", "c", "h"], XYZ65 | XYZ50 => ["x", "y", "z"], _ => ["r", "g", "b"] }
+    let known: Vec<(str, f64, bool)> = [(ids[0].clone(), d.x * k, d.gone & 1 != 0), (ids[1].clone(), d.y * k, d.gone & 2 != 0), (ids[2].clone(), if has_turn(space) { d.z } else { d.z * k }, d.gone & 4 != 0), ("alpha", d.a, d.gone & 8 != 0)]
+    let out: Vec<str> = []
+    for i in first..w.len() { out.push(told(w[i], known)) }
+    if out.len() == 3 { out.push("/"); out.push(told("alpha", known)) }
+    let .Some(c) = read_channels(rest_of(out, 0), false, false) else { return .None }
+    mixed_from(name, space, c, true)
+}
+/// A word with the names in it turned into numbers. A missing channel is `none` by itself, and zero in a sum.
+priv fn told(w: str, known: Vec<(str, f64, bool)>) -> str {
+    for x in known { if w == x.0 { return if x.2 { "none" } else { "${x.1}" } } }
+    if !w.contains("(") { return w.clone() }
+    let out: str = ""
+    let i: u64 = 0
+    while i < w.len() {
+        let from = i
+        if !is_alpha(w.byte(i)) { let _ = next_char(w, mut i); out.push(w[from..i]); continue }
+        while i < w.len() && (is_alpha(w.byte(i)) || is_digit(w.byte(i)) || w.byte(i) == '-') { i += 1 }
+        let id = w[from..i].clone()
+        for x in known { if id == x.0 { id = "${x.1}" } }
+        out.push(id)
+    }
+    out
+}
+
+// Mixing
+
+/// A color space to mix in, and which way round the hue goes: 0 the shorter arc, 1 the longer, 2 up, 3 down.
+@derive(Copy, Eq)
+pub struct Mixing { pub space: u8 = 0, pub hue: u8 = 0 }
+/// Reads `in oklch longer hue` from word `i` on, and says how many words that are.
+pub fn read_space(w: Vec<str>, i: u64) -> Option<(Mixing, u64)> {
+    if i + 1 >= w.len() || w[i] != "in" { return .None }
+    let .Some(space) = space_named(w[i + 1]) else { return .None }
+    if i + 3 >= w.len() || w[i + 3] != "hue" { return .Some((Mixing { space }, 2)) }
+    let hue: u8 = match w[i + 2] { "shorter" => 0, "longer" => 1, "increasing" => 2, "decreasing" => 3, _ => return .None }
+    if has_turn(space) { .Some((Mixing { space, hue }, 4)) } else { .None }
+}
+/// What colors mix in when nothing is said and one of them is not written the old way.
+pub fn in_oklab() -> Mixing { Mixing { space: OKLAB } }
+/// What stands between the brackets of `color-mix()`.
+priv fn mix(arg: str, now: Dye) -> Option<Dye> {
+    let list = split(arg, ',')
+    let m = in_oklab()
+    let from: u64 = 0
+    if list[0].starts_with("in ") {
+        let w = words(list[0])
+        let .Some((k, n)) = read_space(w, 0) else { return .None }
+        if n != w.len() { return .None }
+        m = k
+        from = 1
+    }
+    if list.len() != from + 2 { return .None }
+    let .Some((a, pa)) = weighted(list[from], now) else { return .None }
+    let .Some((b, pb)) = weighted(list[from + 1], now) else { return .None }
+    let p = pa ?? (100.0 - (pb ?? 50.0))
+    let sum = p + (pb ?? (100.0 - p))
+    let (x, y) = paired(m, a, b)
+    let out = blended(m, x, y, if sum <= 0.0 { 0.5 } else { 1.0 - p / sum })
+    out.a *= std.f64.min(1.0, sum / 100.0)
+    .Some(if (m.space == HSL || m.space == HWB) && out.gone & 4 == 0 { out.into(SRGB) } else { out })
+}
+/// One color with its share, which may stand before or behind it.
+priv fn weighted(s: str, now: Dye) -> Option<(Dye, Option<f64>)> {
+    let c: Option<Dye> = .None
+    let p: Option<f64> = .None
+    for w in pieces(s) {
+        if read_channel(w) is .Some(q) {
+            // What a function works out is cut to the range, but a number written down has to lie in it.
+            let v = if w.contains("(") { std.f64.clamp(q.v, 0.0, 100.0) } else { q.v }
+            if q.kind != 1 && q.v != 0.0 || !w.contains("%") || v < 0.0 || v > 100.0 || p is .Some(_) { return .None }
+            p = .Some(v)
+        }
+        else { if c is .Some(_) { return .None }; c = read_dye(w, now); if c is .None { return .None } }
+    }
+    if c is .Some(d) { .Some((d, p)) } else { .None }
+}
+/// Two colors in the space they mix in. What one of them misses it takes from the other.
+pub fn paired(m: Mixing, a: Dye, b: Dye) -> (Dye, Dye) {
+    let (p, q) = (a.into(m.space), b.into(m.space))
+    (lent(p, q), lent(q, p))
+}
+priv fn lent(d: Dye, o: Dye) -> Dye {
+    let k = d.gone & (15 - o.gone)
+    Dye { space: d.space, x: if k & 1 != 0 { o.x } else { d.x }, y: if k & 2 != 0 { o.y } else { d.y }, z: if k & 4 != 0 { o.z } else { d.z }, a: if k & 8 != 0 { o.a } else { d.a }, gone: d.gone - k }
+}
+/// The color a part `t` of the way between such a pair. Channels count by their alpha, the turn does not.
+pub fn blended(m: Mixing, a: Dye, b: Dye, t: f64) -> Dye {
+    let alpha = a.a * (1.0 - t) + b.a * t
+    let (wa, wb) = if alpha > 0.0 { (a.a * (1.0 - t) / alpha, b.a * t / alpha) } else { (0.0f64, 0.0f64) }
+    let z = a.z * wa + b.z * wb
+    if has_turn(m.space) {
+        let (h, to) = (a.z, b.z)
+        let d = to - h
+        match m.hue {
+            0 => if d > 180.0 { h += 360.0 } else if d < -180.0 { to += 360.0 }
+            1 => if d > 0.0 && d < 180.0 { h += 360.0 } else if d > -180.0 && d <= 0.0 { to += 360.0 }
+            2 => if d < 0.0 { to += 360.0 }
+            _ => if d > 0.0 { h += 360.0 }
+        }
+        z = std.f64.rem_euclid(h + (to - h) * t, 360.0)
+    }
+    Dye { space: a.space, x: a.x * wa + b.x * wb, y: a.y * wa + b.y * wb, z, a: alpha, gone: a.gone & b.gone }
+}
+/// Two colors on the way from one to the other in an animation. When both are written the old way they mix in sRGB, all others in Oklab.
+pub fn halfway(a: Dye, b: Dye, t: f64) -> Dye {
+    let m = if a.is_old() && b.is_old() { Mixing { space: BYTES } } else { in_oklab() }
+    let (p, q) = paired(m, a, b)
+    blended(m, p, q, t)
+}
+
+// Telling
+
+/// All colors in a value, also those inside a function that is none.
+pub fn dyes_in(v: str, now: Dye) -> Vec<Dye> {
+    let out: Vec<Dye> = []
+    for one in split(v, ',') {
+        for w in pieces(slashed(one)) {
+            if read_dye(w, now) is .Some(d) { out.push(d); continue }
+            if !w.ends_with(")") || w.starts_with("url(") { continue }
+            for d in dyes_in(w[(std.text.find(w, "(") ?? 0) + 1..w.len() - 1].clone(), now) { out.push(d) }
+        }
+    }
+    out
+}
+
+/// The declared color that gives the one that is drawn, among the declarations of a family such as `border`. `now` is what `currentcolor` stands for there.
+pub fn declared(list: [Decl], family: str, c: kilat.gfx.Color, now: Dye) -> Option<Dye> {
+    let k = list.len()
+    while k > 0 {
+        k -= 1
+        if list[k].prop != family && !list[k].prop.starts_with("$family-") { continue }
+        for d in dyes_in(list[k].value, now) { if same_hue(d.seen(), c) { return .Some(d) } }
+    }
+    .None
+}
+priv fn same_hue(a: kilat.gfx.Color, b: kilat.gfx.Color) -> bool { std.f32.abs(a.r - b.r) < 0.004 && std.f32.abs(a.g - b.g) < 0.004 && std.f32.abs(a.b - b.b) < 0.004 && std.f32.abs(a.a - b.a) < 0.004 }
+
+/// `#aabbcc`, the way a canvas says an old color that covers all.
+pub fn Dye.hex(d: Dye) -> str {
+    let o: str = "#"
+    for v in [d.x, d.y, d.z] { let n = (std.f64.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u64(); for k in [n / 16, n % 16] { o.push("0123456789abcdef"[k..k + 1]) } }
+    o
+}
+priv fn Dye.word(d: Dye, v: f64, bit: u8) -> str { if d.gone & bit != 0 { "none" } else { six(v) } }
+/// A color in the words of Chrome. Only the old ways to write one say `rgb()`, all others keep their space.
+pub fn Dye.text(d: Dye) -> str {
+    if d.space == BYTES { return rgb_text(d.seen()) }
+    let (x, y, z) = (d.word(d.x, 1), d.word(d.y, 2), d.word(d.z, 4))
+    let a: str = if d.gone & 8 != 0 { " / none" } else if d.a < 1.0 { " / ${six(d.a)}" } else { "" }
+    match d.space {
+        HSL | HWB => "${space_name(d.space)}($z ${six(d.x * 100.0)}% ${six(d.y * 100.0)}%$a)"
+        OKLAB | OKLCH | LAB | LCH => "${space_name(d.space)}($x $y $z$a)"
+        _ => "color(${space_name(d.space)} $x $y $z$a)"
+    }
+}
+
+test "colors in the words of Chrome" {
+    let told = [
+        ("rgba(1, 2, 3, .456789)", "rgba(1, 2, 3, 0.455)"), ("#aabbcc80", "rgba(170, 187, 204, 0.5)"), ("hsl(200 50 40)", "rgb(51, 119, 153)"), ("Highlight", "rgba(0, 65, 198, 0.8)"), ("contrast-color(#757575)", "rgb(255, 255, 255)")
+        ("color-mix(in srgb, #172033 13%, #000)", "color(srgb 0.0117255 0.0163137 0.026)"), ("color-mix(in oklab, red 40%, transparent)", "oklab(0.627966 0.22488 0.125859 / 0.4)"), ("color-mix(in srgb, red calc(-4 * 1%), blue calc(104 * 1%))", "color(srgb 0 0 1)"), ("color-mix(red, blue)", "oklab(0.539974 0.0962086 -0.0928316)")
+        ("color-mix(in oklch longer hue, red, blue)", "oklch(0.539974 0.285457 146.643)"), ("color-mix(in display-p3, red, blue)", "color(display-p3 0.458734 0.100055 0.549017)"), ("color-mix(in hsl, white, white)", "hsl(none 0% 100%)"), ("color-mix(in lch, white, #38bdf8)", "lch(85.7936 22.8201 241.593)")
+        ("oklch(70% 50% 200)", "oklch(0.7 0.2 200)"), ("lab(50% 40% -30%)", "lab(50 50 -37.5)"), ("lch(50 40 -60)", "lch(50 40 300)"), ("color(xyz .2 .3 .4)", "color(xyz-d65 0.2 0.3 0.4)"), ("color(srgb none .5 0 / none)", "color(srgb none 0.5 0 / none)")
+        ("rgb(from #38bdf8 calc(r + 10) 0 b / 20%)", "color(srgb 0.258824 0 0.972549 / 0.2)"), ("oklch(from #38bdf8 l none h)", "oklch(0.753499 none 232.668)"), ("lab(from red l a b)", "lab(54.29 80.8198 69.8997)"), ("alpha(from red / .5)", "color(srgb 1 0 0 / 0.5)")
+    ]
+    for (from, to) in told { assert (read_dye(from, Dye {}) ?? Dye {}).text() == to }
+    // Commas make a byte of the alpha. A canvas does that to more.
+    assert read_color("rgba(255, 0, 0, .5)") == .Some(rgba(1.0, 0.0, 0.0, 128.0 / 255.0))
+    assert read_color("rgb(255 0 0 / .5)") == .Some(rgba(1.0, 0.0, 0.0, 0.5)) && read_ink("rgb(255 0 0 / .5)") == .Some(rgba(1.0, 0.0, 0.0, 128.0 / 255.0))
+    assert read_color("hsla(0, 100%, 50%, .3)") == .Some(rgba(1.0, 0.0, 0.0, 0.3)) && read_ink("hsla(0, 100%, 50%, .3)") == .Some(rgba(1.0, 0.0, 0.0, 77.0 / 255.0))
+    assert read_ink("rgb(255 0 0 / 30%)") == .Some(rgba(1.0, 0.0, 0.0, 0.3)) && read_ink("rgb(40% 0% 100%)") == read_ink("rgb(102 0 255)")
+    assert read_color("hwb(0 80% 60%)") == read_color("hwb(120 80 60)") && read_color("hwb(0 150% 50%)") == read_color("hwb(0 100% 50%)")
+    let same = read_color("hwb(from #336699 h w b)") ?? current()
+    assert std.f32.abs(same.r - 0.2) < 0.001 && std.f32.abs(same.g - 0.4) < 0.001 && std.f32.abs(same.b - 0.6) < 0.001
+    assert ink_at("color-mix(in srgb, CurrentColor 5%, red)", 0) == .Some(19) && ink_at("url(current.png)", 0) is .None
+    // Between two keys. Easings may go beyond both ends.
+    assert (read_dye("between-keys(#000, rgb(100 100 100), 5.0e-1)", Dye {}) ?? Dye {}).text() == "rgb(50, 50, 50)" && (read_dye("between-keys(#000, rgb(100 100 100), 1.5)", Dye {}) ?? Dye {}).text() == "rgb(150, 150, 150)"
+    assert !(read_dye("between-keys(red, oklch(1 0 0), 0.5)", Dye {}) ?? Dye {}).is_old()
+    for s in ["rgb(1, 2 3)", "rgb(1 2 3 .5)", "rgb(1%, 2, 3)", "rgb(1px 2 3)", "hsl(200% 50% 40%)", "oklch(.7, .1, 200)", "color(srgb 1 0 0 .5)", "color(foo 1 0 0)", "color-mix(in srgb, red 101%, blue)", "color-mix(red, blue, lime)", "rgb(from red r g h)", "light-dark(red)"] { assert read_dye(s, Dye {}) is .None && read_color(s) is .None }
+}

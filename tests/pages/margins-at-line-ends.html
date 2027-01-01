@@ -1,0 +1,11 @@
+<!doctype html><!-- The margin of an inline box needs room at the end of a line, as its border and its padding do. --><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0}#r{position:relative;overflow:hidden;width:960px;height:560px;background:#fff;font:16px/20px monospace;color:#1d2433;padding:10px;display:grid;grid-template-columns:repeat(6,150px);gap:8px;align-content:start}
+#r>div{width:120px;background:#eef;border:0}b{font-weight:400;background:#fc8}u{display:inline-block;width:20px;height:12px;background:#393}
+.m b{margin:0 12px}.p b{padding:0 12px}.d b{border:solid #c33;border-width:0 12px}.l b{margin-left:12px}.n b{margin-right:-12px}
+</style></head><body><div id="r" data-composition-id="main" data-width="960" data-height="560" data-start="0" data-duration="1"></div><script>
+// 16 px monospace: every letter is 9.6 px wide, twelve of them and a half fill the box.
+const bodies = ['aaaa <b>bbbbbb</b> cc', 'aaaa <b>bbbbbb</b><u></u>', 'aaaa <b>bbbbbb</b>', 'aaaa <b>bbbbbb</b>-cc dd', 'aaaa <b>bb bbb</b> cc', 'aaaa<b>bbbbb</b><b>c</b>', '<u></u><b>bbbbbbbb</b><u></u>', 'aaa <b>bbb <b>ccc</b></b> dd'];
+for (const k of ['m', 'p', 'd', 'l', 'n']) for (const t of bodies) { const e = document.createElement('div'); e.className = k; e.innerHTML = t; document.getElementById('r').append(e); }
+for (const [css, t] of [['text-align:center', 'x <b style="margin-right:40px">bb</b>'], ['text-align:right', 'x <b style="margin-right:40px">bb</b>'], ['text-align:center', '<b style="margin-left:40px"></b>x'], ['text-align:center', 'x<b style="margin-left:40px"></b>'],
+  ['width:max-content', 'x <b style="margin-right:40px">bb</b>'], ['width:min-content', 'xx <b style="margin-right:40px">bb</b> x'], ['text-align:justify', 'aa bb <b style="margin-right:12px">cc</b> dddddd e'], ['text-align:center', 'aaaaaaa <b style="margin-right:12px">cc</b> dddddd e'], ['text-wrap:balance', 'aa bb <b style="margin-right:30px">cc</b> dddddd e'], ['text-align:center', '<b style="margin-right:12px">cc</b><br>dddddd']]) { const e = document.createElement('div'); e.style.cssText = css; e.innerHTML = t; document.getElementById('r').append(e); }
+</script></body></html>

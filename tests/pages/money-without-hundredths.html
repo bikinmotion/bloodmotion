@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:760px;height:300px;overflow:hidden;background:#fff}#o{position:absolute;left:10px;top:10px;font:16px/22px Inter;white-space:pre;column-count:3;width:740px;height:280px}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="760" data-height="300">
+<div id="o"></div>
+</div>
+<script>
+const v = 1234567.891, f = (l, c, o) => new Intl.NumberFormat(l, { style: 'currency', currency: c, ...o }).format(v), out = [];
+for (const [l, c] of [['id-ID', 'IDR'], ['en-US', 'IDR'], ['en-US', 'USD'], ['en-US', 'JPY'], ['hu-HU', 'HUF'], ['es-CO', 'COP'], ['en-US', 'KWD'], ['de-DE', 'EUR'], ['en-US', 'PKR'], ['en-US', 'RSD']]) out.push(c + ' ' + f(l, c));
+out.push(f('id-ID', 'IDR', { minimumFractionDigits: 2 }), f('id-ID', 'IDR', { maximumFractionDigits: 1 }), f('id-ID', 'IDR', { currencyDisplay: 'code' }), f('id-ID', 'IDR', { maximumSignificantDigits: 3 }));
+out.push(v.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' }), 12345n.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' }), Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(5), v.toLocaleString('id-ID'), v.toLocaleString('en-US', { style: 'percent' }));
+out.push(String(new Intl.NumberFormat('id-ID') instanceof Intl.NumberFormat), new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).resolvedOptions().maximumFractionDigits);
+document.getElementById('o').textContent = out.join('\n'); window.__timelines = {};
+</script></body></html>

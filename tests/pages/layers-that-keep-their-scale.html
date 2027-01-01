@@ -1,0 +1,22 @@
+<!-- at 0.4 played -->
+<!-- Chrome fills the layer of an element that says its transform will change once, as large as it is when it first shows, and stretches that from then on. It fills it anew when the element was gone for a while or has another size. All boxes end twice as large as they are, the blurred ones began smaller. The picture is frame 12 of a render of HyperFrames. -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><script src="../clips/assets/gsap.min.js"></script><style>body{margin:0}#root{position:relative;width:900px;height:560px;overflow:hidden;background:#fff}
+.c{position:absolute;width:60px;height:36px;transform-origin:0 0;will-change:transform;font:12px/16px sans-serif;color:#123}
+.c i{position:absolute;left:3px;top:18px;width:54px;height:15px;background:repeating-linear-gradient(90deg,#d33 0 1px,#fff 1px 3px)}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="0.6" data-width="900" data-height="560"></div>
+<script>
+// What a box is like in frame k: s is its scale, and the rest are styles.
+const step = a => k => ({ s: k < 3 ? a : 2 }), later = more => k => ({ s: k < 6 ? 1 : 2, ...more(k) }), away = k => k > 2 && k < 6;
+const C = {
+  half: step(.5), one: step(1), more: step(1.5), large: step(3), none: step(0), tiny: k => ({ s: Math.min(2, .05 + k * .2) }),
+  grows: k => ({ s: Math.min(2, 1 + k / 10) }), up: k => ({ s: Math.min(2, .3 + k / 5) }), dips: k => ({ s: away(k) ? 1 : 2 }), rises: k => ({ s: k < 3 ? 1 : k < 6 ? 3 : 2 }), lies: k => ({ s: k < 3 ? 1 : k < 6 ? 0 : 2 }), other: later(k => ({ t: k < 6 ? 'Hop' : 'Rg8 a' })),
+  hiddenFirst: later(k => ({ visibility: k < 6 ? 'hidden' : 'visible' })), hidden: later(k => ({ visibility: away(k) ? 'hidden' : 'visible' })), clear: later(k => ({ opacity: away(k) ? 0 : 1 })), absent: later(k => ({ display: away(k) ? 'none' : 'block' })), cut: later(k => ({ clipPath: away(k) ? 'inset(0 100% 0 0)' : 'none' })), wider: later(k => ({ width: k < 6 ? '40px' : '60px' })),
+  saysLate: later(k => ({ willChange: k < 8 ? 'auto' : 'transform' })), saysEarly: later(k => ({ willChange: k < 4 ? 'auto' : 'transform' })), saysNoMore: later(k => ({ willChange: k < 8 ? 'transform' : 'auto' })), scale: later(() => ({ willChange: 'scale' })), rotate: later(() => ({ willChange: 'rotate' })), two: later(() => ({ willChange: 'opacity, transform' })),
+  opacity: later(() => ({ willChange: 'opacity' })), contents: later(() => ({ willChange: 'transform, contents' })), left: later(() => ({ willChange: 'left' })), auto: later(() => ({ willChange: 'auto' })), deep: later(() => ({ willChange: 'auto', z: ' translateZ(0)' })), slow: k => ({ s: k < 3 ? 1 : k < 6 ? 1.4 : 2, opacity: .999 }),
+};
+const root = document.getElementById('root'), els = Object.keys(C).map((n, i) => { const e = document.createElement('div'); e.className = 'c'; e.innerHTML = 'Rg8 a<i></i>'; e.style.left = 10 + i % 6 * 148 + 'px'; e.style.top = 10 + Math.floor(i / 6) * 90 + 'px'; root.append(e); return [e, C[n]]; });
+const show = k => { for (const [e, f] of els) { const { s, t, z, ...more } = f(k); if (t) e.firstChild.data = t; Object.assign(e.style, more, { transform: `scale(${s})${z ?? ''}` }); } };
+show(0);
+const tl = gsap.timeline({ paused: true }); tl.to({ v: 0 }, { v: 1, duration: .6, ease: 'none', onUpdate: () => show(Math.round(tl.time() * 30)) }, 0);
+window.__timelines = { main: tl };
+</script></body></html>

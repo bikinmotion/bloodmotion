@@ -1,9 +1,9 @@
 namespace kilat.dom
 
 /// SVG path data as a path. Reads up to the first mistake, as browsers do.
-pub fn parse_path(s: str) -> kilat.geom.Path { let inner: Vec<u64> = []; read_path(s, mut inner) }
-/// The same, and in `inner` the steps that the text does not name: the pieces of an arc but its last, and the move after a `z`.
-pub fn read_path(s: str, mut inner: Vec<u64>) -> kilat.geom.Path {
+pub fn parse_path(s: str) -> kilat.geom.Path { let inner: Vec<u64> = []; read_path(s, mut inner, false) }
+/// The same, and in `inner` the steps that the text does not name: the pieces of an arc but its last, and the move after a `z`. With `told` as scripts are told its length.
+pub fn read_path(s: str, mut inner: Vec<u64>, told: bool) -> kilat.geom.Path {
     let p = kilat.geom.Path.new()
     let i: u64 = 0
     let cmd: u8 = 0
@@ -59,7 +59,7 @@ pub fn read_path(s: str, mut inner: Vec<u64>) -> kilat.geom.Path {
                 p.quad_to(ax, ay, ox + v[0], oy + v[1])
                 qx = ax; qy = ay; x = ox + v[0]; y = oy + v[1]
             }
-            _ => { let from = p.verbs.len(); arc_to(mut p, x, y, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, ox + v[5], oy + v[6]); for q in from + 1..p.verbs.len() { inner.push(q - 1) }; x = ox + v[5]; y = oy + v[6] }
+            _ => { let from = p.verbs.len(); arc_to(mut p, x, y, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, ox + v[5], oy + v[6], told); for q in from + 1..p.verbs.len() { inner.push(q - 1) }; x = ox + v[5]; y = oy + v[6] }
         }
         last = k
     }
@@ -125,48 +125,62 @@ pub fn mix_path(a: str, b: str, t: f32) -> Option<str> {
 }
 priv fn gap(s: str, mut i: u64) { while i < s.len() && (s.byte(i) == ' ' || s.byte(i) == ',' || s.byte(i) == '\n' || s.byte(i) == '\t' || s.byte(i) == '\r') { i += 1 } }
 
-/// An SVG elliptical arc as cubics of at most a quarter turn.
-pub fn arc_to(mut p: kilat.geom.Path, x0: f32, y0: f32, rx0: f32, ry0: f32, turn_deg: f32, large: bool, sweep: bool, x1: f32, y1: f32) {
-    let (rx, ry) = (std.f64.abs(rx0.to_f64()), std.f64.abs(ry0.to_f64()))
-    if x0 == x1 && y0 == y1 { return }
-    if rx == 0.0 || ry == 0.0 { p.line_to(x1, y1); return }
-    let phi = turn_deg.to_f64() * 0.017453292519943295
-    let (sn, cs) = (std.f64.sin(phi), std.f64.cos(phi))
-    let (dx, dy) = ((x0 - x1).to_f64() / 2.0, (y0 - y1).to_f64() / 2.0)
-    let (a, b) = (cs * dx + sn * dy, -sn * dx + cs * dy)
+/// An SVG arc as Skia draws it: conics of at most a third of a turn (`SkPathBuilder::arcTo`). All of it in 32 bits, since the last ones count.
+/// Scripts are told the length of another line, the cubics of `SVGPathNormalizer`.
+pub fn arc_to(mut p: kilat.geom.Path, x0: f32, y0: f32, rx0: f32, ry0: f32, turn_deg: f32, large: bool, sweep: bool, x1: f32, y1: f32, told: bool) {
+    if rx0 == 0.0 || ry0 == 0.0 || x0 == x1 && y0 == y1 { p.line_to(x1, y1); return }
+    let half: f32 = 3.1415927
+    let (rx, ry) = (std.f32.abs(rx0), std.f32.abs(ry0))
+    let (sn, cs) = aim(turn_deg * (half / 180.0))
+    let (mx, my) = ((x0 - x1) * 0.5, (y0 - y1) * 0.5)
+    let (a, b) = (mx * cs + my * sn, my * cs - mx * sn)
     let big = a * a / (rx * rx) + b * b / (ry * ry)
-    if big > 1.0 { let k = std.f64.sqrt(big); rx *= k; ry *= k }
-    let num = rx * rx * ry * ry - rx * rx * b * b - ry * ry * a * a
-    let den = rx * rx * b * b + ry * ry * a * a
-    let f = if den == 0.0 || num <= 0.0 { 0.0 } else { std.f64.sqrt(num / den) }
-    if large == sweep { f = -f }
-    let (ux, uy) = (f * rx * b / ry, -f * ry * a / rx)
-    let (cx, cy) = (cs * ux - sn * uy + (x0 + x1).to_f64() / 2.0, sn * ux + cs * uy + (y0 + y1).to_f64() / 2.0)
-    let t0 = std.f64.atan2((b - uy) / ry, (a - ux) / rx)
-    let t1 = std.f64.atan2((-b - uy) / ry, (-a - ux) / rx)
-    let d = t1 - t0
-    let full = 6.283185307179586
-    if sweep && d < 0.0 { d += full }
-    if !sweep && d > 0.0 { d -= full }
-    arc_cubics(mut p, cx, cy, rx, ry, sn, cs, t0, d)
+    if big > 1.0 { let k = std.f32.sqrt(big); rx *= k; ry *= k }
+    // Both ends on a circle of radius one, then its middle.
+    let (kx, ky) = (1.0 / rx, 1.0 / ry)
+    let (ax, ay) = (x0 * (kx * cs) + y0 * (kx * sn), y0 * (ky * cs) - x0 * (ky * sn))
+    let (bx, by) = (x1 * (kx * cs) + y1 * (kx * sn), y1 * (ky * cs) - x1 * (ky * sn))
+    let (dx, dy) = (bx - ax, by - ay)
+    let k = std.f32.sqrt(std.f32.max(1.0 / (dx * dx + dy * dy) - 0.25, 0.0))
+    if large == sweep { k = -k }
+    let (cx, cy) = ((ax + bx) * 0.5 - dy * k, (ay + by) * 0.5 + dx * k)
+    let at = kilat.geom.angle32(ay - cy, ax - cx)
+    let d = kilat.geom.angle32(by - cy, bx - cx) - at
+    if sweep && d < 0.0 { d += half * 2.0 } else if !sweep && d > 0.0 { d -= half * 2.0 }
+    if std.f32.abs(d) < half / 1000000.0 { p.line_to(x1, y1); return }
+    let n = std.f32.ceil(std.f32.abs(d / (if told { half / 2.0 + 0.001 } else { 2.0 * half / 3.0 })))
+    let step = d / n
+    let t = kilat.geom.tan32(0.5 * step)
+    let w = std.f32.sqrt(0.5 + kilat.geom.cos32(step) * 0.5)
+    // Quarters between whole numbers stay on whole numbers.
+    let whole = !told && std.f32.abs(half / 2.0 - std.f32.abs(step)) <= 0.00024414063 && rx % 1.0 == 0.0 && ry % 1.0 == 0.0 && x1 % 1.0 == 0.0 && y1 % 1.0 == 0.0
+    let m = kilat.geom.Mat { a: cs * rx, b: sn * rx, c: -sn * ry, d: cs * ry }
+    let (s0, c0) = aim(at)
+    for _ in 0..n.to_u64() {
+        at += step
+        let (s, c) = aim(at)
+        let (ex, ey) = (c + cx, s + cy)
+        let q: [f32; 4] = [m.x(ex + t * s, ey - t * c), m.y(ex + t * s, ey - t * c), m.x(ex, ey), m.y(ex, ey)]
+        if told {
+            let k = 8.0 / 6.0 * kilat.geom.tan32(0.25 * step)
+            let (ux, uy, vx, vy) = (c0 + cx - k * s0, s0 + cy + k * c0, ex + k * s, ey - k * c)
+            p.cubic_to(m.x(ux, uy), m.y(ux, uy), m.x(vx, vy), m.y(vx, vy), q[2], q[3])
+            s0 = s
+            c0 = c
+        } else {
+            if whole { for v in mut q { v = std.f32.floor(v + 0.5) } }
+            p.conic_to(q[0], q[1], q[2], q[3], w)
+        }
+    }
     // Land on the given point exactly.
     let n = p.pts.len()
-    if n >= 2 { p.pts[n - 2] = x1; p.pts[n - 1] = y1 }
+    p.pts[n - 2] = x1
+    p.pts[n - 1] = y1
 }
-/// Adds an arc of `d` radians from angle `t0` as cubics. The pen must already be at its start.
-pub fn arc_cubics(mut p: kilat.geom.Path, cx: f64, cy: f64, rx: f64, ry: f64, sn: f64, cs: f64, t0: f64, d: f64) {
-    let n = std.f64.ceil(std.f64.abs(d) / 1.5707973267948966)
-    if n < 1.0 { return }
-    let step = d / n
-    let k = 4.0 / 3.0 * std.f64.tan(step / 4.0)
-    for i in 0..n.to_u64() {
-        let (a, b) = (t0 + step * i.to_f64(), t0 + step * (i + 1).to_f64())
-        let (ca, sa, cb, sb) = (std.f64.cos(a), std.f64.sin(a), std.f64.cos(b), std.f64.sin(b))
-        let (ax, ay) = (rx * (ca - k * sa), ry * (sa + k * ca))
-        let (bx, by) = (rx * (cb + k * sb), ry * (sb - k * cb))
-        let (ex, ey) = (rx * cb, ry * sb)
-        p.cubic_to((cx + cs * ax - sn * ay).to_f32(), (cy + sn * ax + cs * ay).to_f32(), (cx + cs * bx - sn * by).to_f32(), (cy + sn * bx + cs * by).to_f32(), (cx + cs * ex - sn * ey).to_f32(), (cy + sn * ex + cs * ey).to_f32())
-    }
+/// The sine and cosine of an angle in 32 bits. What is nearly nothing is nothing.
+priv fn aim(v: f32) -> (f32, f32) {
+    let (s, c) = (kilat.geom.sin32(v), kilat.geom.cos32(v))
+    (if std.f32.abs(s) <= 0.000015258789 { 0.0 } else { s }, if std.f32.abs(c) <= 0.000015258789 { 0.0 } else { c })
 }
 
 /// Adds the arc of `turn` as conics of a quarter turn and a rest. The pen must already be at its start.
@@ -207,8 +221,6 @@ pub fn Turn.at_angles(mut t: Turn, t0: f64, d: f64) {
         at += half * 2.0
     }
 }
-/// A conic at `t`, on one axis.
-priv fn conic_at(a: f32, b: f32, c: f32, w: f32, t: f32) -> f32 { let u = 1.0 - t; (u * u * a + 2.0 * u * t * w * b + t * t * c) / (u * u + 2.0 * u * t * w + t * t) }
 
 /// A path as points along it with the distance to each. A part starts where `len` stays the same.
 pub struct Ruler { pub xs: Vec<f32>, pub ys: Vec<f32>, pub at: Vec<f32> }
@@ -236,13 +248,59 @@ pub fn measure(p: kilat.geom.Path) -> Ruler {
             }
             5 => {
                 let (a, b, c, d, w) = (p.pts[k], p.pts[k + 1], p.pts[k + 2], p.pts[k + 3], p.ws[q])
-                for i in 1..33u64 { let t = i.to_f32() / 32.0; r.step(conic_at(x, a, c, w, t), conic_at(y, b, d, w, t)) }
+                for i in 1..33u64 { let t = i.to_f32() / 32.0; r.step(kilat.geom.conic_at(x, a, c, w, t), kilat.geom.conic_at(y, b, d, w, t)) }
                 x = c; y = d; k += 4; q += 1
             }
             _ => { r.step(sx, sy); x = sx; y = sy }
         }
     }
     r
+}
+/// The points of a `<path>` as scripts are told them. For those Chrome does not measure what it draws: it halves the curves until the way over their handles is as long as the straight one.
+pub fn measure_told(data: str) -> Ruler {
+    let inner: Vec<u64> = []
+    let p = read_path(data, mut inner, true)
+    let r = Ruler { xs: [], ys: [], at: [] }
+    let k: u64 = 0
+    let (sx, sy) = (0.0f32, 0.0f32)
+    for v in p.verbs {
+        let n = r.xs.len()
+        let (x, y) = if n == 0 { (0.0f32, 0.0f32) } else { (r.xs[n - 1], r.ys[n - 1]) }
+        match v {
+            0 => { sx = p.pts[k]; sy = p.pts[k + 1]; k += 2; let t = r.total(); r.xs.push(sx); r.ys.push(sy); r.at.push(t) }
+            1 => { r.step(p.pts[k], p.pts[k + 1]); k += 2 }
+            2 | 3 => {
+                let (a, b, c, d) = (p.pts[k], p.pts[k + 1], p.pts[k + 2], p.pts[k + 3])
+                let run: f32 = 0.0
+                let from = r.total()
+                if v == 3 { r.halve([x, y, a, b, c, d, p.pts[k + 4], p.pts[k + 5]], from, mut run, 0); k += 6 }
+                else { let t = 2.0f32 / 3.0; r.halve([x, y, x + (a - x) * t, y + (b - y) * t, c + (a - c) * t, d + (b - d) * t, c, d], from, mut run, 0); k += 4 }
+            }
+            _ => r.step(sx, sy)
+        }
+    }
+    r
+}
+priv fn way_over(p: [f32; 8], i: u64, k: u64) -> f32 { let (x, y) = (p[k] - p[i], p[k + 1] - p[i + 1]); std.f32.sqrt(x * x + y * y) }
+priv fn Ruler.halve(mut r: Ruler, p: [f32; 8], from: f32, mut run: f32, depth: u32) {
+    let over = way_over(p, 0, 2) + way_over(p, 2, 4) + way_over(p, 4, 6)
+    let more = (over - way_over(p, 0, 6)).to_f64()
+    let size = 0.0f64
+    for v in p { size += v.to_f64() * v.to_f64() }
+    if depth < 20 && more * more > size / 16.0 * 1e-16 {
+        let q: [f32; 14] = [0.0; 14]
+        for i in 0..2u64 {
+            let (a, b, c, d) = (p[i], p[i + 2], p[i + 4], p[i + 6])
+            let (ab, bc, cd) = ((a + b) / 2.0, (b + c) / 2.0, (c + d) / 2.0)
+            let (l, m) = ((ab + bc) / 2.0, (bc + cd) / 2.0)
+            q[i] = a; q[i + 2] = ab; q[i + 4] = l; q[i + 6] = (l + m) / 2.0; q[i + 8] = m; q[i + 10] = cd; q[i + 12] = d
+        }
+        r.halve([q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]], from, mut run, depth + 1)
+        r.halve([q[6], q[7], q[8], q[9], q[10], q[11], q[12], q[13]], from, mut run, depth + 1)
+        return
+    }
+    run += over
+    r.xs.push(p[6]); r.ys.push(p[7]); r.at.push(from + run)
 }
 /// Is a point inside a path, or on its edge? Open parts count as closed.
 pub fn hits(p: kilat.geom.Path, x: f32, y: f32, odd: bool) -> bool {
@@ -294,55 +352,12 @@ pub fn Area.join(mut a: Area, o: Area, m: kilat.geom.Mat) {
     a.add(m.x(o.l, o.b), m.y(o.l, o.b))
     a.add(m.x(o.r, o.b), m.y(o.r, o.b))
 }
+pub fn Area.rect(a: Area) -> kilat.gfx.RRect { kilat.gfx.RRect { x: a.l, y: a.t, w: a.w(), h: a.h() } }
 pub fn Area.w(a: Area) -> f32 { if a.empty() { 0.0 } else { a.r - a.l } }
 pub fn Area.h(a: Area) -> f32 { if a.empty() { 0.0 } else { a.b - a.t } }
 
 /// The tight bounds of a path.
-pub fn path_area(p: kilat.geom.Path) -> Area {
-    let a = Area {}
-    let k: u64 = 0
-    let q: u64 = 0
-    let (x, y) = (0.0f32, 0.0f32)
-    for v in p.verbs {
-        let n: u64 = match v { 0 | 1 => 2, 2 | 5 => 4, 3 => 6, _ => 0 }
-        if n == 0 { continue }
-        let (ex, ey) = (p.pts[k + n - 2], p.pts[k + n - 1])
-        a.add(ex, ey)
-        if n == 6 {
-            for t in turns(x, p.pts[k], p.pts[k + 2], ex) { a.add(cubic_at(x, p.pts[k], p.pts[k + 2], ex, t), ey) }
-            for t in turns(y, p.pts[k + 1], p.pts[k + 3], ey) { a.add(ex, cubic_at(y, p.pts[k + 1], p.pts[k + 3], ey, t)) }
-        } else if v == kilat.geom.CONIC {
-            for i in 1..32u64 { let t = i.to_f32() / 32.0; a.add(conic_at(x, p.pts[k], ex, p.ws[q], t), conic_at(y, p.pts[k + 1], ey, p.ws[q], t)) }
-            q += 1
-        } else if n == 4 {
-            let tx = (x - p.pts[k]) / (x - 2.0 * p.pts[k] + ex)
-            if tx > 0.0 && tx < 1.0 { let u = 1.0 - tx; a.add(u * u * x + 2.0 * u * tx * p.pts[k] + tx * tx * ex, ey) }
-            let ty = (y - p.pts[k + 1]) / (y - 2.0 * p.pts[k + 1] + ey)
-            if ty > 0.0 && ty < 1.0 { let u = 1.0 - ty; a.add(ex, u * u * y + 2.0 * u * ty * p.pts[k + 1] + ty * ty * ey) }
-        }
-        x = ex
-        y = ey
-        k += n
-    }
-    a
-}
-priv fn cubic_at(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 { let u = 1.0 - t; u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d }
-/// Where a cubic turns back, inside 0..1.
-priv fn turns(p0: f32, p1: f32, p2: f32, p3: f32) -> Vec<f32> {
-    let out: Vec<f32> = []
-    let a = -p0 + 3.0 * p1 - 3.0 * p2 + p3
-    let b = 2.0 * (p0 - 2.0 * p1 + p2)
-    let c = p1 - p0
-    let q: Vec<f32> = []
-    let a3 = a
-    if std.f32.abs(a3) < 1e-6 { if std.f32.abs(b) > 1e-9 { q.push(-c / b) } }
-    else {
-        let d = b * b - 4.0 * a3 * c
-        if d >= 0.0 { let r = std.f32.sqrt(d); q.push((-b + r) / (2.0 * a3)); q.push((-b - r) / (2.0 * a3)) }
-    }
-    for t in q { if t > 0.0 && t < 1.0 { out.push(t) } }
-    out
-}
+pub fn path_area(p: kilat.geom.Path) -> Area { let b = p.bounds(); Area { l: b[0], t: b[1], r: b[2], b: b[3] } }
 
 pub fn map_path(p: kilat.geom.Path, m: kilat.geom.Mat) -> kilat.geom.Path {
     let q = kilat.geom.Path { verbs: p.verbs.clone(), pts: [], ws: p.ws.clone() }
@@ -366,4 +381,14 @@ pub fn join_path(mut to: kilat.geom.Path, p: kilat.geom.Path) {
         if i > 0 && r.at[i] == r.at[i - 1] && (r.xs[i] != r.xs[i - 1] || r.ys[i] != r.ys[i - 1]) { to.close(); first = true }
     }
     to.close()
+}
+test "scripts are told how long a path is" {
+    // The numbers are Chrome's.
+    let known: Vec<(str, f32)> = [("M10 50 C 70 10, 120 90, 170 50", 168.504), ("M10 50 Q 150 -90 310 50", 339.18619), ("M10 50 A 90 60 20 0 1 170 90", 188.34541)]
+    for q in known {
+        assert std.f32.abs(measure_told(q.0).total() - q.1) < 0.001
+    }
+    let r = measure_told("M10 50 Q 150 -90 310 50")
+    let at = r.point(r.total() * 0.5)
+    assert std.f32.abs(at.0 - 159.22157) < 0.001 && std.f32.abs(at.1 + 19.94449) < 0.001
 }

@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#fff}#root{position:relative;width:960px;height:480px;overflow:hidden;color:#0a7d4b}
+i{position:absolute;width:20px;height:20px;box-sizing:border-box}i.w{width:75px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="480"></div><script>
+// Left: ways to write one color, each with four alphas, as a background, a gradient, a shadow, a border, halfway between two keys, on a canvas and in a gradient there.
+// Which of them keep a fraction and which become bytes shows in the gradients and between the keys.
+const ways = [a => `rgba(100, 37, 201, ${a})`, a => `rgba(100, 37, 201, ${a * 100}%)`, a => `rgb(100 37 201 / ${a})`, a => `rgb(100 37 201 / ${a * 100}%)`, a => `rgba(39.4%, 14.7%, 78.7%, ${a})`, a => `rgb(39.4% 14.7% 78.7% / ${a})`, a => `rgb(100.4 37.4 200.6 / ${a})`, a => `rgba(100.4, 37.4, 200.6, ${a})`,
+  a => `hsla(263, 69%, 47%, ${a})`, a => `hsl(263 69% 47% / ${a})`, a => `hsl(263 69% 47% / ${a * 100}%)`, a => `hwb(263 15.2% 21.3% / ${a})`, a => `hwb(263 15.2% 21.3% / ${a * 100}%)`, a => `rgb(calc(100) 37 201 / ${a})`, a => `rgb(none 37 201 / ${a})`, a => `color-mix(in srgb, rgb(100 37 201) ${a * 100}%, transparent)`, a => `rgb(from rgb(100 37 201) r g b / ${a})`, a => `color(srgb .392 .145 .788 / ${a})`];
+const alphas = [.013, .3, .5, .701], root = document.getElementById('root'); let css = '', html = '';
+ways.forEach((w, y) => alphas.forEach((a, x) => {
+  const c = w(a); [`background-color:${c}`, `background:linear-gradient(${c},${c}) #1c2a10`, `box-shadow:inset 0 0 0 20px ${c}`, `border:10px solid ${c}`, `background-color:#24361a;animation:k${y}_${x} 1s linear -.5s paused both`].forEach((m, k) => { html += `<i class="c${y}_${x}_${k}" style="left:${(k * 4 + x) * 20}px;top:${y * 20}px"></i>`; css += `.c${y}_${x}_${k}{${m}}\n`; });
+  css += `@keyframes k${y}_${x}{from{background-color:${c}}to{background-color:rgba(10,200,60,.6)}}\n`;
+}));
+// Right: colors made from others, plain, as a border and in a gradient to white.
+const made = ['color-mix(in srgb, CurrentColor 20%, transparent)', 'color-mix(in oklab, currentcolor 50%, transparent)', 'color-mix(in oklch, currentcolor 30%, #e11d48)', 'rgb(from currentcolor r g b / .4)', 'hsl(from currentcolor h s 80%)', 'oklch(from currentcolor calc(l + .2) c h)', 'hwb(from #e11d48 h w b)', 'hwb(from #2563eb h 40% b)', 'hwb(120 80% 60%)', 'hwb(210 20 30)', 'hsl(210 60 50)', 'hsl(from #e11d48 calc(h + 120) s l)', 'lab(50 70 30)', 'lch(45 80 280)', 'lab(from #e11d48 l a b)', 'lch(from #e11d48 l c h)', 'color(from #e11d48 srgb r g b)', 'color(from #e11d48 display-p3 r g b)', 'color(display-p3 .9 .2 .3)', 'rgb(none 29 72)', 'oklch(.6 none 20)', 'oklch(.7 .3 150)', 'light-dark(#e11d48, #000)', 'rgb(from oklch(.7 .3 150) r g b)'];
+made.forEach((c, y) => ['background-color:' + c, 'border:10px solid ' + c, `background:linear-gradient(90deg,${c},#fff)`].forEach((m, x) => { html += `<i class="w m${y}_${x}" style="left:${720 + x * 80}px;top:${y * 20}px"></i>`; css += `.m${y}_${x}{${m}}\n`; }));
+const s = document.createElement('style'); s.textContent = css; document.head.append(s); root.innerHTML = html;
+const v = document.createElement('canvas'); v.width = 160; v.height = 360; v.style.cssText = 'position:absolute;left:400px;top:0'; root.append(v); const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 160, 360);
+ways.forEach((w, y) => alphas.forEach((a, x) => { g.fillStyle = w(a); g.fillRect(x * 20, y * 20, 20, 20); const q = g.createLinearGradient(0, 0, 0, 360); q.addColorStop(0, w(a)); q.addColorStop(1, w(a)); g.fillStyle = q; g.fillRect(80 + x * 20, y * 20, 20, 20); }));
+// What a canvas and a style say of them.
+const said = document.createElement('div'); said.style.cssText = 'position:absolute;left:565px;top:0;width:150px;font:400 9px/20px Arial;color:#000;white-space:nowrap'; root.append(said);
+said.innerHTML = ways.slice(0, 14).map(w => { g.fillStyle = w(.3); const t = document.createElement('b'); t.style.color = w(.701); root.append(t); const c = getComputedStyle(t).color; t.remove(); return `${g.fillStyle.replace('rgba', '')} ${c.replace('rgba', '')}`; }).join('<br>');
+window.__timelines = {};
+</script></body></html>

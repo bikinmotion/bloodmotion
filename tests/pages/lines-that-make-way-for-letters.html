@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>An underline stops at the whole pixels beside a letter that reaches half a pixel into it, and its place goes by the text before that is put on whole pixels</title><style>
+@font-face{font-family:Jakarta;src:url(jakarta.ttf)}
+body{margin:0}#root{background:#fff;width:900px;height:560px;position:relative;overflow:hidden;font:20px/24px Jakarta;color:#334}
+p{position:absolute;margin:0;white-space:pre;text-decoration:underline solid #d33 1px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="560"></div><script>
+const r = document.getElementById('root'), auto = 'text-decoration-thickness:auto;', big = 'font-size:27px;';
+const put = (x, y, css) => { const p = document.createElement('p'); p.style.cssText = `left:${x}px;top:${y}px;${css}`; p.textContent = 'yjgpQ'; r.appendChild(p); };
+for (let k = 0; k < 10; k++) {
+  const x = 5 + k * 90, f = k / 10;
+  put(x + f, 2, ''); put(x + f, 42, auto + 'font-size:17px'); put(x + f, 82, auto + big); put(x, 122, 'text-decoration-thickness:' + (1 + k % 4) + 'px;text-underline-offset:' + (k - 4) + 'px');
+  put(x, 162, auto + 'font-size:' + (16 + k) + 'px'); put(x, 202, auto + 'font-size:' + (26 + k) + 'px'); put(x, 242 + f, 'text-decoration-style:dotted;' + auto + big); put(x + f, 282, 'text-decoration-style:dashed;' + auto + big);
+  put(x, 322 + f, 'text-decoration-style:dashed;text-decoration-thickness:3px;' + big); put(x + f, 362, 'text-decoration-thickness:1.6px;text-underline-offset:' + k / 5 + 'px;' + big);
+  put(x, 402 + (f > .4 && f < .8 ? 0 : f), 'text-decoration-thickness:2px;' + big); put(x, 442 + f, 'text-decoration-style:wavy;' + auto + big); put(x, 502 + f, 'text-decoration-style:double;text-underline-position:under;' + auto + big);
+}
+window.__timelines = {};</script></body></html>

@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:960px;height:360px;overflow:hidden;background:linear-gradient(90deg,#d0e0f0,#304060)}#root>div{position:absolute;width:100px;height:70px}#root>div>div{position:absolute}p,i{position:absolute;margin:0;inset:0;background:#c03050}i{inset:12px 40px 20px -10px;background:#20a060}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="360"></div><script>
+// A painted group that fades is a picture that is laid over the page. When a soft clip cuts it, it fades first and lands after that. When it lies inside the clip, or the clip is hard, both happen at once.
+const clips = ['overflow:hidden', 'overflow:hidden;border-radius:14px', 'overflow:hidden;border-radius:14px;margin:.4px 0 0 .3px', 'clip-path:circle(30px)'], boxes = ['inset:0', 'inset:-15px', 'inset:16px', 'inset:20px 20px -15px 14px', 'inset:-15px;mix-blend-mode:multiply', 'inset:-15px;transform:rotate(5deg)', 'inset:.4px -9px .3px 5px', 'inset:-15px;border-radius:30px;overflow:hidden'];
+clips.forEach((clip, y) => boxes.forEach((box, x) => { const d = document.createElement('div'); d.style.cssText = `left:${10 + x * 119}px;top:${10 + y * 88}px;${clip}`; d.innerHTML = `<div style="opacity:.6;${box}"><p></p><i></i></div>`; document.getElementById('root').append(d); }));
+window.__timelines = {};
+</script></body></html>

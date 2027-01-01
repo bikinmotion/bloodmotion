@@ -41,10 +41,16 @@ try strict-stops 1 'grep "not supported" $d/err && [ ! -e $d/x.mp4 ]' render fau
 try snapshot-at 0 'js "len(r[\"frames\"])==2 and all(os.path.isfile(f[\"path\"]) for f in r[\"frames\"])" && [ -f $d/at-0.25s.png ] && [ -f $d/at-0.5s.png ] && [ $(size $d/at-0.5s.png) = 320,180 ]' snapshot page --at 0.25,0.5 --no-end --keep -o $T/snapshot-at --json --timeout 60000
 try snapshot-range 0 'js "[round(f[\"time\"],2) for f in r[\"frames\"]]==[0.1,0.3,0.5]"' snapshot page --range 0.1,0.5 --frames 3 -o $T/snapshot-range --json
 try snapshot-default 0 'js "len(r[\"frames\"])==5 and \"/.hyperframes/artifacts/snapshots/\" in r[\"outputDir\"]"' snapshot page --json
+try snapshot-strict-clean 0 '[ -f $d/at-0.25s.png ]' snapshot page --at 0.25,0.5 --no-end --keep --strict -o $T/snapshot-strict-clean
+try snapshot-strict-stops 1 'grep "not supported: file not found: not-there.png" $d/err && js "r[\"ok\"] is False" && [ -f $d/at-0.25s.png ]' snapshot faults/unsupported.html --at 0.25 --no-end --keep --strict --json -o $T/snapshot-strict-stops
+try snapshot-strict-later 1 'grep "not supported: script error TypeError" $d/err && [ -f $d/at-1.5s.png ]' snapshot later.html --at 0.25,0.5,1.5 --no-end --keep --strict -o $T/snapshot-strict-later
+try snapshot-not-strict 0 'grep "not supported: script error TypeError" $d/err' snapshot later.html --at 0.25,0.5,1.5 --no-end -o $T/snapshot-not-strict
 try snapshot-review 0 'js "len(r[\"review\"][\"seams\"])==2 and len(r[\"review\"][\"scenes\"])==3 and all(os.path.isfile(p) for k in (\"beats\",\"seams\",\"phone\") for p in r[\"review\"][\"sheets\"][k])"' snapshot scenes --review --json
 try snapshot-review-range 0 'js "len(r[\"review\"][\"seams\"])==1 and r[\"review\"][\"window\"]==[0,1.5]"' snapshot scenes --review --json --range 0,1.5
 try check-clean 0 'js "r[\"ok\"] and r[\"supported\"] and r[\"errors\"]==[]"' check scenes --json
 try check-faults 1 'js "not r[\"ok\"] and all(any(c in e for e in r[\"errors\"]+r[\"warnings\"]) for c in (\"contrast_aa_failure\",\"canvas_overflow\",\"blank_span\",\"page_error\",\"console_error\"))"' check faults --json
+try check-text-shown 0 'js "r[\"errors\"]==[]"' check shown.html --json
+try check-text-covered 1 'js "any(\"text_occluded\" in e for e in r[\"errors\"])"' check covered.html --json
 try check-unsupported 1 'js "sorted(u[\"kind\"]+\" \"+u[\"name\"] for u in r[\"unsupported\"] if u[\"effect\"]!=\"harmless\")==sorted(open(\"$T/unsupported.txt\").read().splitlines()) and not r[\"supported\"] and set(r[\"unsupported\"][0])=={\"kind\",\"name\",\"where\",\"count\",\"effect\"}"' check faults/unsupported.html --json --no-contrast
 APP=$T/limited try limited-memory 0 '[ $(frames $d/x.mp4) = 6 ]' render canvases.html -q draft --no-cache -o $T/limited-memory/x.mp4
 try doctor 0 'js "r[\"ok\"] and r[\"renderReady\"] and any(c[\"name\"]==\"FFmpeg\" for c in r[\"checks\"])"' doctor --json
@@ -56,6 +62,15 @@ printf '#!/bin/bash\nulimit -v %s 2> /dev/null; exec "%s" "$@"\n' $most "$APP" >
 cat > canvases.html <<'H'
 <!doctype html><html><body style="margin:0"><div data-composition-id="m" data-start="0" data-duration="0.2" data-width="320" data-height="180" style="width:320px;height:180px;background:#246"></div><script>window.__timelines = {}; window.kept = []
 for (let i = 0; i < 12; i++) { const c = document.createElement('canvas'); c.width = 4000; c.height = 2000; const x = c.getContext('2d'); x.fillRect(0, 0, 4000, 2000); x.getImageData(5, 5, 1, 1); kept.push(c) }</script></body></html>
+H
+# Text in a layer that takes no clicks, under a box of which `clip-path` leaves a strip. Without the `clip-path` the box covers it.
+cat > shown.html <<'H'
+<!doctype html><html><body style="margin:0"><div data-composition-id="m" data-no-timeline data-start="0" data-duration="1" data-width="640" data-height="360" style="position:relative;width:640px;height:360px;background:#fff"><div style="position:absolute;inset:0;background:#246;z-index:1"></div><div style="position:absolute;inset:0;z-index:2;pointer-events:none;font:60px sans-serif;color:#fff"><div style="position:absolute;left:100px;top:60px">Hello</div><div style="position:absolute;left:100px;top:220px;clip-path:inset(0)">World</div></div><div style="position:absolute;left:80px;top:40px;width:400px;height:120px;background:#c33;z-index:3;clip-path:inset(0 0 0 95%)"></div></div></body></html>
+H
+sed 's/;clip-path:inset(0 0 0 95%)//' shown.html > covered.html
+# A fault that only a later moment shows. Copies of the process share the moments, and what each of them finds has to count.
+cat > later.html <<'H'
+<!doctype html><html><body style="margin:0"><div data-composition-id="m" data-start="0" data-duration="2" data-width="320" data-height="180" style="width:320px;height:180px;background:#246"></div><script>window.__timelines = {}; addEventListener('hf-seek', e => { if (e.detail.time > 1) null.run() })</script></body></html>
 H
 echo '{"word":"File","nope":1}' > v.json; echo '[{"name":"one","word":"A"},{"name":"two","word":"B"}]' > rows.json
 grep -v '^$' jobs | tr '\n' '\0' | xargs -0 -P "${JOBS:-3}" -n 1 bash -c 2>&1 | sort > result; grep -v '^ok' result; n=$(grep -c '^ok' result); m=$(grep -c . jobs); echo "$n of $m are right"; [ "$n" = "$m" ]

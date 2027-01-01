@@ -61,6 +61,8 @@ pub fn put_frame(mut st: Style, prop: str, s: str, u: Units) {
             f.widths = read_wides(parts[1], u)
             f.outsets = read_wides(parts[2], u)
             if ways.len() > 0 { f.across = ways[0]; f.down = ways[ways.len() - 1] }
+            // The old name always fills the middle too.
+            if prop.starts_with("-webkit-") && f.img != .None { f.filled = true }
         }
     }
     st.frame = if f == (Frame {}) { .None } else { .Some(f) }
@@ -109,18 +111,20 @@ pub fn Painter.frame(mut o: Painter, f: Fonts, st: Style, border: [f32; 4], box:
         let down = if row == 1 && r.down > 0 { along_edge(r.down, to.h, sh * ky) } else { Option<(f32, f32, f32)>.Some((to.h, 0.0f32, to.h)) }
         let .Some(a) = across else { continue }
         let .Some(b) = down else { continue }
-        let many = a.0 < to.w - 0.01 || b.0 < to.h - 0.01
-        if many { o.ops.push(.ClipBox { rect: to, mat }) }
-        let ty = b.1
-        while ty < to.h - 0.01 {
-            let tx = a.1
-            while tx < to.w - 0.01 {
-                o.piece(f, st, r.img, id, nw, nh, kilat.gfx.RRect { x: sx[col], y: sy[row], w: sw, h: sh }, kilat.gfx.RRect { x: to.x + tx, y: to.y + ty, w: a.0, h: b.0 }, mat)
-                tx += a.2
-            }
-            ty += b.2
-        }
-        if many { o.pop() }
+        let from = kilat.gfx.RRect { x: sx[col], y: sy[row], w: sw, h: sh }
+        if a.0 >= to.w - 0.01 && b.0 >= to.h - 0.01 { o.piece(f, st, r.img, id, nw, nh, from, to, mat); continue }
+        // What repeats is drawn once into a picture of whole pixels, the room up to the next one included, and that is laid side by side.
+        let (kw, kh) = tile_scale(o.filled_at(mat))
+        let (iw, ih) = (most(1.0, std.f32.ceil(a.2 * kw)), most(1.0, std.f32.ceil(b.2 * kh)))
+        let one = kilat.gfx.RRect { x: 0.0, y: 0.0, w: a.0, h: b.0 }
+        let place = kilat.geom.Mat.scale(iw / a.2, ih / b.2)
+        let old = std.mem.replace(mut o.ops, [.Clip { path: rrect_path(one), even_odd: false, mat: place, crisp: true }])
+        o.piece(f, st, r.img, id, nw, nh, from, one, place)
+        o.pop()
+        let ops = std.mem.replace(mut o.ops, old)
+        let what = if r.img is .Grad(g) { grad_key(g, nw, nh, iw, ih, st.inh.color) } else { "piece $id $iw $ih ${st.inh.pixelated}" }
+        let tile = o.tile("$what ${from.x} ${from.y} ${from.w} ${from.h} ${a.0} ${a.2} ${b.0} ${b.2}", kilat.gfx.Scene { ops }, iw.to_u32(), ih.to_u32())
+        o.ops.push(.Box { rect: to, mat, paint: .Pattern { image: tile, repeat_x: true, repeat_y: true, smooth: true, alpha: 1.0, mat: kilat.geom.Mat { a: a.2 / iw, d: b.2 / ih, e: to.x + a.1, f: to.y + b.1 }, drawn: true } })
     } }
     true
 }
@@ -131,7 +135,10 @@ priv fn Painter.piece(mut o: Painter, f: Fonts, st: Style, img: Img, id: u32, nw
     if img is .Grad(g) { o.ops.push(.Box { rect: from, mat: place, paint: grad_paint(g, 0.0, 0.0, nw, nh, st.inh.color) }); return }
     let file = o.images.vector_of(id)
     if file == NONE { o.ops.push(.Picture { image: id, sx: from.x, sy: from.y, sw: from.w, sh: from.h, to, smooth: !st.inh.pixelated, alpha: 1.0, mat, blend: .Over }); return }
-    o.ops.push(.ClipBox { rect: to, mat })
+    // The file cuts itself to the whole pixels around its place.
+    let (x0, y0) = (std.f32.floor(to.x), std.f32.floor(to.y))
+    let whole = kilat.gfx.RRect { x: x0, y: y0, w: std.f32.ceil(to.x + to.w) - x0, h: std.f32.ceil(to.y + to.h) - y0 }
+    o.ops.push(.Clip { path: rrect_path(whole), even_odd: false, mat, crisp: true })
     o.vector(f, file.to_u64(), nw, nh, place)
     o.pop()
 }

@@ -167,7 +167,13 @@ fn trim_shelf(home: str, most: u64) needs { std.sys.Fs } {
         for e in (try std.sys.Fs.list("$home/${d.name}")).ok() ?? [] {
             let path = "$home/${d.name}/${e.name}"
             if e.name == "index" { continue }
-            if (try std.sys.Fs.stat(path)).ok() is .Some(s) { all.push(Held { path, len: s.len, used: s.modified.ns }); sum += s.len }
+            if (try std.sys.Fs.stat(path)).ok() is .Some(s) {
+                // A file from the web has the date that its server gave it, often years ago. The mark next to it knows how long it is good for.
+                let used = s.modified.ns
+                if d.name == "web" { if (try std.sys.Fs.stat("$path.til")).ok() is .Some(m) { used = m.modified.ns } }
+                all.push(Held { path, len: s.len, used })
+                sum += s.len
+            }
         }
     }
     if sum <= most { return }
@@ -226,3 +232,16 @@ test "a film is cut into kept pieces where they fit" {
     assert laid_out(again.plan(film, 60)) == "0+60k 60+60k 120+60k 180+20k "
 }
 test "numbers as text" { assert hex(0x0123456789abcdef) == "0123456789abcdef"; assert text_key("a") != text_key("b"); assert chain([1, 2]) != chain([2, 1]) }
+test "a full shelf does not lose the files of the web first" {
+    provide { std.sys.Host, kilat.media.Pipe } {
+        let home = "${kilat.media.tidy(std.sys.Env.var("TMPDIR") ?? kilat.media.scratch())}/bloodmotion-full-${std.sys.Process.pid()}"
+        std.sys.Fs.make_dir_all("$home/web")?
+        std.sys.Fs.make_dir_all("$home/film")?
+        for name in ["web/letters", "web/letters.til", "web/old", "film/a", "film/b"] { std.sys.Fs.write_atomic("$home/$name", "0123456789")? }
+        // The letters are from 2019 and good until 2036, the other file has no mark any more, and the pieces were used in 2026.
+        let _ = kilat.media.output("cd ${kilat.media.quoted(home)} && touch -t 201901010000 web/letters web/old && touch -t 203601010000 web/letters.til && touch -t 202601010000 film/a && touch -t 202601020000 film/b")
+        trim_shelf(home, 40)
+        assert !there("$home/web/old") && !there("$home/film/a") && there("$home/film/b") && there("$home/web/letters") && there("$home/web/letters.til")
+        std.sys.Fs.remove_tree(home)?
+    }
+}

@@ -35,31 +35,8 @@ pub fn Hull.path(mut h: Hull, m: kilat.geom.Mat, p: kilat.geom.Path, pad: f32) {
 /// The box a filter's result lies in, for a source that lies in `h`. `k` takes the filter's lengths to the space of `h`.
 pub fn Hull.through(h: Hull, steps: Vec<kilat.gfx.FilterNode>, k: f32) -> Hull {
     if steps.len() == 0 { return h }
-    let out: Vec<Hull> = []
-    for n in steps {
-        let a = if n.a < 0 { h } else { out[n.a.to_u64()] }
-        let b = if n.b < 0 { h } else { out[n.b.to_u64()] }
-        let all = Hull { x0: -100000.0, y0: -100000.0, x1: 100000.0, y1: 100000.0 }
-        let o = match n.op {
-            .Blur { sx, sy } => a.grow(sx * 3.0 * k, sy * 3.0 * k)
-            .Offset { dx, dy } => a.slide(dx * k, dy * k)
-            .DropShadow { dx, dy, sx, sy, color: _ } => a.join(a.slide(dx * k, dy * k).grow(sx * 3.0 * k, sy * 3.0 * k))
-            .Morph { rx, ry, dilate } => if dilate { a.grow(rx * k, ry * k) } else { a.grow(-rx * k, -ry * k) }
-            .Displace { scale, .. } => { let v = std.f32.abs(scale) / 2.0 * k; a.grow(v, v) }
-            .Mix { blend } => match blend { .SrcIn => a.cut(b), .DstIn => a.cut(b), .SrcOut => a, .SrcAtop => b, .DstOut => b, .DstAtop => a, _ => a.join(b) }
-            .Arithmetic { .. } => a.join(b)
-            .Merge { more } => { let q = a.join(b); for m in more { q = q.join(if m < 0 { h } else { out[m.to_u64()] }) }; q }
-            .Flood { .. } => all
-            .Turbulence { .. } => all
-            .Light { .. } => all
-            .Image { image: _, x, y, w, h: t } => if k == 1.0 { Hull { x0: x, y0: y, x1: x + w, y1: y + t } } else { all }
-            .Tile { .. } => all
-            _ => a
-        }
-        if n.crop.len() == 4 && k == 1.0 { o = o.cut(Hull { x0: n.crop[0], y0: n.crop[1], x1: n.crop[0] + n.crop[2], y1: n.crop[1] + n.crop[3] }) }
-        out.push(o)
-    }
-    out[out.len() - 1]
+    let b = kilat.gfx.result_box(steps, [h.x0, h.y0, h.x1, h.y1], k)
+    Hull { x0: b[0], y0: b[1], x1: b[2], y1: b[3] }
 }
 /// Can the filter draw something when it is given nothing?
 pub fn from_nothing(steps: Vec<kilat.gfx.FilterNode>) -> bool {
@@ -95,7 +72,7 @@ pub fn span_of(ops: Vec<kilat.gfx.Op>, from: u64, end: u64, space: kilat.geom.Ma
     let i = from
     while i < end {
         match ops[i] {
-            .Fill { path, even_odd: _, mat, paint: _, blend: _ } => now.path(seen_in(space, back, mat), path, 0.0)
+            .Fill { path, mat, .. } => now.path(seen_in(space, back, mat), path, 0.0)
             .Line { path, stroke, mat, paint: _, blend: _ } => now.path(seen_in(space, back, mat), path, if pad >= 0.0 { pad } else { stroke.width / 2.0 })
             .Box { rect, mat, paint: _ } => now.rect(seen_in(space, back, mat), rect.x, rect.y, rect.w, rect.h)
             .Ring { outer, inner: _, mat, paint: _ } => now.rect(seen_in(space, back, mat), outer.x, outer.y, outer.w, outer.h)
@@ -107,7 +84,7 @@ pub fn span_of(ops: Vec<kilat.gfx.Op>, from: u64, end: u64, space: kilat.geom.Ma
             .Picture { image: _, sx: _, sy: _, sw: _, sh: _, to, smooth: _, alpha: _, mat, blend: _ } => now.rect(seen_in(space, back, mat), to.x, to.y, to.w, to.h)
             .Shadow { rect, hole: _, sigma, inset, color: _, mat } => if !inset { let p = sigma * 3.0; now.rect(seen_in(space, back, mat), rect.x - p, rect.y - p, rect.w + p * 2.0, rect.h + p * 2.0) }
             .Clip { path: _, even_odd: _, mat: _, crisp: _ } => marks.push(0)
-            .ClipBox { rect: _, mat: _ } => marks.push(0)
+            .ClipBox { .. } => marks.push(0)
             .Push { layer } => { marks.push(i + 1); held.push(now); now = Hull {} }
             .Pop => {
                 if marks.len() == 0 { break }

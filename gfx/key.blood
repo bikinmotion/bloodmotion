@@ -17,10 +17,11 @@ fn mix_floats_of(h: u64, v: [f32]) -> u64 {
 fn mix_mat(h: u64, m: kilat.geom.Mat) -> u64 { mixf(mix2(mix2(mix2(mix2(h, m.a, m.b), m.c, m.d), m.e, m.f), m.g, m.h), m.i) }
 /// The map of a shape to the last bit: a picture that moves by a five thousandth of a pixel can still show in one row. Zeros count as equal.
 fn mix_place(h: u64, m: kilat.geom.Mat) -> u64 { mixf(mix2(mix2(mix2(mix2(h, m.a + 0.0, m.b + 0.0), m.c + 0.0, m.d + 0.0), m.e + 0.0, m.f + 0.0), m.g + 0.0, m.h + 0.0), m.i) }
-/// A map behind a lens comes out of a product with its inverse. It is rounded, and drawn as rounded, so that content which only moved keeps its key.
+/// A map behind a lens that turns comes out of a product with its inverse. It is rounded, and drawn as rounded, so that content which only moved keeps its key.
+/// Places go to 1600ths of a pixel, which hold the 64ths of the layout and the hundredths of scripts. No step lies in the middle between two 256ths, the measure of the sides of boxes.
 fn coarse_mat(m: kilat.geom.Mat) -> kilat.geom.Mat {
     if !kilat.geom.Mat.affine(m) { return m }
-    kilat.geom.Mat { a: rough(m.a, 1048576.0), b: rough(m.b, 1048576.0), c: rough(m.c, 1048576.0), d: rough(m.d, 1048576.0), e: rough(m.e, 1024.0), f: rough(m.f, 1024.0), ..m }
+    kilat.geom.Mat { a: rough(m.a, 1048576.0), b: rough(m.b, 1048576.0), c: rough(m.c, 1048576.0), d: rough(m.d, 1048576.0), e: rough(m.e, 1600.0), f: rough(m.f, 1600.0), ..m }
 }
 /// `v` on a grid of 1 / `steps`, never negative zero.
 fn rough(v: f32, steps: f32) -> f32 { std.f32.floor(v * steps + 0.5) / steps + 0.0 }
@@ -30,6 +31,12 @@ fn mix_path(h: u64, p: kilat.geom.Path) -> u64 {
     let k = mix(h, p.verbs.len())
     for v in p.verbs { k = mix(k, v.to_u64()) }
     mix_floats_of(mix_floats_of(k, p.pts), p.ws)
+}
+fn mix_cut(h: u64, c: kilat.geom.Cut) -> u64 {
+    let k = mix(mix(h, c.units.to_u32().to_u64()), if c.varied { 1 } else { 0 })
+    for (i, a, b) in c.between { k = mix(mix(k, i.to_u64()), a.to_u64() | (b.to_u64() << 32)) }
+    for p in c.parts { k = mix_floats_of(mix(mix(k, p.from), p.to), [p.x, p.y]) }
+    k
 }
 fn mix_area(h: u64, a: Area) -> u64 { mix(mix(h, a.x0.to_u32().to_u64() | (a.y0.to_u32().to_u64() << 32)), a.x1.to_u32().to_u64() | (a.y1.to_u32().to_u64() << 32)) }
 
@@ -108,6 +115,7 @@ fn mix_pic(h: u64, id: u32, pics: [Pic]) -> u64 { mix(h, if id.to_u64() < pics.l
 pub fn sum_of(px: [u8]) -> u64 { mix_bytes(7, px) }
 /// What an empty picture shows.
 fn blank_key(w: u32, h: u32) -> u64 { mix(mix(18, w.to_u64()), h.to_u64()) }
+fn mix_grid(h: u64, g: Grid) -> u64 { if g.w == 0 { h } else { mix2(mix(mix(h, g.w.to_u64()), g.h.to_u64()), g.x.to_f32(), g.y.to_f32()) } }
 
 fn mix_filter(h: u64, op: FilterOp, pics: [Pic]) -> u64 {
     match op {
@@ -150,20 +158,26 @@ fn mix_nodes(h: u64, nodes: [FilterNode], pics: [Pic]) -> u64 {
     k
 }
 
-/// A map put before every map of a scene. `same` when it changes nothing.
+/// A map put before every map of a scene. `same` when it changes nothing, `whole` when it only moves by whole pixels. That takes nothing from a number, so there is nothing to round.
 @derive(Copy)
-struct Lens { mat: kilat.geom.Mat, same: bool, way: Way = Way {}, tiles: Tiles = Tiles {} }
+struct Lens { mat: kilat.geom.Mat, same: bool, whole: bool = false, way: Way = Way {}, tiles: Tiles = Tiles {} }
 fn Lens.none() -> Lens { Lens { mat: kilat.geom.Mat.id(), same: true } }
-fn Lens.of(l: Lens, m: kilat.geom.Mat) -> kilat.geom.Mat { if l.same { m } else { coarse_mat(kilat.geom.Mat.mul(l.mat, m)) } }
+fn Lens.of(l: Lens, m: kilat.geom.Mat) -> kilat.geom.Mat {
+    if l.same { return m }
+    let all = kilat.geom.Mat.mul(l.mat, m)
+    if l.whole { all } else { coarse_mat(all) }
+}
+/// The grid of a layer, counted from the first pixel of what is drawn on. A filter works on a picture of its own.
+fn Lens.grid(l: Lens, g: Grid) -> Grid { if g.w == 0 || l.same || !l.whole { g } else { Grid { x: g.x - l.mat.e.to_i32(), y: g.y - l.mat.f.to_i32(), ..g } } }
 
 /// The content of one drawing step.
 fn op_key(op: Op, lens: Lens, s: Store) -> u64 {
     let pics = s.pics
     match op {
-        .Fill { path, even_odd, mat, paint, blend } => mix(mix_paint(mix_place(mixb(mix_path(1, path), even_odd), lens.of(mat)), paint, pics), blend.num())
-        .Line { path, stroke, mat, paint, blend } => {
+        .Fill { path, even_odd, mat, paint, blend, box } => mix(mix_paint(mix_place(mixb(mixb(mix_path(1, path), even_odd), box), lens.of(mat)), paint, pics), blend.num())
+        .Line { path, stroke, mat, paint, blend, box } => {
             let s = mix_floats_of(mixf(mix2(mix(mix_path(2, path), join_num(stroke.join) * 4 + cap_num(stroke.cap)), stroke.width, stroke.miter), stroke.dash_offset), stroke.dash)
-            mix(mix_paint(mix_place(s, lens.of(mat)), paint, pics), blend.num())
+            mix(mix_paint(mix_place(mixb(s, box), lens.of(mat)), paint, pics), blend.num())
         }
         .Box { rect, mat, paint } => mix_paint(mix_place(mix_box(3, rect), lens.of(mat)), paint, pics)
         .Ring { outer, inner, mat, paint } => mix_paint(mix_place(mix_box(mix_box(4, outer), inner), lens.of(mat)), paint, pics)
@@ -172,17 +186,20 @@ fn op_key(op: Op, lens: Lens, s: Store) -> u64 {
             for g in glyphs { k = mix2(mix(k, if g.outline.to_u64() < s.outlines.len() { s.outlines[g.outline.to_u64()].key } else { 0 }), g.x, g.y) }
             mix_paint(mix_place(k, lens.of(mat)), paint, pics)
         }
-        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard } => {
+        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard, copied, open } => {
             let k = mix_box(mix2(mix2(mix_pic(6, image, pics), sx, sy), sw, sh), to)
-            mix(mix_place(mixf(mixb(mixb(k, smooth), hard), alpha), lens.of(mat)), blend.num())
+            mix(mix_place(mixf(mixb(mixb(mixb(mixb(k, smooth), hard), copied), open), alpha), lens.of(mat)), blend.num())
         }
         .Shadow { rect, hole, sigma, inset, color, mat } => mix_place(mix_color(mixb(mixf(mix_box(mix_box(7, rect), hole), sigma), inset), color), lens.of(mat))
         .Clip { path, even_odd, mat, crisp } => mix_place(mixb(mixb(mix_path(8, path), even_odd), crisp), lens.of(mat))
-        .ClipBox { rect, mat } => mix_place(mix_box(9, rect), lens.of(mat))
+        .ClipBox { rect, mat, edge, joins } => mix_place(mixb(mixb(mix_box(9, rect), edge), joins), lens.of(mat))
         .Push { layer } => {
-            let k = mixb(mix_place(mix(mixf(10, layer.opacity), layer.blend.num()), lens.of(layer.mat)), layer.luma != layer.sheet)
+            let k = mixb(mix_place(mix(mix(mixf(10, layer.opacity), layer.fade().to_u64()), layer.blend.num()), lens.of(layer.mat)), layer.luma != layer.sheet)
             if layer.sum { k = mix(k, 12) }
-            mix_box(mix_nodes(mix_nodes(k, layer.filter, pics), layer.backdrop, pics), layer.within)
+            if layer.laid || layer.copied { k = mixb(mixb(mix(k, 13), layer.copied), layer.once) }
+            // The last digits of its scale decide how many pixels glass has.
+            if layer.backdrop.len() > 0 { k = mix2(mix2(k, layer.turn[0], layer.turn[1]), layer.turn[2], layer.turn[3]) }
+            mix_grid(mix2(mix2(mix_box(mix_nodes(mix_nodes(k, layer.filter, pics), layer.backdrop, pics), layer.within), layer.holds[0], layer.holds[1]), layer.holds[2], layer.holds[3]), lens.grid(layer.grid))
         }
         .Pop => 11
     }
@@ -212,5 +229,16 @@ test "a picture that moves by less than anybody sees still gets another key" {
     assert op_key(at, Lens.none(), s) != op_key(test_card(539.52), Lens.none(), s)
     let (a, b) = (kilat.geom.Mat { e: -100.0, f: -200.3 }, kilat.geom.Mat { e: -100.0, f: -200.30001 })
     assert op_key(test_card(539.52), Lens { mat: a, same: false }, s) == op_key(test_card(539.52), Lens { mat: b, same: false }, s)
+}
+test "what moves by whole pixels keeps its key and its place" {
+    let s = Store.new()
+    let (a, b) = (Lens { mat: kilat.geom.Mat.shift(-737.0, -539.0), same: false, whole: true }, Lens { mat: kilat.geom.Mat.shift(-737.0, -541.0), same: false, whole: true })
+    assert op_key(test_card(539.4), a, s) == op_key(test_card(541.4), b, s) && op_key(test_card(539.4), a, s) != op_key(test_card(539.4001), a, s)
+    // 0.4 pixels are 102.4 parts. A grid of 1024 steps would make that 102.5, which is one part too many after the next rounding.
+    assert near8(a.of(kilat.geom.Mat.shift(737.0, 539.4)).f) == 102 && near8(Lens { mat: kilat.geom.Mat.shift(-737.0, -539.0), same: false }.of(kilat.geom.Mat.shift(737.0, 539.4)).f) == 102
+}
+test "the grid of a layer goes along into the picture of a filter" {
+    let g = Grid { w: 192, h: 120, x: -30, y: -64 }
+    assert Lens { mat: kilat.geom.Mat.shift(-22.0, -60.0), same: false, whole: true }.grid(g) == Grid { x: -8, y: -4, ..g } && Lens.none().grid(g) == g
 }
 fn test_card(y: f32) -> Op { .Box { rect: RRect { x: 0.0, y: 0.0, w: 210.0, h: 540.0 }, mat: kilat.geom.Mat { a: 1.04, d: 1.04, e: 737.6, f: y }, paint: .Solid { color: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 } } } }

@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:640px;height:360px;overflow:hidden;background:#fff}.b{position:absolute;width:140px;height:70px;font:700 14px Inter;color:#fff;background:#888}
+.up{--ink:#06c;--deep:var(--ink);--size:20px;--none:initial}.x{--ink:#2a9d5c}.loop{--p:var(--q);--q:var(--p)}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="360">
+<div class="up">
+<div class="b" style="left:10px;top:10px;background:var(--deep)">deep</div>
+<div class="b x" style="left:165px;top:10px;background:var(--deep)">read above</div>
+<div class="b" style="left:320px;top:10px;background:var(--gone,var(--also-gone,var(--ink)))">fallbacks</div>
+<div class="b" style="left:475px;top:10px;--own:var(--ink);background:var(--own)">own</div>
+<div class="b loop" style="left:10px;top:95px;background:#e63;background:var(--p)">loop</div>
+<div class="b loop" style="left:165px;top:95px;background:var(--p,#e63)">loop, fallback</div>
+<div class="b" style="left:320px;top:95px;--a:var(--b);--b:var(--c);--c:var(--size);padding-top:var(--a);height:50px;background:#a4c">chain</div>
+<div class="b" style="left:475px;top:95px;background:var(--none,#06c)">none</div>
+<div class="m"><div class="b" id="late" style="left:10px;top:180px;background:var(--ink)">late</div></div>
+<div class="b" id="next" style="left:165px;top:180px;background:var(--ink)">next</div>
+<div class="b" id="same" style="left:320px;top:180px;background:var(--y,#06c)">same name</div>
+<div class="b" id="gone" style="left:475px;top:180px;--ink:#e63;background:var(--ink)">taken away</div>
+</div>
+</div>
+<script>
+// Scripts that set a variable after somebody has measured.
+const q = i => document.getElementById(i), look = () => getComputedStyle(q('late')).width; look();
+document.querySelector('.m').style.setProperty('--x', '1'); q('late').style.setProperty('--ink', '#d33'); look();
+q('next').style.width = '150px'; q('same').style.setProperty('--y', '#d33'); look();
+q('gone').style.removeProperty('--ink'); look();
+window.__timelines = {};
+</script></body></html>

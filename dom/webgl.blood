@@ -9,6 +9,9 @@ pub fn Page.webgl(mut p: Page, n: u32) needs { std.tasks.Tasks, std.sys.Fs, std.
         let made = kilat.gl.make(n, kilat.js.num(3).to_u32(), kilat.js.num(4).to_u32(), flags)
         // Without see-through places a canvas shows black before the first drawing.
         if made && flags % 2 == 0 { p.blacken(n) }
+        // WebGL counts its rows from the bottom. Chrome turns such a picture over as it lays it down, and that is another way to fade.
+        let (id, _, _) = p.sheet(n)
+        if made && id != NONE { p.paint.images.flipped.insert(id, true) }
         kilat.js.Vm.reply_num(if made { 1.0 } else { 0.0 })
         return
     }

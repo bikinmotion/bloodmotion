@@ -1,6 +1,8 @@
 attribute data-vfx-chain
 css rule @font-palette-values
+element col
 element iframe not opened: gone.html
 element iframe with scripts
 file not found: not-there.png
+file not readable: broken.mp4
 font nobody has this

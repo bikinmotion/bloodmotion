@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- at 0.5 -->
+<!-- Colors written in a space of their own: how they mix, what stands behind them when they let light through, and what scripts are told. GSAP cannot read `color(srgb …)`, so a shadow that starts with a mix stays as it is, or goes a strange way. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="../clips/assets/gsap.min.js"></script>
+<style>
+  body { margin: 0; background: #fff; }
+  #root { position: relative; width: 900px; height: 700px; overflow: hidden; font: 13px/1.5 monospace; color: oklch(.55 .15 250); --a: #38bdf8; }
+  .row { position: absolute; left: 20px; display: flex; gap: 8px; }
+  .row div { width: 48px; height: 48px; box-sizing: border-box; }
+  #halves { background: repeating-linear-gradient(90deg, #fff 0 24px, #223 24px 56px); }
+  @keyframes there { to { background-color: oklch(.6 .2 20); } }
+  @keyframes old { from { background-color: #f00; } to { background-color: #00f; } }
+  @keyframes mixed { from { background-color: color(srgb 1 0 0); } to { background-color: #00f; } }
+  #moving div { animation: 1s linear both; }
+  #tweened div { background: #fff; }
+  .card { box-shadow: 0 4px 12px color-mix(in srgb, var(--a) 60%, transparent); border: 3px solid color-mix(in oklab, var(--a), #f97316); }
+  #said { position: absolute; left: 20px; top: 440px; margin: 0; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="700">
+  <div class="row" id="ways" style="top:20px"></div>
+  <div class="row" id="mixes" style="top:80px"></div>
+  <div class="row" id="halves" style="top:140px"></div>
+  <div class="row" id="ramps" style="top:200px"></div>
+  <div class="row" id="moving" style="top:260px">
+    <div style="background:oklch(.7 .15 200);animation-name:there"></div><div style="animation-name:old"></div><div style="animation-name:mixed"></div>
+    <!-- a share that a function works out may go past its end, as in a tween that swings over -->
+    <div style="--m:104;background:color-mix(in srgb, #f97316 calc((100 - var(--m)) * 1%), #22c55e calc(var(--m) * 1%))"></div><div style="--m:-4;background:color-mix(in srgb, #f97316 calc((100 - var(--m)) * 1%), #22c55e calc(var(--m) * 1%))"></div><div style="background:#ccc;background:color-mix(in srgb, #f97316 104%, #22c55e)"></div>
+    <div style="background:color-mix(in srgb, red, blue);animation-name:there"></div><div style="background:transparent;animation-name:there"></div>
+  </div>
+  <div class="row" id="tweened" style="top:330px;gap:24px">
+    <div class="card" id="t0"></div><div class="card" id="t1"></div><div class="card" id="t2"></div><div class="card" id="t3" style="background:oklch(.7 .15 200)"></div><div class="card" id="t4" style="background:color(srgb .2 .4 .6)"></div>
+  </div>
+  <pre id="said"></pre>
+</div>
+<script>
+  const put = (id, list, how) => { for (const v of list) { const d = document.createElement('div'); how(d, v); document.getElementById(id).append(d); } };
+  const back = (d, v) => { d.style.background = v; };
+  put('ways', ['oklch(.7 .15 200)', 'oklch(.65 .25 25)', 'oklab(.6 .1 -.15)', 'lab(60% 40% -30%)', 'lch(60 70 140)', 'color(srgb .9 .4 .1)', 'color(srgb-linear .5 .1 .3)', 'color(display-p3 .2 .8 .3)', 'color(rec2020 .7 .5 .2)', 'color(a98-rgb .3 .5 .8)', 'color(prophoto-rgb .5 .6 .2)', 'color(xyz .3 .2 .5)', 'color(xyz-d50 .3 .4 .1)', 'Mark', 'AccentColor'], back);
+  put('mixes', ['color-mix(red, blue)', 'color-mix(in srgb, red, blue)', 'color-mix(in display-p3, #f97316, #38bdf8)', 'color-mix(in lab, #f97316, #38bdf8)', 'color-mix(in lch, #f97316, #38bdf8)', 'color-mix(in oklch, #f8fafc, #0f172a)', 'color-mix(in hsl, #f97316 30%, #38bdf8)', 'color-mix(in hwb longer hue, #f97316, #38bdf8)', 'color-mix(in xyz, lime, #38bdf8 20%)', 'color-mix(in oklab, currentcolor, white)', 'rgb(from #f97316 b g r)', 'hsl(from #f97316 calc(h + 90) s l)', 'oklch(from #f97316 calc(l * .7) c h)', 'alpha(from #f97316 / .5)', 'contrast-color(#2563eb)'], back);
+  put('halves', ['rgba(255, 0, 80, .456)', '#ff005080', 'color-mix(in srgb, #ff0050 40%, transparent)', 'color-mix(in oklab, #ff0050 70%, transparent)', 'oklch(.6 .2 30 / .5)', 'color(srgb .2 .7 .4 / .3)', 'hsl(200 90% 50% / .333)', 'hwb(90 10% 20% / 60%)'], back);
+  put('ramps', [', oklch(.7 .15 200), oklch(.6 .2 20)', ' in oklch, #f8fafc, #0f172a', ' in display-p3, red, lime', ', color-mix(in srgb, red, blue), #fff', ', red, blue', ' in lab, #f97316, #38bdf8', ', red, color(srgb 0 0 1)'], (d, v) => { d.style.width = '110px'; d.style.background = `linear-gradient(90deg${v})`; });
+  const tl = gsap.timeline({ paused: true });
+  tl.to('#t0', { boxShadow: '0 10px 30px rgba(255, 0, 80, .8)', duration: 1, ease: 'none' }, 0);
+  tl.to('#t1', { borderColor: '#ff0050', duration: 1, ease: 'none' }, 0);
+  tl.fromTo('#t2', { boxShadow: '0 2px 4px rgba(0, 0, 0, .2)' }, { boxShadow: '0 10px 30px rgba(255, 0, 80, .8)', duration: 1, ease: 'none' }, 0);
+  tl.to('#t3', { backgroundColor: '#ffffff', duration: 1, ease: 'none' }, 0);
+  tl.to('#t4', { backgroundColor: 'rgb(255, 80, 20)', duration: 1, ease: 'none' }, 0);
+  window.__timelines = window.__timelines || {}; window.__timelines.main = tl;
+  const probe = document.createElement('div'); document.getElementById('root').append(probe);
+  const say = (p, v) => { probe.style.cssText = ''; probe.style.setProperty(p, v); return getComputedStyle(probe).getPropertyValue(p); };
+  document.getElementById('said').textContent = [
+    say('background-color', 'color-mix(in srgb, #38bdf8 40%, transparent)'), say('background-color', 'oklch(70% 50% 200)'), say('color', '#aabbcc80'), say('border-top-color', 'color-mix(#f97316, #38bdf8)'),
+    say('box-shadow', '0 4px 12px color-mix(in srgb, #38bdf8 60%, transparent), 1px 1px red'), say('filter', 'drop-shadow(0 1px 2px oklch(.5 .1 20 / .5))'), say('outline-color', 'currentcolor'), say('background-color', 'rgb(1, 2 3)'),
+    say('background-image', 'linear-gradient(color(srgb 1 .5 0), #abc)'), say('fill', 'lab(50 none 20)')].join('\n');
+</script>
+</body>
+</html>

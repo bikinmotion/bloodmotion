@@ -1,8 +1,10 @@
 /// Text: each glyph becomes a coverage mask, kept by outline, map and quarter pixel, and is stamped at whole pixels.
 namespace kilat.gfx
 
-/// Glyphs taller than this many pixels are drawn as shapes.
-priv const TALL: f32 = 190.0
+/// The ways of an outline: a letter that comes to its size as Chrome's font scaler brings it there, one whose points are taken as they are, and one that is drawn as a shape, however large or small.
+pub const LETTER: u8 = 1
+pub const FREE: u8 = 2
+pub const SHAPE: u8 = 3
 
 /// The box around every point of a path.
 fn path_box(p: kilat.geom.Path) -> Seg {
@@ -59,19 +61,23 @@ fn tone_tables(gamma: f32) -> Vec<u8> {
     t
 }
 
+/// The map of a text as Skia keeps it for its letters, in steps of 1/1024. Where they stand is not rounded. So a text of 9000 pixels at a hundredth of its size is 2 % smaller than that.
+pub fn text_map(m: kilat.geom.Mat) -> kilat.geom.Mat { kilat.geom.Mat { a: rough(m.a, 1024.0), b: rough(m.b, 1024.0), c: rough(m.c, 1024.0), d: rough(m.d, 1024.0), ..m } }
+
 fn Planner.text(mut p: Planner, glyphs: [Glyph], scale: f32, mat: kilat.geom.Mat, ink: Ink, tone: u32, key: u64, mut s: Store) {
-    if !kilat.geom.Mat.affine(mat) || tallest(glyphs, s.outlines) * scale * hypot(mat.c, mat.d) > TALL {
+    if !kilat.geom.Mat.affine(mat) || are_shapes(glyphs, s.outlines) {
         p.text_paths(glyphs, scale, mat, ink, key, s)
         return
     }
+    let kept = text_map(mat)
     let from = p.plan.stamps.len()
     let area = NOWHERE
     for g in glyphs {
         if g.outline.to_u64() >= s.outlines.len() { continue }
         let own = Seg { ..s.outlines[g.outline.to_u64()].box }
         if own.x0 == own.x1 || own.y0 == own.y1 { continue }
-        let spot = Spot.of(mat, g.x, g.y)
-        let m = kilat.geom.Mat { a: mat.a * scale, b: mat.b * scale, c: mat.c * scale, d: mat.d * scale, e: spot.fx, f: spot.fy }
+        let spot = Spot.of(mat, kept, g.x, g.y)
+        let m = kilat.geom.Mat { a: kept.a * scale, b: kept.b * scale, c: kept.c * scale, d: kept.d * scale, e: spot.fx, f: spot.fy }
         let reach = map_box(own, m).shift(spot.x, spot.y).meet(p.room())
         if reach.empty() { continue }
         area = area.join(reach)
@@ -80,12 +86,9 @@ fn Planner.text(mut p: Planner, glyphs: [Glyph], scale: f32, mat: kilat.geom.Mat
     }
     if !area.empty() { p.add(.Stamps { from, to: p.plan.stamps.len() }, area, ink, .Over, key) }
 }
-fn tallest(glyphs: [Glyph], outlines: [Outline]) -> f32 {
-    let t: f32 = 0.0
-    for g in glyphs {
-        if g.outline.to_u64() < outlines.len() { t = std.f32.max(t, outlines[g.outline.to_u64()].box.y1 - outlines[g.outline.to_u64()].box.y0) }
-    }
-    t
+fn are_shapes(glyphs: [Glyph], outlines: [Outline]) -> bool {
+    for g in glyphs { if g.outline.to_u64() < outlines.len() { if outlines[g.outline.to_u64()].way == SHAPE { return true } } }
+    false
 }
 fn Planner.text_paths(mut p: Planner, glyphs: [Glyph], scale: f32, mat: kilat.geom.Mat, ink: Ink, key: u64, s: Store) {
     for g in glyphs {
@@ -99,12 +102,12 @@ fn Planner.text_paths(mut p: Planner, glyphs: [Glyph], scale: f32, mat: kilat.ge
 /// A pen position as whole pixels and quarters.
 @derive(Copy)
 struct Spot { x: i32, y: i32, fx: f32, fy: f32 }
-/// Quarter steps along the line of text. Across it, whole pixels when the line follows a pixel axis.
-fn Spot.of(m: kilat.geom.Mat, x: f32, y: f32) -> Spot {
+/// Quarter steps along the line of text. Across it, whole pixels when the line follows a pixel axis, which the kept map tells.
+fn Spot.of(m: kilat.geom.Mat, kept: kilat.geom.Mat, x: f32, y: f32) -> Spot {
     let px = kilat.geom.Mat.x(m, x, y)
     let py = kilat.geom.Mat.y(m, x, y)
-    let qx = if m.b != 0.0 && m.a == 0.0 { std.f32.floor(px + 0.5) } else { std.f32.floor(px * 4.0 + 0.5) * 0.25 }
-    let qy = if m.b == 0.0 { std.f32.floor(py + 0.5) } else { std.f32.floor(py * 4.0 + 0.5) * 0.25 }
+    let qx = if kept.b != 0.0 && kept.a == 0.0 { std.f32.floor(px + 0.5) } else { std.f32.floor(px * 4.0 + 0.5) * 0.25 }
+    let qy = if kept.b == 0.0 { std.f32.floor(py + 0.5) } else { std.f32.floor(py * 4.0 + 0.5) * 0.25 }
     let ix = std.f32.floor(qx)
     let iy = std.f32.floor(qy)
     Spot { x: floor_px(ix), y: floor_px(iy), fx: qx - ix, fy: qy - iy }
@@ -119,44 +122,41 @@ fn Planner.glyph(mut p: Planner, outline: u32, m: kilat.geom.Mat, tone: u32, mut
     slot
 }
 /// The outline at its size in pixels, on 1/64 of a pixel like the font scaler leaves it, and the map that remains.
-fn sized(path: kilat.geom.Path, m: kilat.geom.Mat) -> (kilat.geom.Path, kilat.geom.Mat) {
+fn Outline.sized(o: Outline, m: kilat.geom.Mat) -> (kilat.geom.Path, kilat.geom.Mat) {
     let size = std.f32.abs(m.a * m.d - m.b * m.c) / std.f32.max(hypot(m.a, m.b), 0.000000001)
-    if size < 0.000001 { return (path.clone(), m) }
+    if o.way == FREE || size < 0.000001 { return (o.path.clone(), m) }
+    let rest = kilat.geom.Mat { a: evened(m.a / size), b: evened(m.b / size), c: evened(m.c / size), d: evened(m.d / size), e: m.e, f: m.f }
+    if o.cut.units > 0 { return (o.cut.at(o.path, whole_size(size * o.cut.units.to_f32())), rest) }
     let pts: Vec<f32> = []
-    for v in path.pts { pts.push(std.f32.round(v * size * 64.0) * 0.015625) }
-    (kilat.geom.Path { verbs: path.verbs.clone(), pts: move pts, ws: path.ws.clone() }, kilat.geom.Mat { a: m.a / size, b: m.b / size, c: m.c / size, d: m.d / size, e: m.e, f: m.f })
+    for v in o.path.pts { pts.push(std.f32.round(v * size * 64.0) * 0.015625) }
+    (kilat.geom.Path { verbs: o.path.verbs.clone(), pts: move pts, ws: o.path.ws.clone() }, rest)
 }
-/// Is a letter one upright box, like an I or a dash? Those cover what they cover, while the edges of all others are pulled to quarters of a row.
-fn is_bar(list: [Mono]) -> bool {
-    let sides: u64 = 0
-    for m in list {
-        if m.n != 1 || (m.a.x != m.b.x && m.a.y != m.b.y) { return false }
-        if m.a.x != m.b.x || m.a.y != m.b.y { sides += 1 }
-    }
-    sides == 4
-}
-fn glyph_mask(path: kilat.geom.Path, mat: kilat.geom.Mat, tone: [u8]) -> Made {
+/// A number a hair off a whole one is that one. A letter that lost a millionth would lose a step of its edge with it.
+priv fn evened(v: f32) -> f32 { let w = std.f32.floor(v + 0.5); if std.f32.abs(v - w) < 0.000001 { w } else { v } }
+/// The size of letters in 1/64 of a pixel, as the scaler takes it: cut, but not for what sums in 32 bits lose.
+pub fn whole_size(px: f32) -> i32 { std.f32.floor(px * 64.0 + 0.01).to_i32() }
+/// The coverage of a letter with exact edges, for what the walk over the edges says no to.
+fn glyph_mask(list: [Mono], tone: [u8]) -> Made {
     let segs: Vec<Seg> = []
-    let (own, rest) = sized(path, mat)
-    let list: Vec<Mono> = []
-    flatten(own, rest, mut list)
-    if is_bar(list) { for m in list { if m.a.y != m.b.y { segs.push(Seg { x0: m.a.x, y0: m.a.y, x1: m.b.x, y1: m.b.y }) } } } else { cut_lines(list, mut segs) }
+    cut_lines(list, mut segs)
     let m = mask_of(segs, seg_area(segs))
     for i in 0..m.px.len() { m.px[i] = tone[m.px[i].to_u64()] }
     m
 }
-/// The same with Skia's own walk over the edges. `grid`: the points lie on 1/64 of a pixel.
-fn letter_mask(path: kilat.geom.Path, mat: kilat.geom.Mat, tone: [u8], grid: bool) -> Made {
-    let (own, rest) = if grid { sized(path, mat) } else { (path.clone(), mat) }
+/// The same with Skia's own walk over the edges.
+fn letter_mask(o: Outline, mat: kilat.geom.Mat, tone: [u8]) -> Made {
+    let (own, rest) = o.sized(mat)
     let list: Vec<Mono> = []
     flatten(own, rest, mut list)
     let rungs: Vec<Rung> = []
-    if is_bar(list) { return glyph_mask(path, mat, tone) }
-    let .Some(w) = walk_of(list, false, convex(own, rest), own.pts.len() / 2, mut rungs) else { return glyph_mask(path, mat, tone) }
     let c = Cover.new()
-    let a = Accum.new()
-    scan_walk(w, rungs, w.box, mut a.walk, mut c)
-    let m = made_of(c, w.box)
+    if bar_of(list) is .Some((x0, y0, x1, y1)) && pathed_box(x0, y0, x1, y1) is .Box { side, .. } && side == .Small {
+        scan_box(x0, y0, x1, y1, side, Area { x0: floor_px(x0), y0: floor_px(y0), x1: ceil_px(x1), y1: ceil_px(y1) }, mut c)
+    } else if walk_of(list, mono_area(list), false, convex(own, rest), own.pts.len() / 2, mut rungs) is .Some(w) {
+        let a = Accum.new()
+        scan_walk(w, rungs, w.box, mut a.walk, mut c)
+    } else { return glyph_mask(list, tone) }
+    let m = made_of(c, c.at)
     for i in 0..m.px.len() { m.px[i] = tone[m.px[i].to_u64()] }
     m
 }
@@ -205,10 +205,16 @@ fn scan_stamp(m: Kept, s: Stamp, at: Area, mut c: Cover) {
 }
 
 test "pen positions land on quarters along the line and on whole pixels across it" {
-    let s = Spot.of(kilat.geom.Mat.id(), 10.4, 20.6)
+    let id = kilat.geom.Mat.id()
+    let s = Spot.of(id, id, 10.4, 20.6)
     assert s.x == 10 && s.fx == 0.5 && s.y == 21 && s.fy == 0.0
-    let r = Spot.of(kilat.geom.Mat { a: 0.8, b: 0.6, c: -0.6, d: 0.8 }, 0.0, 0.3)
+    let turned = kilat.geom.Mat { a: 0.8, b: 0.6, c: -0.6, d: 0.8 }
+    let r = Spot.of(turned, text_map(turned), 0.0, 0.3)
     assert r.x == -1 && r.fx == 0.75 && r.y == 0 && r.fy == 0.25
+}
+test "the map of a text goes in steps of 1/1024 and a tiny turn is none" {
+    let m = text_map(kilat.geom.Mat { a: 0.01, b: 0.0004, c: -0.0004, d: 0.01, e: 0.3, f: 0.7 })
+    assert m == (kilat.geom.Mat { a: 0.009765625, b: 0.0, c: 0.0, d: 0.009765625, e: 0.3, f: 0.7 })
 }
 test "contrast tables lift light text and leave the ends alone" {
     let t = tone_tables(1.2)

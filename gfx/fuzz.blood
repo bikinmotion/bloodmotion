@@ -150,7 +150,7 @@ test "steps that wait give what steps finished one by one give" {
             }
         }
         if asked.starts_with("/") { let b: Vec<u8> = []; for i in 0..told.len() { b.push(told.byte(i)) }; std.sys.Fs.write_atomic(asked, b)? }
-        // What the same graphs gave when every step was a picture of its own. Two of them hold stitched noise and changed when its tiles were cut to whole pixels.
-        assert asked != "" || all == 2070387380412639949
+        // What the same graphs gave when every step was a picture of its own. Two of them hold stitched noise and changed when its tiles were cut to whole pixels, one a shadow of a shifted picture, which since then is blurred on whole pixels.
+        assert asked != "" || all == 7586846922509027088
     }
 }

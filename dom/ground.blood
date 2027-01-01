@@ -1,4 +1,4 @@
-/// Where the tiles of a background picture go. Follows Blink's BackgroundImageGeometry for pictures that have a size of their own.
+/// Where the tiles of a background picture or gradient go. Follows Blink's BackgroundImageGeometry.
 /// Chrome keeps two versions of each box: the one laid out, in 64ths of a pixel, and the one painted, on whole pixels.
 namespace kilat.dom
 
@@ -55,13 +55,16 @@ priv fn axis(from: f32, size: f32, hide: (f32, f32), home: (f32, f32), tile0: f3
     a
 }
 
-/// `hide` and `home` run top, right, bottom, left. `keeps`: the sides of the picture have a ratio.
+/// `hide` and `home` run top, right, bottom, left. `keeps`: the sides of the picture have a ratio. A gradient has no size (`nat_w` is 0) and takes that of the painted box.
 pub fn ground(box: kilat.gfx.RRect, hide: [f32; 4], home: [f32; 4], size: Size, rep: (u8, u8), at: (Len, Len), nat_w: f32, nat_h: f32, keeps: bool) -> Ground {
     let (hw, hh) = (most(0.0, box.w - home[1] - home[3]), most(0.0, box.h - home[0] - home[2]))
     let (ratio_w, ratio_h) = (floor64(nat_w), floor64(nat_h))
     let (tw, th) = (ratio_w, ratio_h)
-    if size.fit > 0 {
-        let (_, _, sw, sh) = snap(box.x + home[3], box.y + home[0], hw, hh)
+    let (_, _, sw, sh) = snap(box.x + home[3], box.y + home[0], hw, hh)
+    if nat_w <= 0.0 {
+        tw = if size.fit > 0 || size.w.is_auto() { sw } else { lu(size.w.of(sw)) }
+        th = if size.fit > 0 || size.h.is_auto() { sh } else { lu(size.h.of(sh)) }
+    } else if size.fit > 0 {
         let wide = sw / ratio_w > sh / ratio_h
         if !keeps { tw = sw; th = sh } else if wide != (size.fit == 1) { tw = lu(sh * ratio_w / ratio_h); th = sh } else { tw = sw; th = lu(sw * ratio_h / ratio_w) }
         if size.fit == 2 { if tw != sw { tw = most(1.0, round(tw)) }; if th != sh { th = most(1.0, round(th)) } }
@@ -150,4 +153,12 @@ priv fn near_one(v: f32) -> f32 { if v < 0.5 { 1.0 } else { round(v) / v } }
 test "a tile larger than its box shows from its start" {
     let g = ground(kilat.gfx.RRect { x: 356.5, y: 1214.4, w: 226.953125, h: 124.390625 }, [0.0; 4], [0.0; 4], Size { fit: 0, w: auto(), h: auto() }, (0u8, 0u8), (Len {}, Len {}), 240.0, 240.0, true)
     assert g.at.w == 226.0 && g.at.h == 125.0 && g.px == 0.0 && g.tw == 240.0
+}
+test "a gradient is as large as the painted box, and one tile of it fills the box as it was laid out or not" {
+    let none = Size { fit: 0, w: auto(), h: auto() }
+    let g = ground(kilat.gfx.RRect { x: 196.59375, y: 10.0, w: 140.5, h: 50.0 }, [0.0; 4], [0.0; 4], none, (0u8, 0u8), (Len {}, Len {}), 0.0, 0.0, false)
+    assert g.at.x == 197.0 && g.at.w == 140.0 && g.tw == 140.0 && g.th == 50.0 && !g.lone(g.px, g.py, g.rw, g.rh) && g.lone(g.px, g.py, g.at.w, g.at.h)
+    // The content of a box with paddings of 5.4: 39.6 pixels, painted on 40.
+    let c = ground(kilat.gfx.RRect { x: 2.0, y: 2.0, w: 50.390625, h: 50.390625 }, [5.390625; 4], [5.390625; 4], none, (0u8, 0u8), (Len {}, Len {}), 0.0, 0.0, false)
+    assert c.at.x == 7.0 && c.at.w == 40.0 && c.tw == 40.0 && c.lone(c.px, c.py, c.rw, c.rh)
 }

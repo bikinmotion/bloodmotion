@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0}#root{position:relative;width:640px;height:400px;overflow:hidden;background:#fff}
+canvas{position:absolute;width:72px;height:48px;outline:1px solid #cde;image-rendering:pixelated}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="640" data-height="400"></div>
+<script>
+// Pictures drawn at fractions of a pixel, each on a canvas of 24 x 16 that is shown three times as large. Chrome cuts them on whole pixels, unless they are turned or thinner than one.
+// Drawing files have a clip of their own, and a canvas can show itself.
+const paint = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), c); return c; };
+const tile = paint(8, 8, g => { g.fillStyle = '#c8285a'; g.fillRect(0, 0, 8, 8); g.fillStyle = '#123'; g.fillRect(2, 2, 4, 4); });
+const file = body => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">' + body + '</svg>');
+const files = { png: tile.toDataURL(), svg: file('<rect width="8" height="8" fill="#c8285a"/>'), wide: file('<rect x="-9" y="-9" width="50" height="50" fill="#28c85a"/>') };
+const at = (...r) => (g, p) => g.drawImage(p.tile, ...r), as = (f, ...r) => (g, p) => { f(g, p); g.drawImage(p.tile, ...(r.length ? r : [0, 0])); }, of = (k, f, ...r) => (g, p) => { f?.(g); g.drawImage(p[k], ...r); };
+const half = (g, c) => { g.fillStyle = '#259'; g.fillRect(2, 2, 4, 8); g.fillStyle = '#fb3'; g.fillRect(3, 4, 6, 3); };
+const itself = f => (g, p, c) => { half(g, c); f(g, c); };
+const cases = [
+  at(3.25, 2.25), at(3.5, 2.5), at(3.75, 2.75), at(3.3, 2.4, 5.4, 9.8), at(3.6, 2, .6, 9), at(3.6, 2, 1.2, 9), at(3.25, 5.1, 9, .7), at(1, 1, 5, 5, 3.5, 2.5, 13, 9),
+  as(g => g.imageSmoothingEnabled = false, 3.5, 2.25), as(g => g.setTransform(1.3, 0, 0, 1.3, 3.25, 1.5)), as(g => { g.translate(12.5, 2.5); g.rotate(Math.PI / 2); }), as(g => { g.translate(14.25, 11.25); g.rotate(Math.PI); }), as(g => { g.translate(12.5, 2.5); g.scale(-1, 1); }), as(g => { g.translate(8.25, 2.5); g.rotate(.2); }), as(g => g.setTransform(1, 1e-5, 0, 1, 3.25, 2.5)), as(g => { g.translate(3.25, 2.5); g.rotate(1e-5); }),
+  as(g => g.globalAlpha = .5, 3.25, 2.5), as(g => { g.fillStyle = '#4488cc'; g.fillRect(0, 0, 24, 16); g.globalCompositeOperation = 'lighter'; }, 3.25, 2.5), as(g => { g.fillRect(0, 0, 24, 16); g.globalCompositeOperation = 'destination-out'; }, 3.25, 2.5), as(g => { g.shadowColor = '#0008'; g.shadowOffsetX = 3; g.shadowOffsetY = 2; }, 3.25, 2.5), as(g => g.filter = 'blur(1px)', 3.25, 2.5), as(g => { g.beginPath(); g.rect(4.5, 3.5, 9, 9); g.clip(); }, 3.25, 2.5), as(g => { g.fillStyle = g.createPattern(tile, 'repeat'); g.fillRect(.25, .25, 23.5, 3); }, 3.25, 5.5), at(1.5, 1.5, 21, 13),
+  of('png', null, 3.25, 2.5), of('png', null, 2, 2, 4, 4, 3.25, 2.5, 10, 10), of('svg', null, 3.25, 2.5), of('svg', null, 3.75, 2.25), of('wide', null, 3.25, 2.5), of('wide', g => g.setTransform(1.3, 0, 0, 1.3, 3.25, 1.5), 0, 0), of('wide', null, 2, 2, 4, 4, 3.25, 2.5, 10, 10), of('wide', g => { g.translate(8.25, 2.5); g.rotate(.2); }, 0, 0),
+  itself((g, c) => g.drawImage(c, 9, 0)), itself((g, c) => g.drawImage(c, 9.25, 3)), itself((g, c) => g.drawImage(c, 0, 0, 10, 12, 11.5, 0, 10, 12)), itself((g, c) => { g.setTransform(-1, 0, 0, 1, 24, 0); g.drawImage(c, 0, 0); }), itself((g, c) => { g.drawImage(c, 5, 0); g.drawImage(c, 10, 5); }), itself((g, c) => { g.globalAlpha = .5; g.drawImage(c, 0, 0, 48, 32); }), itself((g, c) => { g.globalCompositeOperation = 'copy'; g.drawImage(c, 6, 3); }), itself((g, c) => { g.globalAlpha = .6; for (let i = 0; i < 4; i++) g.drawImage(c, 4, 1); }),
+];
+let left = Object.keys(files).length; const pictures = { tile };
+const ready = () => cases.forEach((f, i) => { const c = paint(24, 16, (g, c) => f(g, pictures, c)); c.style.left = 6 + i % 8 * 79 + 'px'; c.style.top = 6 + (i >> 3) * 56 + 'px'; document.getElementById('root').append(c); });
+for (const k in files) { const i = pictures[k] = new Image(); i.onload = () => { if (!--left) ready(); }; i.src = files[k]; }
+window.__timelines = {};
+</script></body></html>

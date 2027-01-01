@@ -1,11 +1,9 @@
 namespace kilat.dom
 
 /// Form controls: the text in them, the size they ask for, and the look Chrome gives the ones a page has not dressed itself.
-/// `Style.theme` says which look that is.
+/// `Style.theme` says which look that is, `Style.off` that the control is switched off.
 pub const FIELD: u8 = 1
-pub const FIELD_OFF: u8 = 2
 pub const PUSH: u8 = 3
-pub const PUSH_OFF: u8 = 4
 pub const CHECK: u8 = 5
 pub const CHECK_ON: u8 = 6
 pub const RADIO: u8 = 7
@@ -13,6 +11,9 @@ pub const RADIO_ON: u8 = 8
 pub const PROGRESS: u8 = 9
 pub const METER: u8 = 10
 pub const SLIDER: u8 = 11
+/// A meter outside of its best part, and one still further away.
+pub const METER_FAIR: u8 = 12
+pub const METER_POOR: u8 = 13
 
 pub fn is_control(tag: str) -> bool { tag == "input" || tag == "textarea" || tag == "select" || tag == "button" || tag == "progress" || tag == "meter" }
 /// Whether what an attribute says is shown by the control itself.
@@ -30,9 +31,10 @@ priv fn held_text(d: Doc, n: u32) -> str { if d.has(n, "kilat-value") { d.attr(n
 pub fn Cascade.control(mut c: Cascade, d: Doc, n: u32, list: Vec<Decl>, mut st: Style) {
     let tag = d.nodes[n.to_u64()].tag.clone()
     let kind: str = if tag == "input" { input_kind(d, n) } else { tag.clone() }
-    let off = d.has(n, "disabled")
+    st.off = is_off(d, n)
     if tag == "button" || tag == "select" || tag == "input" { if st.align_content == .Normal { st.align_content = .Center } }
     st.holds = tag != "button"
+    st.presses = tag == "button"
     st.snug = tag == "button" || kind == "submit" || kind == "reset" || kind == "button"
     // It is a block of its own, whatever its display says, unless that is a row or a grid.
     if st.snug && st.inner != .Flex && st.inner != .Grid { st.inner = .Root }
@@ -53,6 +55,7 @@ pub fn Cascade.control(mut c: Cascade, d: Doc, n: u32, list: Vec<Decl>, mut st: 
             st.asks = [one * (if cols > 0.0 { cols } else { 20.0 }) + 15.0, line * (if rows > 0.0 { rows } else { 2.0 })]
         }
     }
+    if kind == "range" { st.asks = [129.0, 16.0] }
     // Looks of its own end where the page dresses the control.
     let (native, dressed, own, sized) = (true, false, false, true)
     for x in list {
@@ -66,8 +69,8 @@ pub fn Cascade.control(mut c: Cascade, d: Doc, n: u32, list: Vec<Decl>, mut st: 
     if !native { return }
     let v = held_text(d, n)
     st.theme = match kind {
-        "text" | "password" | "textarea" | "select" => if dressed { 0 } else if off { FIELD_OFF } else { FIELD }
-        "submit" | "reset" | "button" => if dressed { 0 } else if off { PUSH_OFF } else { PUSH }
+        "text" | "password" | "textarea" | "select" => if dressed { 0 } else { FIELD }
+        "submit" | "reset" | "button" => if dressed { 0 } else { PUSH }
         "checkbox" => if d.has(n, "checked") { CHECK_ON } else { CHECK }
         "radio" => if d.has(n, "checked") { RADIO_ON } else { RADIO }
         "range" => SLIDER
@@ -80,8 +83,35 @@ pub fn Cascade.control(mut c: Cascade, d: Doc, n: u32, list: Vec<Decl>, mut st: 
         let high = if d.has(n, "max") { number(d.attr(n, "max")) } else if kind == "range" { 100.0f32 } else { 1.0f32 }
         let at = if v == "" { if kind == "range" { (low + high) / 2.0 } else { low } } else { number(v) }
         st.share = if high > low { most(0.0, least(1.0, (at - low) / (high - low))) } else { 0.0 }
+        if st.theme == METER && high > low {
+            // `low` and `high` cut the meter into three parts, and `optimum` says which one is best.
+            let a = most(low, least(high, given_as(d, n, "low", low)))
+            let z = most(a, least(high, given_as(d, n, "high", high)))
+            let best = most(low, least(high, given_as(d, n, "optimum", (low + high) / 2.0)))
+            let far = if best < a { if at <= a { 0u8 } else if at <= z { 1 } else { 2 } } else if best > z { if at >= z { 0 } else if at >= a { 1 } else { 2 } } else if at >= a && at <= z { 0 } else { 1 }
+            st.theme = match far { 0 => METER, 1 => METER_FAIR, _ => METER_POOR }
+        }
     }
     st.arrow = kind == "select"
+    // The lines of a list are as high as its font asks for, whatever the page says.
+    if st.arrow { st.inh.line_kind = 0 }
+}
+
+priv fn given_as(d: Doc, n: u32, name: str, other: f32) -> f32 { if d.has(n, name) { number(d.attr(n, name)) } else { other } }
+/// Whether a control is switched off, by itself or by a fieldset around it. The first legend of a fieldset stays on.
+priv fn is_off(d: Doc, n: u32) -> bool {
+    if d.has(n, "disabled") { return true }
+    let (from, up) = (n, d.nodes[n.to_u64()].parent)
+    while up != NONE {
+        if d.nodes[up.to_u64()].tag == "fieldset" && d.has(up, "disabled") {
+            let k = d.nodes[up.to_u64()].first
+            while k != NONE && d.nodes[k.to_u64()].tag != "legend" { k = d.nodes[k.to_u64()].next }
+            if k != from { return true }
+        }
+        from = up
+        up = d.nodes[up.to_u64()].parent
+    }
+    false
 }
 
 /// Fills the box of a control. Says no when its content is that of any other element.
@@ -169,67 +199,114 @@ priv fn round_box(x: f32, y: f32, w: f32, h: f32, r0: f32) -> kilat.gfx.RRect {
     let r = least(r0, least(w, h) / 2.0)
     kilat.gfx.RRect { x, y, w, h, tlx: r, tly: r, trx: r, try_: r, brx: r, bry: r, blx: r, bly: r }
 }
-/// Draws the look of a control where its background and borders would go.
-pub fn Painter.themed(mut o: Painter, st: Style, r: kilat.gfx.RRect, mat: kilat.geom.Mat) {
-    let accent: kilat.gfx.Paint = if st.inh.accent is .Some(c) { .Solid { color: c } } else { paint_of("#0075ff") }
-    let (x, y, w, h) = (r.x, r.y, r.w, r.h)
+/// Draws the look of a control where its background and borders would go. The steps are those of Chrome (`native_theme_base.cc`), so what lies under a control that is switched off shines through as it does there.
+/// `r` is the box on whole pixels, `x`, `y`, `w` and `h` say where it was before that.
+pub fn Painter.themed(mut o: Painter, st: Style, bx: Bx, r: kilat.gfx.RRect, x: f32, y: f32, w: f32, h: f32, mat: kilat.geom.Mat) {
+    if st.theme == METER || st.theme == METER_FAIR || st.theme == METER_POOR {
+        // The middle one of three rows.
+        let (left, top, wide, high) = snap(x, y + lu(h / 4.0), w, lu(h / 2.0))
+        let bar = round_box(left, top, wide, high, 20.0)
+        let pad = shrink(bar, 1.0, 1.0, 1.0, 1.0)
+        o.ops.push(.Box { rect: bar, mat, paint: paint_of("#efefef") })
+        o.ops.push(.Ring { outer: bar, inner: pad, mat, paint: paint_of("rgba(118,118,118,.3)") })
+        o.ops.push(.ClipBox { rect: pad, mat })
+        o.flat(pad.x, pad.y, round(x + 1.0 + (w - 2.0) * st.share) - pad.x, pad.h, mat, paint_of(if st.theme == METER { "#107c10" } else if st.theme == METER_FAIR { "#ffb900" } else { "#d83b01" }))
+        o.pop()
+        return
+    }
+    let along = st.theme == PROGRESS || st.theme == SLIDER
+    let on = st.theme == CHECK_ON || st.theme == RADIO_ON
+    // On a light accent color the mark, the inside of a radio and the track turn dark.
+    let dark = if st.inh.accent is .Some(c) { !st.off && (on || along) && too_light(c, if on { 1.0f32 } else { 0.93725497f32 }) } else { false }
+    let accent: kilat.gfx.Paint = if st.off { paint_of("#7676764d") } else if st.inh.accent is .Some(c) { .Solid { color: c } } else { paint_of("#0075ff") }
+    let ink = paint_of(if st.off { "#7676764d" } else if dark { "#858585" } else { "#767676" })
+    let fill = paint_of(if st.off { "#efefef4d" } else if dark { "#3b3b3b" } else { "#efefef" })
+    let page = paint_of(if st.off { "#ffffff99" } else if dark { "#3b3b3b" } else { "#fff" })
     match st.theme {
-        FIELD | FIELD_OFF => {
-            let on = st.theme == FIELD
-            o.ops.push(.Box { rect: r, mat, paint: paint_of(if on { "#fff" } else { "rgba(239,239,239,.3)" }) })
+        FIELD => {
+            let face = round_box(r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0, 2.0)
+            if st.off {
+                // The grey has soft edges here and the white none: it leaves out the first column and row, and not the last.
+                o.veil(face, mat)
+                o.ops.push(.Clip { path: rrect_path(kilat.gfx.RRect { x: face.x + 0.01, y: face.y + 0.01, ..face }), even_odd: false, mat, crisp: true })
+                o.flat(r.x, r.y, r.w, r.h, mat, page)
+                o.pop()
+            } else { o.ops.push(.Box { rect: face, mat, paint: page }) }
             // Four lines that leave out the corners.
-            let ink = if on { "#767676" } else { "rgba(118,118,118,.3)" }
-            o.ops.push(.Box { rect: kilat.gfx.RRect { x: x + 1.0, y, w: w - 2.0, h: 1.0 }, mat, paint: paint_of(ink) })
-            o.ops.push(.Box { rect: kilat.gfx.RRect { x: x + 1.0, y: y + h - 1.0, w: w - 2.0, h: 1.0 }, mat, paint: paint_of(ink) })
-            o.ops.push(.Box { rect: kilat.gfx.RRect { x, y: y + 1.0, w: 1.0, h: h - 2.0 }, mat, paint: paint_of(ink) })
-            o.ops.push(.Box { rect: kilat.gfx.RRect { x: x + w - 1.0, y: y + 1.0, w: 1.0, h: h - 2.0 }, mat, paint: paint_of(ink) })
+            o.flat(r.x + 1.0, r.y, r.w - 2.0, 1.0, mat, ink.clone())
+            o.flat(r.x + 1.0, r.y + r.h - 1.0, r.w - 2.0, 1.0, mat, ink.clone())
+            o.flat(r.x, r.y + 1.0, 1.0, r.h - 2.0, mat, ink.clone())
+            o.flat(r.x + r.w - 1.0, r.y + 1.0, 1.0, r.h - 2.0, mat, ink)
         }
-        PUSH | PUSH_OFF => {
-            let on = st.theme == PUSH
-            o.ops.push(.Box { rect: round_box(x + 0.5, y + 0.5, w - 1.0, h - 1.0, 2.0), mat, paint: paint_of(if on { "#efefef" } else { "#eee" }) })
-            o.ops.push(.Ring { outer: round_box(x, y, w, h, 2.5), inner: round_box(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 1.5), mat, paint: paint_of(if on { "#767676" } else { "#d0d0d0" }) })
+        PUSH => {
+            let face = round_box(r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0, 2.0)
+            if st.off { o.veil(face, mat) }
+            o.ops.push(.Box { rect: face, mat, paint: fill })
+            o.rim(r, 2.5, mat, ink)
         }
-        CHECK => {
-            o.ops.push(.Box { rect: round_box(x + 0.5, y + 0.5, w - 1.0, h - 1.0, 2.0), mat, paint: paint_of("#fff") })
-            o.ops.push(.Ring { outer: round_box(x, y, w, h, 2.5), inner: round_box(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 1.5), mat, paint: paint_of("#767676") })
-        }
-        CHECK_ON => {
-            o.ops.push(.Box { rect: round_box(x, y, w, h, 2.0), mat, paint: accent })
-            let p = kilat.geom.Path.new()
-            p.move_to(x + w * 0.2, y + h / 2.0)
-            p.line_to(x + w * 0.4, y + h * 0.7)
-            p.line_to(x + w * 0.8, y + h * 0.2)
-            o.ops.push(.Line { path: p, stroke: kilat.gfx.Stroke { width: w * 0.16 }, mat, paint: paint_of("#fff"), blend: .Over })
-        }
-        RADIO | RADIO_ON => {
-            o.ops.push(.Box { rect: round_box(x + 0.5, y + 0.5, w - 1.0, h - 1.0, w), mat, paint: paint_of("#fff") })
-            o.ops.push(.Ring { outer: round_box(x, y, w, h, w), inner: round_box(x + 1.0, y + 1.0, w - 2.0, h - 2.0, w), mat, paint: if st.theme == RADIO { paint_of("#767676") } else { accent.clone() } })
-            if st.theme == RADIO_ON { let g = w * 0.2; o.ops.push(.Box { rect: round_box(x + g, y + g, w - g * 2.0, h - g * 2.0, w), mat, paint: accent }) }
+        CHECK | CHECK_ON | RADIO | RADIO_ON => {
+            // The largest square, in the middle of the box.
+            let m = least(r.w, r.h)
+            let sq = kilat.gfx.RRect { x: r.x + (r.w - m) / 2.0, y: r.y + (r.h - m) / 2.0, w: m, h: m }
+            let whole = st.theme == RADIO || st.theme == RADIO_ON
+            let rim = if on { accent.clone() } else { ink }
+            if m <= 2.0 { o.flat(sq.x, sq.y, m, m, mat, rim); return }
+            let turn = if whole { m } else { 2.0 }
+            let ground = round_box(sq.x + 0.2, sq.y + 0.2, m - 0.4, m - 0.4, turn)
+            if st.off { o.veil(ground, mat) }
+            o.ops.push(.Box { rect: ground, mat, paint: page.clone() })
+            if whole || !on { o.rim(sq, turn + 0.5, mat, rim) }
+            if st.theme == RADIO_ON { o.ops.push(.Box { rect: round_box(sq.x + m * 0.2, sq.y + m * 0.2, m * 0.6, m * 0.6, m), mat, paint: accent }) }
+            else if on {
+                o.ops.push(.Box { rect: round_box(sq.x, sq.y, m, m, turn), mat, paint: accent })
+                let p = kilat.geom.Path.new()
+                p.move_to(sq.x + m * 0.2, sq.y + m / 2.0)
+                p.line_to(sq.x + m * 0.4, sq.y + m * 0.7)
+                p.line_to(sq.x + m * 0.8, sq.y + m * 0.2)
+                o.ops.push(.Line { path: p, stroke: kilat.gfx.Stroke { width: m * 0.16 }, mat, paint: page, blend: .Over })
+            }
         }
         PROGRESS | SLIDER => {
             let slides = st.theme == SLIDER
-            let track = if slides { round_box(x + 1.0, y + h / 2.0 - 4.0, w - 2.0, 8.0, 4.0) } else { round_box(x, y + h / 4.0, w, h / 2.0, h) }
-            let knob = x + st.share * (w - h) + h / 2.0
-            let to = if slides { knob } else { x + w * st.share }
-            o.ops.push(.Box { rect: track, mat, paint: paint_of("#efefef") })
+            // The knob stays in the content box, and the track goes through the whole of it.
+            let (left, top) = (x + bx.border[3] + bx.padding[3], y + bx.border[0] + bx.padding[0])
+            let (wide, high) = (w - (left - x) - bx.border[1] - bx.padding[1], h - (top - y) - bx.border[2] - bx.padding[2])
+            let (kx, ky) = (round(left + st.share * (wide - 16.0)), round(top + (high - 16.0) / 2.0))
+            let track = if slides { let thick = least(r.h, 8.0); round_box(r.x + 1.0, r.y + (r.h - thick) / 2.0, r.w - 2.0, thick, 40.0) } else { round_box(r.x, r.y + r.h / 4.0, r.w, r.h / 2.0, 40.0) }
+            let line = if st.off || dark { ink } else { paint_of("#76767680") }
+            o.ops.push(.Box { rect: track, mat, paint: fill })
+            if slides {
+                let done = if st.off { paint_of("#cbcbcb") } else { accent }
+                o.ops.push(.ClipBox { rect: kilat.gfx.RRect { x: r.x, y: track.y, w: kx + 8.0 - r.x, h: track.h }, mat })
+                o.ops.push(.Box { rect: track, mat, paint: done.clone() })
+                o.pop()
+                o.rim(track, track.tlx, mat, line)
+                o.ops.push(.Box { rect: round_box(kx + 0.5, ky + 0.5, 15.0, 15.0, 8.0), mat, paint: done })
+                return
+            }
             // The part that is done and the rim are cut to the track.
+            let to = std.f32.trunc(r.w * st.share)
             o.ops.push(.ClipBox { rect: track, mat })
-            if to > track.x { o.ops.push(.Box { rect: kilat.gfx.RRect { x: track.x, y: track.y, w: to - track.x, h: track.h }, mat, paint: accent.clone() }) }
-            o.ops.push(.Ring { outer: track, inner: shrink(track, 1.0, 1.0, 1.0, 1.0), mat, paint: paint_of("rgba(118,118,118,.5)") })
-            o.pop()
-            if slides { o.ops.push(.Box { rect: round_box(std.f32.round(knob - h / 2.0), y, h, h, h), mat, paint: accent }) }
-        }
-        METER => {
-            let bar = round_box(x, std.f32.floor(y + h / 4.0), w, std.f32.round(h / 2.0), 20.0)
-            let pad = shrink(bar, 1.0, 1.0, 1.0, 1.0)
-            o.ops.push(.Box { rect: bar, mat, paint: paint_of("#efefef") })
-            o.ops.push(.Ring { outer: bar, inner: pad, mat, paint: paint_of("rgba(118,118,118,.3)") })
-            o.ops.push(.ClipBox { rect: pad, mat })
-            o.ops.push(.Box { rect: kilat.gfx.RRect { x: pad.x, y: pad.y, w: std.f32.round(pad.w * st.share), h: pad.h }, mat, paint: paint_of("#107c10") })
+            o.flat(track.x, track.y, if to > 0.0 { most(2.0, to) } else { 0.0 }, track.h, mat, accent)
+            o.rim(track, track.tlx, mat, line)
             o.pop()
         }
         _ => {}
     }
+}
+/// A line of one pixel along the inner side of a box with corners as round as `turn`.
+priv fn Painter.rim(mut o: Painter, r: kilat.gfx.RRect, turn: f32, mat: kilat.geom.Mat, move paint: kilat.gfx.Paint) {
+    o.ops.push(.Ring { outer: round_box(r.x, r.y, r.w, r.h, turn), inner: round_box(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0, turn - 1.0), mat, paint })
+}
+priv fn Painter.flat(mut o: Painter, x: f32, y: f32, w: f32, h: f32, mat: kilat.geom.Mat, move paint: kilat.gfx.Paint) { if w > 0.0 && h > 0.0 { o.ops.push(.Box { rect: kilat.gfx.RRect { x, y, w, h }, mat, paint }) } }
+/// The grey under a control that is switched off.
+priv fn Painter.veil(mut o: Painter, r: kilat.gfx.RRect, mat: kilat.geom.Mat) { o.ops.push(.Box { rect: r, mat, paint: paint_of("#a9a9a933") }) }
+/// Whether a color stands out too little from a light gray, and more from the dark one that Chrome takes then.
+priv fn too_light(c: kilat.gfx.Color, light: f32) -> bool {
+    let own = shine(c) + 0.05
+    let (pale, deep) = (linear(light) + 0.05, linear(0.23137255) + 0.05)
+    let (a, b) = (most(own, pale) / least(own, pale), most(own, deep) / least(own, deep))
+    a < 3.0 && a < b
 }
 /// The arrow of a list and the grip of a text area, which stay when a page dresses the rest.
 pub fn Painter.handles(mut o: Painter, st: Style, r: kilat.gfx.RRect, pad: kilat.gfx.RRect, mat: kilat.geom.Mat) {
@@ -243,9 +320,12 @@ pub fn Painter.handles(mut o: Painter, st: Style, r: kilat.gfx.RRect, pad: kilat
     }
     if st.grip {
         let (x, y) = (pad.x + pad.w, pad.y + pad.h)
+        // Two dark lines, and a light one below each for dark grounds.
         for k in 0..10u64 {
             let i = if k < 7 { k.to_f32() } else { (k - 7).to_f32() }
-            o.ops.push(.Box { rect: kilat.gfx.RRect { x: x - 3.0 - i, y: y - (if k < 7 { 9.0 } else { 5.0 }) + i, w: 1.0, h: 1.0 }, mat, paint: paint_of("#666") })
+            let (px, py) = (x - 3.0 - i, y - (if k < 7 { 9.0 } else { 5.0 }) + i)
+            o.flat(px, py, 1.0, 1.0, mat, paint_of("#00000099"))
+            if k != 6 && k != 9 { o.flat(px, py + 1.0, 1.0, 1.0, mat, paint_of("#ffffff99")) }
         }
     }
 }

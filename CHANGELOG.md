@@ -1,5 +1,55 @@
 # Changes
 
+## Unreleased
+
+## 0.6.0
+
+- **Canvas patterns** now move with partial matrix transforms, including when a pattern is moved after being assigned to a fill or stroke. Previously it could disappear or stay in its old position.
+- **Canvas transforms set with a matrix object** now move, scale and rotate drawings like the equivalent six-number calls. The object form could leave the drawing unchanged before.
+
+- **`check` no longer calls text covered that shows.** It reported `text_occluded` for text in a layer with `pointer-events: none` when an element with a `clip-path` was on the page, and for text under a box that `clip-path: inset()` cuts away there.
+- **`snapshot --strict` stops at what is missing.** It took the word and did nothing with it. Now it ends with exit code 1 when the page needs a file that is missing or something the engine cannot do, as `render --strict` does. The pictures are written all the same. And `snapshot` now also tells what only a later moment shows, which got lost when several processes shared the pictures.
+- **Older Linux on x86-64, and processors without AVX2.** A second archive runs on Ubuntu 22.04, Debian 12 and others from glibc 2.35 on, and on virtual machines whose processor does not name AVX2. The installer takes it by itself. It draws the same pixels, for about a quarter more processor time. Pages with WebGPU still need glibc 2.38.
+- **WebM and MOV with an older ffmpeg.** With ffmpeg 5.0 to 6.0 they lasted a fraction of a second, because these versions count time in another way when they join the pieces. With 4.4 (Ubuntu 22.04) they could not be made at all.
+- **Files from the web that left a full cache are fetched again.** When the cache was full, or the disk nearly so, fonts, pictures and clips from the web were taken out of it first, because they have the date of their server. The marks that say how long a file is good for stayed, so every later film went without these files, for up to a year. Now such a file is fetched again, and the parts of old films leave the cache first.
+- **Soft edges of boxes, circles and clips** have the tones that they have in HyperFrames. Boxes in SVG and on canvases, thin frames, `overflow: hidden` and `clip-path` were up to 115 of 255 levels off along an edge when they lay at a fraction of a pixel, so thin lines and cards that move slowly looked a little different. Circles and round clips were up to 13 levels off in single pixels.
+- **Filters that move or turn a picture** (`feOffset`, `drop-shadow`, a filter on a turned box) have the edges that they have in HyperFrames. A shift by parts of a pixel faded rows that stay whole there, and turned filters had edges that were soft twice.
+- Repeated sides of a `border-image` lie as in Chrome, also when their pieces have no whole size.
+- **What scripts set on tables, lists and forms shows.** `td.colSpan`, `ol.start`, `button.disabled`, `output.value` and about 260 other fields of elements changed nothing in the picture before. `insertRow`, `insertCell` and the others work too.
+- **Form controls** follow `:disabled`, `:checked`, `:required`, `:read-only`, `:placeholder-shown` and their opposites, also when a script changes them. They look as in Chrome when they are switched off, and a `<meter>` is green, yellow or red.
+- **Tables whose cells share their borders** (`border-collapse: collapse`) have the lines that they have in HyperFrames. In a grid or a flex box those lines had become as thick as they were long. The ground of a row shows in its cells only.
+- The margin of an inline box needs room at the end of a line, so lines break at the same word as in Chrome.
+- **Colors between two keys** of an animation mix in Oklab when one of them is `oklch()`, `color-mix()`, `color()` or another of the new kinds, as in Chrome. They mixed in sRGB before, which was up to 48 of 255 levels off. `currentcolor` in a key is the color of the element. It gave a wrong color before. And where an animation moves `color`, all that is mixed from `currentcolor` moves with it.
+- Colors with a fraction of opacity (`rgba(0, 0, 0, .35)`) have the level that they have in Chrome, on canvases too, and `getComputedStyle` and `fillStyle` print them as there. `hwb(from ...)`, `hwb()` with plain numbers and `color(from ... display-p3 ...)` are read right.
+- **Pictures on 2D canvases** that lie at a fraction of a pixel are cut on whole pixels as in Chrome, also parts of pictures, SVG files, and a canvas that shows itself. Faint colors and blend modes on canvases are rounded as there, which adds up in trails and glows that draw the same thing many times.
+- A mask over a `backdrop-filter` gives the same tones as in Chrome.
+- **What grows under `will-change` is as soft as in HyperFrames.** Chrome fills such a layer once, as large as it is when it first shows, and only stretches it from then on. Letters on it glide in place of jumping from pixel to pixel.
+- **Large blurs that stand still** look as in HyperFrames, which draws them ahead at a smaller size.
+- **Glass** (`backdrop-filter`) has the colors that it has in Chrome, step for step, also where it fades or has a mask, and what lies behind it is no longer cut by clips around it. It ends on the same pixels as there when it lies between two, grows or turns, where its edge could be a whole pixel off, and the `filter` of the element goes over it as well.
+- **Layers and groups that turn, grow, fade or move by parts of a pixel** are put together as Chrome does it: which of them are drawn on a picture of their own first, how their pixels are mixed, where they end, and how often they are rounded. Edges of layers that only grow or shrink were up to 183 of 255 levels off, those of turned cards up to 100, and what fades a level or two all over.
+- **Cards with a filter that are turned or scaled** have the edges and letters that they have in HyperFrames, also when the filter does nothing any more (`blur(0)`, with which most tweens of a blur end) or may only come (`will-change: filter`). Edges of such cards were up to 149 of 255 levels off, and letters on scaled ones mixed with the pixels beside them.
+- **Round borders** have the edges and tones that they have in Chrome, in every width, also `ridge`, `groove`, `inset`, `outset` and `double`, and on cards with a border one can see through.
+- **Letters** have the edges that they have in Chrome: their points stand where its font scaler puts them. Clips inside each other with nothing drawn between them cut once, so an edge that both have is no longer fainter.
+- **Gradients** begin their fine pattern where Chrome begins it, in every layer, group and tile. Hard stops fall on the same pixels.
+- **Grids, dots and other patterns that repeat** have the levels that they have in Chrome. See-through ones were a level off over the whole of their ground. Gradients in percent, in the content of a box and in masks lie on the same pixels as there when their box lies between two.
+- **Shadows** of cards that lie between pixels, or grow, were up to 41 of 255 levels off at their edges.
+- **Text in SVG**: `textPath`, `textLength`, `dy` and `rotate`, baselines, anchors and right to left stand as in Chrome.
+- **HTML written inside `<svg>` shows.** A `<div>`, `<p>`, `<span>`, `<img>` or another of 44 tags inside a drawing disappeared without a word. It now stands behind the drawing, as in a browser, and so does everything that follows it.
+- A drawing with more than about 200 groups inside each other no longer ends the program.
+- **Scenes that start late inside a plain wrapper** no longer end the program or come out tiny. Pictures in anything that is hidden at first have their right size when they show, and tweens in it start from the real values.
+- **Lines on text**, dotted, dashed, wavy or double, make way for letters as in Chrome. A line on a box now shows on the blocks, lists, cells and flex items inside it too. It lies where Chrome puts it and is as thick, also where the text is smaller, raised or lowered, and a wave goes on from one piece of text to the next. `text-underline-position: from-font` is read. Letters with a space between them no longer join.
+- **Text made of several pieces** stands where it stands in Chrome. Pieces after the first were up to a quarter of a pixel off, and text beside something raised could lie on another row.
+- **Pictures** with round corners, with `object-fit` or with a color behind them have the edges that they have in Chrome when they lie between pixels, and `overflow: visible` lets a picture reach out of its box. A `clip-path` that is a box no longer makes the edge of the card around it fainter, and round clips that are turned have the tones of Chrome.
+- **Lines that draw themselves** (`stroke-dasharray` with `stroke-dashoffset`) show the dot at their end that Chrome shows while they wait, and dots and dashes have hard edges where Chrome draws them as boxes. Arcs of SVG paths have the edges of Chrome.
+- A link without `href` looks like the text around it, as in a browser.
+- **CSS**: variables made of other variables, `font` with all it resets, `color-mix()` and colors in every space, margins that touch, lines with nothing in them, `<wbr>`, the smallest size of grid items. A value that makes no sense no longer takes the place of a good one.
+- **Scripts**: `getComputedStyle` lists and knows every property that Chrome knows. Loops of the page's own, timers and tweens that a function in a timeline starts run as in a HyperFrames render, whichever frame a process begins with. `innerText`, money without hundredths and points along a path come out as in Chrome.
+- **SVG files** are drawn on canvases, in `<image>`, as masks on shapes and as WebGL textures, at the size that Chrome gives them.
+- The report of `check` names a clip that cannot be read as `not readable: clip.mp4`. The first letter was missing.
+- `NOTICE.md` says from which package of Ubuntu JavaScriptCore comes, with its checksums and its source.
+- **Pages that wait for `window.__renderReady`** before they draw are no longer blank ([#62](https://github.com/bikinmotion/bloodmotion/issues/62)). HyperFrames sets it before the first frame, and nothing set it here.
+- The program is built with Blood 0.0.28.
+
 ## 0.5.0
 
 - **Windows without WSL2.** `bloodmotion.exe` runs by itself on Windows 10 and 11 on x86-64. The same line in PowerShell installs it, and it takes the place of the command that went through WSL2. It needs ffmpeg for Windows: `winget install Gyan.FFmpeg`. WebGL is drawn there by the same ANGLE and SwiftShader as on Linux. A graphics card is not used yet, and WebGPU is not drawn. Pages find the fonts of Windows, so a page that names Arial or `sans-serif` is drawn with the Arial of Windows, as in Chrome there. Emoji are Google's, as on Linux and macOS. So far it was tried on the Windows machines of GitHub, and not yet on a computer at home.

@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:900px;height:600px;overflow:hidden;background:#0a0a0a;font:900 70px/1.15 Inter}span{position:absolute;letter-spacing:.04em;padding-bottom:.05em;color:transparent;background:linear-gradient(90deg,#ff6b35,#f15bb5,#9b5de5);background-clip:text}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="600"></div><script>
+// The gradient in letters is painted in a group, and its pattern begins at the pixel nearest to the corner of the box, also when that is scaled or turned.
+['', 'scale(1.04)', 'translate(0px,0px) scale(1.03)', 'scale(1.02)', 'scale(.97)', 'rotate(2deg)'].forEach((t, y) => [20, 20.3, 20.6].forEach((x, i) => {
+  const s = document.createElement('span'); s.textContent = 'AND'; s.style.cssText = `left:${x + i * 300}px;top:${10 + y * 95}px;transform:${t || 'none'}`; document.getElementById('root').append(s);
+}));
+window.__timelines = {};
+</script></body></html>

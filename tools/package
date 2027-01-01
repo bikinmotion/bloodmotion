@@ -1,9 +1,9 @@
 #!/bin/bash
 # package [folder]: puts what a user needs into dist/bloodmotion/: the program, lib/, fonts/ and licences. With a folder it also writes the archive of a release there, named after this kind of machine.
-# On Linux it runs on Ubuntu 24.04 and others of that age with nothing but ffmpeg installed, on macOS from 15.0 on, on Windows 10 and 11 (x86-64) from Git Bash.
+# On Linux it runs on Ubuntu 24.04 and others of that age with nothing but ffmpeg installed, on macOS from 15.0 on, on Windows 10 and 11 (x86-64) from Git Bash. tools/older calls it with OLDER, the folder with the libraries of Ubuntu 22.04.
 . "$(dirname "$0")/env.sh"; cd "$TOP"; set -e
 end=${win:+.exe}
-APP=${APP:-out/bloodmotion$end}; [ -x "$APP" ] || { echo "no program at $APP, run tools/build first"; exit 1; }
+APP=${APP:-out/${OLDER:+older/}bloodmotion$end}; [ -x "$APP" ] || { echo "no program at $APP, run tools/build first"; exit 1; }
 to=dist/bloodmotion; [ ! -e "$to" ] || rm -r "$to"; mkdir -p $to/licences
 install -m 755 "$APP" $to/bloodmotion$end
 if [ -n "$win" ]; then
@@ -18,16 +18,17 @@ elif [ "$(uname)" = Darwin ]; then
   for f in $to/lib/libkstack.dylib $to/bloodmotion; do codesign --force --sign - $f; done
   ! otool -L $to/bloodmotion | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/|@rpath/libkstack.dylib)' || { echo "the program needs a library that macOS does not bring"; exit 1; }
 else
-  mkdir $to/lib; strip $to/bloodmotion; libs=/lib/$(uname -m)-linux-gnu
+  mkdir $to/lib; strip $to/bloodmotion; libs=$OLDER/lib/$(uname -m)-linux-gnu; jsc=js/vendor/jsc/libjavascriptcoregtk-4.1.so; icu=74; docs='libicu74 libglib2.0-0t64 libatomic1 libselinux1' more=
+  [ -z "$OLDER" ] || { jsc=$libs/libjavascriptcoregtk-4.1.so.0; icu=70; docs='libicu70 libglib2.0-0 libatomic1 libselinux1 libpcre3'; more=libpcre.so.3; }
   # The way to lib/ is a DT_RPATH, which also holds for the libraries that JavaScriptCore needs, so none of them has to be changed.
   patchelf --remove-rpath $to/bloodmotion; patchelf --force-rpath --set-rpath '$ORIGIN/lib' $to/bloodmotion
-  install -m 644 js/vendor/jsc/libjavascriptcoregtk-4.1.so $to/lib/libjavascriptcoregtk-4.1.so.0
+  install -m 644 $jsc $to/lib/libjavascriptcoregtk-4.1.so.0
   # What JavaScriptCore needs and a bare Ubuntu 24.04 lacks, and libselinux, which libgio needs and Arch does not have. The rest (libc, libstdc++, libsystemd, compression) is part of every installation.
-  for l in libicudata.so.74 libicui18n.so.74 libicuuc.so.74 libglib-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libgmodule-2.0.so.0 libatomic.so.1 libselinux.so.1; do install -m 644 "$(readlink -f $libs/$l)" $to/lib/$l; done
+  for l in libicudata.so.$icu libicui18n.so.$icu libicuuc.so.$icu libglib-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libgmodule-2.0.so.0 libatomic.so.1 libselinux.so.1 $more; do install -m 644 "$(readlink -f $libs/$l)" $to/lib/$l; done
   # What WebGL is drawn with, on x86-64. libGLESv2 finds the other two beside itself, and card/ has what goes between it and a graphics card. Elsewhere the system's EGL draws.
   if [ "$(uname -m)" = x86_64 ]; then mkdir $to/lib/gl; install -m 644 gl/driver/*.so* gl/driver/*.json $to/lib/gl/; mkdir $to/lib/gl/card; install -m 644 gl/driver/card/* $to/lib/gl/card/; for l in gl/driver/licences/*.txt; do cp $l $to/licences/; done; fi
   cp js/vendor/jsc/LICENSE $to/licences/JavaScriptCore.txt
-  for l in libicu74 libglib2.0-0t64 libatomic1 libselinux1; do cp /usr/share/doc/$l/copyright $to/licences/${l%74}.txt; done
+  for l in $docs; do cp $OLDER/usr/share/doc/$l/copyright $to/licences/${l%7[04]}.txt; done
   for l in LGPL-2.1 GPL-3; do cp /usr/share/common-licenses/$l $to/licences/$l.txt; done
 fi
 cp -r fonts $to/fonts; cp LICENSE $to/licences/Apache-2.0.txt; cp NOTICE.md $to/licences/NOTICE.md; cp font/FTL.TXT $to/licences/FreeType.txt
@@ -36,4 +37,4 @@ LD_LIBRARY_PATH= $to/bloodmotion$end --version
 du -sh $to | cut -f1
 [ -z "$1" ] || [ -z "$win" ] || { mkdir -p "$1"; (cd dist; /c/Windows/System32/tar.exe -a -cf "bloodmotion-$(version)-windows-x86_64.zip" bloodmotion); mv dist/*.zip "$1/"; ls -l "$1"; exit; }
 [ -z "$1" ] || { mkdir -p "$1"; os=$(uname | tr A-Z a-z); [ $os != darwin ] || os=macos; arch=$(uname -m); [ "$arch" != aarch64 ] || arch=arm64
-  COPYFILE_DISABLE=1 tar -C dist -czf "$1/bloodmotion-$(version)-$os-$arch.tar.gz" bloodmotion; ls -l "$1"; }
+  COPYFILE_DISABLE=1 tar -C dist -czf "$1/bloodmotion-$(version)-$os-$arch${OLDER:+-older}.tar.gz" bloodmotion; ls -l "$1"; }

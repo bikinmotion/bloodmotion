@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body><template>
+<style>.k{position:absolute;left:10px;width:80px;height:40px;background:#c33;color:#fff;font:16px/40px 'DejaVu Sans'}</style>
+<div data-composition-id="late" data-width="600" data-height="320" data-duration="1" style="position:relative">
+<svg viewBox="0 0 600 320" style="position:absolute;left:0;top:0"><g id="band" transform="translate(120 10)"><rect width="200" height="40" fill="#e39b3c"/></g><circle id="ring" cx="160" cy="110" r="40" fill="none" stroke="#06c" stroke-width="10"/><rect id="frame" x="240" y="70" width="80" height="80" fill="none" stroke="#383" stroke-width="10"/></svg>
+<svg id="wide" viewBox="0 0 60 32"><path d="M35 1h24v14H35z" fill="#639"/></svg>
+<div style="position:absolute;left:350px;top:170px;width:120px"><img src="mark.svg" style="width:100%"></div>
+<div class="k" id="a" style="top:10px;opacity:.4">fade</div><div class="k" id="b" style="top:60px">tint</div><div class="k" id="c" style="top:110px">wide</div><div class="k" id="d" style="top:160px;border-radius:20px">round</div><div class="k" id="e" style="top:210px;letter-spacing:4px">far</div><div class="k" id="f" style="top:260px;transform:translate(50%,0)">half</div>
+</div>
+<script>
+(() => { const tl = gsap.timeline({ paused: true }), o = { duration: 1, ease: 'none' };
+gsap.set('#band', { opacity: 0 }); tl.fromTo('#band', { scaleX: 0, transformOrigin: '0% 50%' }, { scaleX: 1, ...o }, 0); tl.to('#band', { opacity: 1, duration: .2 }, 0);
+for (const q of ['#ring', '#frame']) { const long = () => document.querySelector(q).getTotalLength(); tl.fromTo(q, { strokeDasharray: () => long() + ' 999', strokeDashoffset: long }, { strokeDashoffset: 0, ...o }, 0); }
+tl.to('#a', { opacity: 1, ...o }, 0); tl.to('#b', { backgroundColor: '#3c3', color: '#00f', ...o }, 0); tl.to('#c', { width: 180, ...o }, 0); tl.to('#d', { borderRadius: 0, ...o }, 0); tl.to('#e', { letterSpacing: '16px', ...o }, 0); tl.to('#f', { x: 120, ...o }, 0);
+window.__timelines.late = tl; })();
+</script></template></body></html>

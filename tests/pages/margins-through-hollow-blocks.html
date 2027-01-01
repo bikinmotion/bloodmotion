@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Margins that touch count together, also through blocks with nothing in them. -->
+<html><head><meta charset="utf-8"><style>
+@font-face{font-family:J;src:url(jakarta.ttf)}
+*{box-sizing:border-box}
+body{margin:0;background:#fff}
+#r{position:relative;width:960px;height:590px;font:12px/1.2 J;color:#123}
+.c{position:absolute;width:130px;height:110px;border:1px solid #ccc}
+.c p{margin:0;background:#cde}
+.g{background:#fe9}
+</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="590"></div><script>
+const cells = [
+  '<div class="g"><div></div><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><span></span><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><div style="margin:8px 0"></div><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><div style="margin:20px 0"></div><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><div></div><div></div><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><div><div></div></div><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><div><div style="margin:18px 0"></div></div><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div></div></div><p>z</p>',
+  '<div class="g"><p style="margin:12px 0">x</p><span></span></div><p>z</p>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="margin:20px 0"></div></div><p>z</p>',
+  '<div class="g"><p style="margin:12px 0">x</p><div></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="margin:20px 0"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="padding-top:1px"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="height:0"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="min-height:3px"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="overflow:hidden"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="height:0">t</div><p style="margin:9px 0">x</p></div>',
+  '<div class="g" style="margin:10px 0"><div></div><span></span></div><p>z</p>',
+  '<p>a</p><p style="margin:10px 0"><span></span></p><p>z</p>',
+  '<p>a</p><p style="margin:10px 0"> </p><p>z</p>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="margin:-6px 0"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><div style="margin:-6px 0"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g" style="padding:4px"><div></div><p style="margin:12px 0">x</p><div></div></div>',
+  '<div class="g" style="padding:4px"><div style="margin:20px 0"></div><p style="margin:12px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div><b style="float:left">f</b></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div><b style="position:absolute">f</b></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><span><b style="position:absolute">f</b></span><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><span><b style="float:left">f</b></span><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="display:flow-root"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="display:flex"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div style="border-top:1px solid red"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><style>.zz{}</style><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><div><div style="margin:15px 0"></div></div></div><p>z</p>',
+  '<div class="g"><b style="float:left">f</b><div style="clear:both"></div><p style="margin:9px 0">x</p></div>',
+  '<div class="g"><p style="margin:12px 0">x</p><b style="float:left">f<br>f</b><div style="clear:both"></div><p style="margin:9px 0">x</p></div>'
+]
+document.getElementById('r').innerHTML = cells.map((c, i) => `<div class="c" style="left:${5 + i % 7 * 136}px;top:${5 + Math.floor(i / 7) * 116}px">${c}</div>`).join('')
+</script></body></html>

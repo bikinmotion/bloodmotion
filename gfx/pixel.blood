@@ -52,6 +52,8 @@ priv const LANES: [u32; 16] = [0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0
 
 /// Division by 255 as Skia's low precision pipeline rounds it.
 @inline(always) @overflow(wrap) fn div255(v: simd<u16, 16>) -> simd<u16, 16> { (v + w16(255)) >> w16(8) }
+/// Division by 255 to the nearest.
+@inline(always) @overflow(wrap) fn near255(v: simd<u16, 16>) -> simd<u16, 16> { let u = v + w16(128); (u + (u >> w16(8))) >> w16(8) }
 @inline(always) fn lo16(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> { std.simd.u16x16.select(a < b, a, b) }
 @inline(always) fn hi16(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> { std.simd.u16x16.select(a > b, a, b) }
 
@@ -100,6 +102,11 @@ fn premul(c: Color) -> u32 {
     let g = byte_of(clamp01(c.g)) * a + 128
     let b = byte_of(clamp01(c.b)) * a + 128
     ((r + (r >> 8)) >> 8) | (((g + (g >> 8)) >> 8) << 8) | (((b + (b >> 8)) >> 8) << 16) | (a << 24)
+}
+/// The same in one step, as Skia does for every blend mode but source-over.
+fn premul_once(c: Color) -> u32 {
+    let a = clamp01(c.a)
+    byte_of(clamp01(c.r) * a) | (byte_of(clamp01(c.g) * a) << 8) | (byte_of(clamp01(c.b) * a) << 16) | (byte_of(a) << 24)
 }
 @inline(always) fn clamp01(x: f32) -> f32 { std.f32.max(0.0, std.f32.min(1.0, x)) }
 
@@ -179,32 +186,32 @@ fn premul(c: Color) -> u32 {
     }
 }
 /// The way back.
-@overflow(wrap) pub fn plain_row(mut d: [u8], at: u64, s: [u8], sat: u64, n: u64) {
+pub fn plain_row(mut d: [u8], at: u64, s: [u8], sat: u64, n: u64) {
     let i: u64 = 0
     while i + 8 <= n {
-        let v = std.simd.u32x8.load(s, sat + i * 4)
-        if !std.simd.boolx8.all(v >= w32(0xff000000)) && !std.simd.boolx8.all(v == w32(0)) {
-            let a = v >> w32(24)
-            // Without alpha there is no color either: whatever is divided by 1 here is gone after that.
-            let (by, half, seen) = (float8(std.simd.u32x8.select(a == w32(0), w32(1), a)), a >> w32(1), std.simd.u32x8.select(a == w32(0), w32(0), w32(0xffffffff)))
-            let out = a << w32(24)
-            for c in 0..3u32 {
-                let x = ((v >> w32(c * 8)) & w32(255)) * w32(255) + half
-                let q = whole8(std.simd.f32x8.min(float8(x) / by, std.simd.f32x8.splat(255.0)))
-                out = out | ((q & seen) << w32(c * 8))
-            }
-            v = out
-        }
-        std.simd.u32x8.store(v, mut d, at + i * 4)
+        std.simd.u32x8.store(plain8(std.simd.u32x8.load(s, sat + i * 4)), mut d, at + i * 4)
         i += 8
     }
-    while i < n {
-        let (k, q) = (sat + i * 4, at + i * 4)
-        let a = s[k + 3].to_u32()
-        for c in 0..3u64 { d[q + c] = if a == 0 { 0 } else { std.num.min(255u32, (s[k + c].to_u32() * 255 + a / 2) / a).to_u8() } }
-        d[q + 3] = s[k + 3]
-        i += 1
+    if i == n { return }
+    let t: [u8; 32] = [0; 32]
+    let left = (n - i) * 4
+    let _ = std.slice.copy_bytes(mut t[0..left], s[sat + i * 4..sat + n * 4])
+    std.simd.u32x8.store(plain8(std.simd.u32x8.load(t, 0)), mut t, 0)
+    let _ = std.slice.copy_bytes(mut d[at + i * 4..at + n * 4], t[0..left])
+}
+/// Skia divides in floats and rounds to the nearest, which now and then leaves a color just under the half.
+@overflow(wrap) fn plain8(v: simd<u32, 8>) -> simd<u32, 8> {
+    if std.simd.boolx8.all(v >= w32(0xff000000)) || std.simd.boolx8.all(v == w32(0)) { return v }
+    let a = v >> w32(24)
+    let part = f8(1.0 / 255.0)
+    // Without alpha there is no color either: whatever is divided by 1 here is gone after that.
+    let (by, seen) = (f8(1.0) / (float8(std.simd.u32x8.select(a == w32(0), w32(1), a)) * part), std.simd.u32x8.select(a == w32(0), w32(0), w32(0xffffffff)))
+    let out = a << w32(24)
+    for c in 0..3u32 {
+        let x = float8((v >> w32(c * 8)) & w32(255)) * part * by
+        out = out | ((round8(std.simd.f32x8.min(x, f8(1.0)) * f8(255.0)) & seen) << w32(c * 8))
     }
+    out
 }
 test "pixels for scripts are the same whether they go one by one or by eight" {
     let s: Vec<u8> = []

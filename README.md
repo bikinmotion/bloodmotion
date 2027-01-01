@@ -29,7 +29,7 @@ bloodmotion is an open source HTML to video renderer. You write a web page the [
 
 ## Install
 
-**Linux and macOS.** Linux on x86-64 or arm64 (Ubuntu 24.04, Debian 13, Fedora 40 or newer), or macOS 15 and newer on Apple silicon:
+**Linux and macOS.** Linux on x86-64 (Ubuntu 22.04, Debian 12, Fedora 36 or newer) or arm64 (Ubuntu 24.04, Debian 13, Fedora 40 or newer), or macOS 15 and newer on Apple silicon:
 
 ```sh
 curl -fsSL https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.sh | sh
@@ -43,9 +43,9 @@ irm https://github.com/bikinmotion/bloodmotion/releases/latest/download/install.
 
 You also need [ffmpeg](https://ffmpeg.org): `sudo apt install ffmpeg`, `brew install ffmpeg` or `winget install Gyan.FFmpeg`. On Fedora take the one from [RPM Fusion](https://rpmfusion.org), because Fedora's own cannot write H.264 above draft quality. It reads video files and encodes everything above draft quality. `bloodmotion doctor` says whether anything is missing.
 
-The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`, on Windows into `%LOCALAPPDATA%\bloodmotion`. Run it again to update, and delete these to remove it. `BLOODMOTION_VERSION=0.5.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
+The installer checks the download against its checksum, puts the program into `~/.local/share/bloodmotion` and a link into `~/.local/bin`, on Windows into `%LOCALAPPDATA%\bloodmotion`. Run it again to update, and delete these to remove it. `BLOODMOTION_VERSION=0.6.0` takes one version. You can also unpack an archive from [the releases](https://github.com/bikinmotion/bloodmotion/releases) yourself. On x86-64 the one with `older` in its name is for systems before Ubuntu 24.04 and for processors without AVX2, such as those of many small servers. It draws the same pictures and takes about a quarter more processor time. The installer picks the right one. On macOS take the installer, because the program is not notarized by Apple and a copy from the browser is blocked.
 
-What does not work yet: pages with WebGL on macOS, pages with WebGPU anywhere but on Linux with x86-64, Macs with an Intel processor, and Windows on arm64.
+What does not work yet: pages with WebGL on macOS, pages with WebGPU anywhere but on Linux with x86-64 and glibc 2.38 (Ubuntu 24.04, Debian 13), Macs with an Intel processor, and Windows on arm64.
 
 ## Your first film
 

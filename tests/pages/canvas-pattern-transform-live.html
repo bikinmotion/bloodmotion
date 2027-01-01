@@ -1,0 +1,10 @@
+<!-- at 0 -->
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}#root{width:360px;height:180px;position:relative}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="360" data-height="180" data-no-timeline><canvas width="360" height="180"></canvas></div>
+<script>
+const c=document.querySelector('canvas').getContext('2d'), tile=document.createElement('canvas');tile.width=20;tile.height=20;const t=tile.getContext('2d');t.fillStyle='#007acc';t.fillRect(0,0,10,20);t.fillStyle='#e4572e';t.fillRect(10,0,10,20);const p=c.createPattern(tile,'repeat');
+c.fillStyle=p;c.strokeStyle=p;c.fillRect(10,10,100,60);p.setTransform(new DOMMatrix([1,0,0,1,5,0]));c.fillRect(130,10,100,60);
+c.save();c.fillStyle='#0a0';p.setTransform(new DOMMatrix([1,0,0,1,8,0]));c.restore();c.fillRect(250,10,100,60);
+p.setTransform(new DOMMatrix([1,0,0,1,3,0]));c.lineWidth=10;c.strokeRect(20,90,80,70);
+p.setTransform(new DOMMatrix([1,0,0,1,7,0]));c.beginPath();c.rect(130,90,100,70);c.fill();
+p.setTransform(new DOMMatrix([1,0,0,1,9,0]));c.beginPath();c.rect(260,90,80,70);c.stroke();
+</script></body></html>

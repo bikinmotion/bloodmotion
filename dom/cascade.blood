@@ -9,15 +9,15 @@ ul,ol,menu{padding-inline-start:40px}ul ul,ol ul{list-style-type:circle}ul ul ul
 b,strong{font-weight:bolder}i,em,cite,var,dfn{font-style:italic}u,ins{text-decoration:underline}abbr[title]{text-decoration:underline dotted}s,strike,del{text-decoration:line-through}small{font-size:smaller}
 sub{vertical-align:sub;font-size:smaller}sup{vertical-align:super;font-size:smaller}code,kbd,samp,pre,tt{font-family:monospace}pre{white-space:pre}
 mark{background-color:#ff0;color:#000}center{text-align:center}hr{border:1px inset #eee;margin:.5em auto;color:gray}
-a{color:#0000ee;text-decoration:underline}
+:any-link{color:#0000ee;text-decoration:underline}
 button,input,select,textarea{display:inline-block;font:400 13.3333px Arial;letter-spacing:normal;word-spacing:normal;text-transform:none;text-indent:0;text-shadow:none;text-align:start;color:#000}
 button,input[type=submit],input[type=reset],input[type=button]{text-align:center;box-sizing:border-box;padding:1px 6px;border:2px outset #000;background-color:#efefef;-bm-theme:1}
 input{white-space:pre;padding:1px 2px;border:2px inset #767676;background-color:#fff;-bm-theme:1}
 textarea{font-family:monospace;white-space:pre-wrap;overflow-wrap:break-word;overflow:auto;padding:2px;border:1px solid #767676;background-color:#fff;-bm-theme:1}
 select{box-sizing:border-box;border:1px solid #767676;background-color:#efefef;-bm-theme:1}
-button:disabled,select:disabled{color:rgba(16,16,16,.3)}input:disabled{color:#545454;background-color:rgba(239,239,239,.3);border-color:rgba(118,118,118,.3);-bm-theme:1}input[type=submit]:disabled,input[type=reset]:disabled,input[type=button]:disabled{color:rgba(16,16,16,.3)}
+input:disabled,textarea:disabled{color:#545454;background-color:rgba(239,239,239,.3);border-color:rgba(118,118,118,.3);-bm-theme:1}button:disabled,input[type=submit]:disabled,input[type=reset]:disabled,input[type=button]:disabled{color:rgba(16,16,16,.3);background-color:rgba(239,239,239,.3);border-color:rgba(118,118,118,.3);-bm-theme:1}select:disabled{opacity:.7;color:#808080;border-color:rgba(118,118,118,.3);-bm-theme:1}
 input[type=hidden]{display:none}input[type=checkbox],input[type=radio]{box-sizing:border-box;width:13px;height:13px;margin:3px 3px 3px 4px;padding:0;border:0;background-color:transparent}input[type=radio]{margin:3px 3px 0 5px}
-input[type=range]{width:129px;height:16px;margin:2px;padding:0;border:0;background-color:transparent}
+input[type=range]{margin:2px;padding:0;border:0;background-color:transparent}
 progress,meter{display:inline-block;box-sizing:border-box;width:10em;height:1em;vertical-align:-.2em;-bm-theme:1}meter{width:5em}
 fieldset{margin-inline:2px;border:2px groove #efefef;padding-block:.35em .625em;padding-inline:.75em;min-width:min-content}rp{display:none}rt{font-size:50%;line-height:normal;text-indent:0;text-emphasis:none}
 legend{display:block;padding-inline:2px}
@@ -72,6 +72,8 @@ pub struct Cascade {
     pub turned: Vec<u32>
     /// The styles that name a picture file and were made since the last look.
     pub pictured: Vec<u32>
+    /// Elements that are pictures and got a style since the last look. What stands in `display: none` has none, so a scene that shows later brings its pictures then.
+    pub arrived: Vec<u32>
     /// Nodes with CSS animations.
     pub moving: Vec<u32>
     /// Nodes that blend with what is under them, or once did.
@@ -81,8 +83,12 @@ pub struct Cascade {
     pub lone: bool = false
     pub gauges: Map<str, Gauge>
     pub asked: Vec<Inh>
+    /// The styles that an element in `display: none` has while a script asks about it.
+    pub lent: Option<Loaned> = .None
     /// Some value measures by the letters of a font.
     pub gauging: bool
+    /// Whatever has a time of its own is still hidden, as HyperFrames has it until it has gone through the clips once.
+    pub veil: bool = false
     /// Notes of the elements under which everything was worked out again, for a closer look at a page.
     pub tell: bool
     pub told: Vec<str>
@@ -95,16 +101,19 @@ pub struct Cascade {
     pub all_new: bool
 }
 
+/// Whose styles are lent, and how long the lists of the cascade were before.
+pub struct Loaned { way: Vec<u32>, shifted: u64, pictured: u64, moving: u64, mixers: u64, vars: u64, touched: u64, all_new: bool }
+
 pub fn Cascade.new(vw: f32, vh: f32) -> Cascade {
     let ua = Sheet.new()
     ua.parse(UA)
     ua.everywhere = true
-    Cascade { ua, sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw, vh, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: true, pictured: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
+    Cascade { ua, sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw, vh, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: true, pictured: [], arrived: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
 }
 
 /// Stands in for a cascade that is lent out.
 pub fn Cascade.none() -> Cascade {
-    Cascade { ua: Sheet.new(), sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw: 0.0, vh: 0.0, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: false, pictured: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
+    Cascade { ua: Sheet.new(), sheet: Sheet.new(), vars: [], pool: [], of: [], before: [], after: [], hits: [], sizes: Map.new(), now: 0.0, vw: 0.0, vh: 0.0, used_container: false, kept: 0, extra: [], free: [], shifted: [], moved: false, pictured: [], arrived: [], offs: Map.new(), turned: [], moving: [], mixers: [], uses: Map.new(), used: [], uses_old: false, tell: false, told: [], touched: [], all_new: true, anchored: false, asked: [], gauges: Map.new(), gauging: false }
 }
 
 /// Forget matched rules after a change of classes, attributes, tree or sheets.
@@ -115,6 +124,7 @@ pub fn Cascade.run(mut c: Cascade, d: Doc) {
     let n = d.nodes.len()
     c.pool.clear()
     c.pictured.clear()
+    c.arrived.clear()
     c.kept = 0
     c.extra.clear()
     c.free.clear()
@@ -124,7 +134,7 @@ pub fn Cascade.run(mut c: Cascade, d: Doc) {
     c.after = Vec.filled<u32>(n, NONE)
     while c.hits.len() < n { c.hits.push(.None) }
     let firsts: Map<str, str> = Map.new()
-    for x in c.sheet.props { if x.first != "" { firsts.insert(x.name.clone(), x.first.clone()) } }
+    for x in c.sheet.props { if x.first != LOST { firsts.insert(x.name.clone(), x.first.clone()) } }
     let typed = firsts.len() > 0
     if typed { c.vars.push(Vars { up: NONE, map: firsts }) }
     c.pool.push(Style { vars: if typed { 0u32 } else { NONE } })
@@ -218,7 +228,8 @@ priv fn Cascade.again(mut c: Cascade, d: Doc, n: u32, deep: bool) {
     if at != d.html {
         if !d.inside(d.html, at) { return }
         above = c.of[up.to_u64()]
-        if above == NONE || !c.pool[above.to_u64()].shown { return }
+        // Nothing of it is drawn, but scripts may ask what it looks like.
+        if above == NONE || !c.pool[above.to_u64()].shown { c.all_new = true; return }
     }
     let u = c.units_at(d, at)
     let slot = c.of[at.to_u64()]
@@ -242,7 +253,7 @@ priv fn Cascade.again(mut c: Cascade, d: Doc, n: u32, deep: bool) {
             c.visit(d, at, above, u)
             return
         }
-        if c.pool[slot.to_u64()].shown { c.pass_sight(d, at, seen) }
+        if c.pool[slot.to_u64()].shown { c.pass_sight(d, at, seen) } else { c.all_new = true }
     }
     if c.pool[slot.to_u64()].gives && c.pool[slot.to_u64()].shown {
         let k = d.nodes[at.to_u64()].first
@@ -423,9 +434,9 @@ priv fn take_paint(mut x: Style, a: Style) {
     x.way = a.way.clone(); x.tf = a.tf.clone(); x.move_ = a.move_.clone(); x.turn = a.turn.clone(); x.scale = a.scale.clone()
     x.origin_x = a.origin_x; x.origin_y = a.origin_y; x.origin_z = a.origin_z; x.origin_set = a.origin_set
     x.depth = a.depth; x.depth_x = a.depth_x; x.depth_y = a.depth_y; x.keep_3d = a.keep_3d; x.hide_back = a.hide_back
-    x.filter = a.filter.clone(); x.backdrop = a.backdrop.clone(); x.blend = a.blend; x.isolate = a.isolate; x.will = a.will; x.will_hold = a.will_hold; x.will_move = a.will_move; x.lively = a.lively; x.bends = a.bends; x.will_fade = a.will_fade; x.solid = a.solid; x.z = a.z
+    x.filter = a.filter.clone(); x.backdrop = a.backdrop.clone(); x.blend = a.blend; x.isolate = a.isolate; x.will = a.will; x.will_hold = a.will_hold; x.will_move = a.will_move; x.will_ride = a.will_ride; x.lively = a.lively; x.bends = a.bends; x.will_fade = a.will_fade; x.will_film = a.will_film; x.fading = a.fading; x.solid = a.solid; x.z = a.z
     x.bg = a.bg; x.backs = a.backs.clone(); x.mask = a.mask.clone(); x.clip = a.clip.clone(); x.shadows = a.shadows.clone(); x.radius = a.radius.clone(); x.curve = a.curve; x.frame = a.frame.clone(); x.reflect = a.reflect.clone(); x.edge = a.edge
-    x.theme = a.theme; x.share = a.share
+    x.theme = a.theme; x.off = a.off; x.share = a.share
     x.outline_w = a.outline_w; x.outline_line = a.outline_line; x.outline_c = a.outline_c; x.outline_gap = a.outline_gap
     x.deco_c = a.deco_c; x.vars = a.vars; x.sees = a.sees; x.takes = a.takes; x.gives = a.gives
     x.inh.color = a.inh.color; x.inh.shadows = a.inh.shadows.clone(); x.inh.stroke_c = a.inh.stroke_c; x.inh.stroke_w = a.inh.stroke_w; x.inh.fill_c = a.inh.fill_c
@@ -444,7 +455,10 @@ priv fn same_boxes(a: Style, b: Style) -> bool {
 }
 
 priv fn Cascade.match_up(mut c: Cascade, d: Doc, n: u32) {
-    c.hits[n.to_u64()] = .Some(Hits { ua: c.ua.hits(d, n, REAL), own: c.sheet.hits(d, n, REAL), before: c.sheet.hits(d, n, BEFORE), after: c.sheet.hits(d, n, AFTER) })
+    // The sheet of the browser is for HTML. A drawing has an `a` of its own, which is neither blue nor underlined.
+    let x = d.nodes[n.to_u64()]
+    let plain = x.svg && !" svg symbol marker foreignObject text ".contains(" ${x.tag} ")
+    c.hits[n.to_u64()] = .Some(Hits { ua: if plain { [] } else { c.ua.hits(d, n, REAL) }, own: c.sheet.hits(d, n, REAL), before: c.sheet.hits(d, n, BEFORE), after: c.sheet.hits(d, n, AFTER) })
 }
 /// The units inside an element, which a size container changes.
 priv fn Cascade.inner_units(c: Cascade, slot: u32, n: u32, u: Units) -> Units {
@@ -453,6 +467,34 @@ priv fn Cascade.inner_units(c: Cascade, slot: u32, n: u32, u: Units) -> Units {
     let out = u
     if c.sizes.get_view(n) is .Some(s) { out.cqw = s.0; if kind == 2 { out.cqh = s.1 } }
     out
+}
+/// Elements in `display: none` have no style, as nothing of them is drawn. When a script asks for one, `lend_to` works it out with those around it, as Chrome does. `take_back` puts everything
+/// as it was, so for all others the element still has none. False when it has a style, or stands outside the page.
+pub fn Cascade.lend_to(mut c: Cascade, d: Doc, n: u32) -> bool {
+    if n.to_u64() >= c.of.len() || c.of[n.to_u64()] != NONE || !d.inside(d.html, n) { return false }
+    let (way, at): (Vec<u32>, u32) = ([], n)
+    while c.of[at.to_u64()] == NONE { way.push(at); at = d.nodes[at.to_u64()].parent }
+    let was = Loaned { way: way.clone(), shifted: c.shifted.len(), pictured: c.pictured.len(), moving: c.moving.len(), mixers: c.mixers.len(), vars: c.vars.len(), touched: c.touched.len(), all_new: c.all_new }
+    for i in 0..way.len() {
+        let k = way[way.len() - 1 - i]
+        if c.hits[k.to_u64()] is .None { c.match_up(d, k) }
+        let u = c.units_at(d, k)
+        let me = c.build(d, k, REAL, c.of[d.nodes[k.to_u64()].parent.to_u64()], u)
+        c.of[k.to_u64()] = me
+        if k == n { for which in [BEFORE, AFTER] { if c.has_pseudo(k.to_u64(), which) { let p = c.build(d, k, which, me, c.inner_units(me, k, u)); if which == BEFORE { c.before[k.to_u64()] = p } else { c.after[k.to_u64()] = p } } } }
+    }
+    c.lent = .Some(was)
+    true
+}
+pub fn Cascade.take_back(mut c: Cascade) {
+    let .Some(was) = std.mem.replace(mut c.lent, .None) else { return }
+    for k in was.way {
+        let at = k.to_u64()
+        for slot in [c.of[at], c.before[at], c.after[at]] { if slot != NONE { c.free.push(slot) } }
+        c.of[at] = NONE; c.before[at] = NONE; c.after[at] = NONE
+    }
+    c.shifted.truncate(was.shifted); c.pictured.truncate(was.pictured); c.moving.truncate(was.moving); c.mixers.truncate(was.mixers); c.vars.truncate(was.vars); c.touched.truncate(was.touched)
+    c.all_new = was.all_new
 }
 /// Forgets which rules an element matches.
 pub fn Cascade.unmatch(mut c: Cascade, n: u32) { if n.to_u64() < c.hits.len() { c.hits[n.to_u64()] = .None } }
@@ -467,9 +509,12 @@ pub fn Cascade.lose(mut c: Cascade, d: Doc, n: u32) {
         k = d.after(n, k, false)
     }
 }
+/// The elements that `Page.look_at` knows something about.
+priv fn bears_picture(tag: str) -> bool { match tag { "img" | "image" | "feImage" | "canvas" | "svg" | "video" => true, _ => false } }
 pub fn Cascade.visit(mut c: Cascade, d: Doc, n: u32, up: u32, u: Units) {
     let at = n.to_u64()
     if c.hits[at] is .None { c.match_up(d, n) }
+    if c.of[at] == NONE && bears_picture(d.nodes[at].tag) { c.arrived.push(n) }
     let me = c.build(d, n, REAL, up, u)
     c.of[at] = me
     if !c.pool[me.to_u64()].shown { c.forget(d, n); return }
@@ -571,11 +616,12 @@ priv fn put_rule(block: Vec<Decl>, mut out: Vec<Decl>, mut late: Vec<Decl>) {
 priv fn is_svg_prop(s: str) -> bool {
     match s {
         "fill" | "stroke" | "opacity" | "stroke-width" | "stroke-linecap" | "stroke-linejoin" | "stroke-miterlimit" | "stroke-dasharray" | "stroke-dashoffset" | "stroke-opacity" | "fill-opacity" | "fill-rule" | "clip-rule" | "clip-path" | "mask" | "mask-type" | "filter"
-        | "font-family" | "font-size" | "font-weight" | "font-style" | "letter-spacing" | "word-spacing" | "text-anchor" | "dominant-baseline" | "alignment-baseline" | "stop-color" | "stop-opacity" | "flood-color" | "flood-opacity" | "lighting-color" | "color" | "display" | "visibility"
+        | "font-family" | "font-size" | "font-weight" | "font-style" | "letter-spacing" | "word-spacing" | "text-anchor" | "dominant-baseline" | "alignment-baseline" | "baseline-shift" | "direction" | "stop-color" | "stop-opacity" | "flood-color" | "flood-opacity" | "lighting-color" | "color" | "display" | "visibility"
         | "cx" | "cy" | "r" | "rx" | "ry" | "x" | "y" | "width" | "height" | "d" | "color-interpolation-filters" | "vector-effect" | "marker" | "marker-start" | "marker-mid" | "marker-end" | "paint-order" | "mix-blend-mode" | "text-decoration" | "overflow" | "transform-origin" | "image-rendering" => true
         _ => false
     }
 }
+priv fn is_ink(s: str) -> bool { match s { "fill" | "stroke" | "color" | "stop-color" | "flood-color" | "lighting-color" => true, _ => false } }
 /// Attributes that act as weak declarations. `lone`: in a drawing from a file.
 priv fn hints(d: Doc, n: u32, lone: bool, mut out: Vec<Decl>) {
     let x = d.nodes[n.to_u64()]
@@ -583,7 +629,7 @@ priv fn hints(d: Doc, n: u32, lone: bool, mut out: Vec<Decl>) {
     if x.tag == "bdi" && !d.has(n, "dir") { out.push(Decl { prop: "unicode-bidi", value: "plaintext", important: false }) }
     for a in x.attrs {
         if x.svg {
-            if is_svg_prop(a.name) && !(x.tag == "text" && (a.name == "x" || a.name == "y")) && !(x.tag == "tspan" && (a.name == "x" || a.name == "y")) { out.push(Decl { prop: a.name.clone(), value: if x.tag == "svg" && (a.name == "width" || a.name == "height") && is_plain_number(a.value) && a.value != "" { "${a.value}px" } else { a.value.clone() }, important: false }) }
+            if is_svg_prop(a.name) && !(is_ink(a.name) && refused(a.name, a.value)) && !(x.tag == "text" && (a.name == "x" || a.name == "y")) && !(x.tag == "tspan" && (a.name == "x" || a.name == "y")) { out.push(Decl { prop: a.name.clone(), value: if x.tag == "svg" && (a.name == "width" || a.name == "height") && is_plain_number(a.value) && a.value != "" { "${a.value}px" } else { a.value.clone() }, important: false }) }
             // On a page the rule of HyperFrames is stronger.
             else if lone && a.name == "text-rendering" { out.push(Decl { prop: a.name.clone(), value: a.value.clone(), important: false }) }
         } else if (a.name == "width" || a.name == "height") && (x.tag == "img" || x.tag == "video" || x.tag == "iframe" || x.tag == "table" || x.tag == "td" || x.tag == "th" || x.tag == "object" || x.tag == "embed") {
@@ -603,38 +649,20 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
     let parent = c.pool[up.to_u64()].inh.clone()
     // The rule of HyperFrames names every element, so what stands around one does not count. In a drawing of a file nothing says so.
     if which == REAL { if n == d.html { parent.rough = c.lone } else if !c.lone && !parent.framed { parent.rough = false } }
-    let st = Style { inh: parent.clone(), vars: c.pool[up.to_u64()].vars, will: false, will_hold: 0, will_move: false, lively: false, bends: false, will_fade: false }
+    let st = Style { inh: parent.clone(), vars: c.pool[up.to_u64()].vars, will: false, will_hold: 0, will_move: false, will_ride: false, lively: false, bends: false, will_fade: false, will_film: false, fading: false }
     if d.nodes[n.to_u64()].svg && which == REAL { st.inline = false }
     // A drawing grows as a whole, and nothing inside it grows once more.
     if st.inh.zoom != 1.0 && d.nodes[n.to_u64()].svg && d.nodes[n.to_u64()].tag != "svg" { put_zoom(mut st, "${1.0 / st.inh.zoom}"); st.inh.zoom = 1.0 }
+    let above = c.pool[up.to_u64()].vars
     let map: Map<str, str> = Map.new()
-    for x in list {
-        if !x.prop.starts_with("--") { continue }
-        if !is_wide(x.value) { map.insert(x.prop.clone(), x.value.clone()); continue }
-        let first: str = ""
-        let passed = true
-        for p in c.sheet.props { if p.name == x.prop { first = p.first.clone(); passed = p.inherits } }
-        map.insert(x.prop.clone(), if x.value == "inherit" || (x.value != "initial" && passed) { find_var(c.vars, st.vars, x.prop) ?? "" } else { first })
-    }
+    for x in list { if x.prop.starts_with("--") { map.insert(x.prop.clone(), if is_wide(x.value) { c.handed(x.prop, x.value, above) } else { x.value.clone() }) } }
     // A property that does not inherit starts again from its first value.
-    for p in c.sheet.props { if !p.inherits && !map.contains(p.name) { if (find_var(c.vars, st.vars, p.name) ?? "") != p.first { map.insert(p.name.clone(), p.first.clone()) } } }
+    for p in c.sheet.props { if !p.inherits && !map.contains(p.name) { if (find_var(c.vars, above, p.name) ?? LOST) != p.first { map.insert(p.name.clone(), p.first.clone()) } } }
     let slot = if which == REAL { c.of[n.to_u64()] } else if which == BEFORE { c.before[n.to_u64()] } else { c.after[n.to_u64()] }
     let had = if slot != NONE { c.pool[slot.to_u64()].vars } else { NONE }
-    let me = n.to_u64() * 4 + which.to_u64() + 1
-    if map.len() > 0 && had != NONE && c.vars[had.to_u64()].who == me {
-        c.vars[had.to_u64()] = Vars { up: st.vars, map, who: me }
-        st.vars = had
-    } else if map.len() > 0 {
-        c.vars.push(Vars { up: st.vars, map, who: me })
-        st.vars = (c.vars.len() - 1).to_u32()
-    }
-    // A registered property whose `var()` leads nowhere takes the parent's value or its first one.
-    if map_has_own(st.vars, c.pool[up.to_u64()].vars) { for p in c.sheet.props {
-        let .Some(v) = c.vars[st.vars.to_u64()].map.lookup(p.name) else { continue }
-        if !v.contains("var(") || substitute(c.vars, st.vars, v, 0) is .Some(_) { continue }
-        let value = if p.inherits { find_var(c.vars, c.pool[up.to_u64()].vars, p.name) ?? p.first.clone() } else { p.first.clone() }
-        c.vars[st.vars.to_u64()].map.insert(p.name.clone(), value)
-    } }
+    let me = n * 4 + which.to_u32()
+    let plain: Map<str, str> = if c.sheet.moves_vars { map.clone() } else { Map.new() }
+    if map.len() > 0 { st.vars = c.keep_vars(had, above, move map, me) }
     let raw: Vec<Decl> = if c.sheet.moves_vars { list.clone() } else { [] }
     c.fill_vars(mut list, st.vars)
     c.set_all(mut st, list, up, u)
@@ -646,19 +674,12 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
         let own: Map<str, str> = Map.new()
         for a in anims { for x in animate_vars(c.sheet, c.vars, a, now, st, here) { own.insert(x.prop.clone(), x.value.clone()) } }
         if own.len() > 0 {
-            if st.vars != NONE && (st.vars == had || map_is_new(c.pool[up.to_u64()].vars, st.vars)) {
-                for k in own.keys() { let v = own.lookup(k) ?? ""; c.vars[st.vars.to_u64()].map.insert(k.clone(), v) }
-            } else if had != NONE && c.vars[had.to_u64()].who == me {
-                c.vars[had.to_u64()] = Vars { up: st.vars, map: own, who: me }
-                st.vars = had
-            } else {
-                c.vars.push(Vars { up: st.vars, map: own, who: me })
-                st.vars = (c.vars.len() - 1).to_u32()
-            }
+            for k in own.keys() { let v = own.lookup(k) ?? LOST; plain.insert(k.clone(), v) }
+            st.vars = c.keep_vars(if st.vars != above { st.vars } else { had }, above, move plain, me)
             let vars = st.vars
             list = raw
             c.fill_vars(mut list, vars)
-            st = Style { inh: parent.clone(), vars, will: false, will_hold: 0, will_move: false, lively: false, bends: false, will_fade: false }
+            st = Style { inh: parent.clone(), vars, will: false, will_hold: 0, will_move: false, will_ride: false, lively: false, bends: false, will_fade: false, will_film: false, fading: false }
             if d.nodes[n.to_u64()].svg && which == REAL { st.inline = false }
             c.set_all(mut st, list, up, u)
             anims = st.anims.all()
@@ -669,20 +690,16 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
         if !c.moving.contains(n) { c.moving.push(n) }
         let now = if which == REAL { on_clock(most_zero(c.now - clip_start(d, n))) } else { on_clock(c.now) }
         let here = c.own_units(st.inh, u)
-        let (was, laid): (f32, Vec<Decl>) = (st.inh.size, [])
+        let (was, ink, laid): (f32, kilat.gfx.Color, Vec<Decl>) = (st.inh.size, st.inh.color, [])
         for a in anims {
             let some = filled_frames(c.sheet.frames, c.vars, st.vars, a.name)
             let extra = if some is .Some(x) { animate(x, a, now, list, st, here) } else { animate(c.sheet.frames, a, now, list, st, here) }
             for i in 0..extra.len() { if substitute(c.vars, st.vars, extra[i].value, 0) is .Some(v) { extra[i].value = v } }
             c.set_all(mut st, extra, up, u)
-            if c.sheet.sizes_move { for x in extra { laid.push(x.clone()) } }
-            // Chrome gives what still moves or fades a layer, stopped clock or not.
-            let (moves, fades, bends) = if some is .Some(x) { stirs(x, a, now) } else { stirs(c.sheet.frames, a, now) }
-            if moves { st.will = true; st.will_hold = 2; st.lively = true }
-            if bends { st.bends = true }
-            if fades { st.will = true; st.will_fade = true }
+            if c.sheet.sizes_move || c.sheet.inks_move { for x in extra { laid.push(x.clone()) } }
+            if some is .Some(x) { st.stir(x, a, now) } else { st.stir(c.sheet.frames, a, now) }
         }
-        if st.inh.size != was { c.set_again(mut st, list, laid, up, u) }
+        if st.inh.size != was || st.inh.color != ink { c.set_again(mut st, list, laid, st.inh.size != was, up, u) }
     }
     if d.easels && which == REAL { c.stage(d, n, mut st) }
     if n == d.html || n == d.body || st.place == .Absolute || st.place == .Fixed || st.float != 0 { st.in_line = st.inline; st.inline = false }
@@ -699,6 +716,7 @@ pub fn Cascade.build(mut c: Cascade, d: Doc, n: u32, which: u8, up: u32, u: Unit
     if control { c.control(d, n, list, mut st) }
     st.sees = sight_from(list, control || anims.len() > 0 || d.nodes[n.to_u64()].motion.len() > 0 || d.nodes[n.to_u64()].told.len() > 0)
     if which == REAL && c.offs.len() > 0 { if c.offs.contains(n) { st.inh.off = true } }
+    if c.veil && which == REAL && d.has(n, "data-start") { let tag = d.nodes[n.to_u64()].tag; if tag != "video" && tag != "audio" && tag != "img" { st.inh.visible = false; st.sees = 1 } }
     if slot != NONE { st.gives = c.pool[slot.to_u64()].gives }
     for x in list { if x.value == "inherit" && !is_inherited(x.prop) { st.takes = true; c.pool[up.to_u64()].gives = true } }
     if which == REAL && st.blend != .Over && !c.mixers.contains(n) { c.mixers.push(n) }
@@ -712,12 +730,56 @@ priv fn Cascade.stage(c: Cascade, d: Doc, n: u32, mut st: Style) {
     if up != NONE && d.is_easel(up) { st.staged = 2; st.place = .Absolute; st.float = 0; st.inset = [Len {}, auto(), auto(), Len {}]; st.tied = [] }
     if d.has(n, "drawable") && d.easel_of(n) != NONE { st.staged += 1; st.isolate = true }
 }
-/// Whether an element keeps custom properties of its own.
-priv fn map_is_new(up: u32, own: u32) -> bool { up != own }
+/// Puts custom properties into the list of the element that sets them, and makes one if it has none yet. The list it held before (`had`) may be that of an element around it, which stays as it is.
+priv fn Cascade.keep_vars(mut c: Cascade, had: u32, up: u32, move map: Map<str, str>, me: u32) -> u32 {
+    let at = c.vars.len().to_u32()
+    if had != NONE { if c.vars[had.to_u64()].by == me { at = had } }
+    if at == had { c.vars[at.to_u64()] = Vars { up, map, by: me } } else { c.vars.push(Vars { up, map, by: me }) }
+    // They are handed down with everything put in for their `var()`, so what an element inside changes does not reach back.
+    let open: Vec<str> = []
+    for k in c.vars[at.to_u64()].map.keys() { if c.vars[at.to_u64()].map.get_view(k) is .Some(v) { if v.contains("var(") { open.push(k.clone()) } } }
+    let (way, round): (Vec<str>, Vec<str>) = ([], [])
+    for k in open { c.settle_var(at, k, mut way, mut round) }
+    at
+}
+/// Settles one custom property. `way` are those that wait for it, and `round` those that lead back to themselves, which makes them all worth nothing.
+priv fn Cascade.settle_var(mut c: Cascade, at: u32, name: str, mut way: Vec<str>, mut round: Vec<str>) {
+    let raw = c.vars[at.to_u64()].map.lookup(name) ?? LOST
+    if next_var(raw, 0) >= raw.len() { return }
+    way.push(name.clone())
+    c.settle_names(at, raw, mut way, mut round)
+    way.truncate(way.len() - 1)
+    let v: str = if round.contains(name) { LOST } else if substitute(c.vars, at, raw, 0) is .Some(t) { t.trim() } else { LOST }
+    if v == LOST || is_wide(v) { let up = c.vars[at.to_u64()].up; v = c.handed(name, v, up) }
+    c.vars[at.to_u64()].map.insert(name.clone(), v)
+}
+/// Settles what a text reads. The part after a comma counts only when its name leads nowhere.
+priv fn Cascade.settle_names(mut c: Cascade, at: u32, text: str, mut way: Vec<str>, mut round: Vec<str>) {
+    let i = next_var(text, 0)
+    while i < text.len() {
+        let e = scan(text, i + 4, ')', ')', ')')
+        let inside = text[i + 4..e].clone()
+        let comma = scan(inside, 0, ',', ',', ',')
+        let name = inside[0..comma].trim()
+        let on_way = way.contains(name)
+        if on_way { let from = way.len(); for k in 0..way.len() { if way[k] == name { from = std.num.min(from, k) } }; for k in from..way.len() { round.push(way[k].clone()) } } else if c.vars[at.to_u64()].map.contains(name) { c.settle_var(at, name, mut way, mut round) }
+        if comma < inside.len() && (on_way || find_var(c.vars, at, name) is .None) { c.settle_names(at, inside[comma + 1..].clone(), mut way, mut round) }
+        i = next_var(text, e + 1)
+    }
+}
+/// What a custom property holds that says `word`, one of the words every property knows, or is lost. One that a page registered then takes the value above it or its first one.
+priv fn Cascade.handed(c: Cascade, name: str, word: str, above: u32) -> str {
+    let (first, passed, known): (str, bool, bool) = (LOST, true, false)
+    for p in c.sheet.props { if p.name == name { first = p.first.clone(); passed = p.inherits; known = true } }
+    if word == LOST && !known { return LOST }
+    if word == "inherit" || (word != "initial" && passed) { find_var(c.vars, above, name) ?? first } else { first }
+}
 pub fn Cascade.fill_vars(mut c: Cascade, mut list: Vec<Decl>, at: u32) {
     for i in 0..list.len() {
         if list[i].value.contains("var(") && !list[i].prop.starts_with("--") {
-            if substitute(c.vars, at, list[i].value, 0) is .Some(v) { list[i].value = v.trim(); if list[i].value == "" || has_hole(list[i].value) { list[i].prop = "" } } else { list[i].prop = "" }
+            let v = substitute(c.vars, at, list[i].value, 0) ?? ""
+            // One that comes to nothing, or to nonsense, still wins over those before it, and is then as if nobody had said anything.
+            list[i].value = if v.trim() == "" || refused(list[i].prop, v.trim()) { "unset" } else { v.trim() }
         }
         if list[i].value.contains("(") && !list[i].prop.starts_with("--") && (list[i].value.starts_with("if(") || list[i].value.contains(" if(") || (c.sheet.calls.len() > 0 && list[i].value.contains("--"))) { list[i].value = call_own(c.sheet, c.vars, at, list[i].value, 0) }
         if list[i].value.contains("cq") { c.used_container = true }
@@ -738,14 +800,13 @@ priv fn with_attrs(d: Doc, n: u32, s: str) -> str {
     let v: str = if d.has(n, w[0]) { let raw = d.attr(n, w[0]).clone(); if w.len() == 1 || w[1] == "raw-string" { "\"$raw\"" } else if w[1].starts_with("type(") || w[1] == "number" { raw } else { "$raw${w[1]}" } } else if comma < arg.len() { arg[comma + 1..].trim() } else { "" }
     "${s[0..a]}$v${with_attrs(d, n, rest)}"
 }
-priv fn map_has_own(at: u32, up: u32) -> bool { at != NONE && at != up }
 
 /// Lays the animations of scripts and of SVG over a style, one after the other.
 priv fn Cascade.moved_by_script(mut c: Cascade, d: Doc, n: u32, which: u8, list: Vec<Decl>, mut st: Style, up: u32, u: Units) {
     let own = list.clone()
     if which == REAL { let told = d.nodes[n.to_u64()].told.clone(); c.set_all(mut st, told, up, u); for x in told { own.push(x.clone()) } }
     let here = c.own_units(st.inh, u)
-    let (was, laid): (f32, Vec<Decl>) = (st.inh.size, [])
+    let (was, ink, laid): (f32, kilat.gfx.Color, Vec<Decl>) = (st.inh.size, st.inh.color, [])
     for l in d.nodes[n.to_u64()].motion.split("\n") {
         let w = words(l)
         if w.len() < 4 { continue }
@@ -757,12 +818,9 @@ priv fn Cascade.moved_by_script(mut c: Cascade, d: Doc, n: u32, which: u8, list:
         for i in 0..extra.len() { if substitute(c.vars, st.vars, extra[i].value, 0) is .Some(v) { extra[i].value = v } }
         c.set_all(mut st, extra, up, u)
         for x in extra { own.push(x.clone()); laid.push(x.clone()) }
-        let (moves, fades, bends) = if some is .Some(x) { stirs(x, a, 0.0) } else { stirs(c.sheet.frames, a, 0.0) }
-        if moves { st.will = true; st.will_hold = 2; st.lively = true }
-        if bends { st.bends = true }
-        if fades { st.will = true; st.will_fade = true }
+        if some is .Some(x) { st.stir(x, a, 0.0) } else { st.stir(c.sheet.frames, a, 0.0) }
     }
-    if st.inh.size != was { c.set_again(mut st, list, laid, up, u) }
+    if st.inh.size != was || st.inh.color != ink { c.set_again(mut st, list, laid, st.inh.size != was, up, u) }
 }
 /// A script hands the browser milliseconds, and the browser counts in seconds. The last digit is theirs.
 priv fn on_clock(t: f64) -> f64 { t * 1000.0 / 1000.0 }
@@ -807,19 +865,30 @@ pub fn by_font(s: str) -> bool {
     false
 }
 
-/// `currentcolor` inside another color, as the color it stands for.
-priv fn with_ink(list: Vec<Decl>, up: Inh, u: Units) -> Vec<Decl> {
-    let now = Style { inh: up.clone() }
-    for x in list { if x.prop == "color" { let _ = apply_early(mut now, "color", x.value, up, u) } }
-    let k = now.inh.color
-    let ink: str = "rgb(${k.r * 255.0} ${k.g * 255.0} ${k.b * 255.0} / ${k.a})"
+/// `currentcolor` inside another color, as the color it stands for: in `color` that of the element above, elsewhere the element's own.
+priv fn with_ink(list: Vec<Decl>, st: Style, up: Inh, u: Units) -> Vec<Decl> {
+    let now = Style { inh: st.inh.clone() }
     let out = list.clone()
-    for i in 0..out.len() { if mixes_ink(out[i].value) { out[i].value = out[i].value.replace("currentColor", ink).replace("currentcolor", ink) } }
+    for i in 0..out.len() {
+        if out[i].prop != "color" { continue }
+        if mixes_ink(out[i].value) { out[i].value = inked(out[i].value, up.color) }
+        let _ = apply_early(mut now, "color", out[i].value, up, u)
+    }
+    for i in 0..out.len() { if mixes_ink(out[i].value) { out[i].value = inked(out[i].value, now.inh.color) } }
     out
 }
-priv fn mixes_ink(s: str) -> bool { s.len() > 24 && s.contains("urrent") && (s.contains("color-mix(") || s.contains("(from ")) }
+priv fn inked(s: str, k: kilat.gfx.Color) -> str {
+    // Between two keys the word counts as written the old way. A color beyond sRGB cannot be written so.
+    let ink: str = if clipped(k) == k { "rgb(${k.r * 255.0} ${k.g * 255.0} ${k.b * 255.0} / ${k.a})" } else { "color(srgb ${k.r} ${k.g} ${k.b} / ${k.a})" }
+    let out: str = ""
+    let from: u64 = 0
+    while ink_at(s, from) is .Some(at) { out.push(s[from..at]); out.push(ink); from = at + 12 }
+    out.push(s[from..])
+    out
+}
+pub fn mixes_ink(s: str) -> bool { s.len() > 24 && (s.contains("color-mix(") || s.contains("(from ") || s.contains("between-keys(")) && ink_at(s, 0) is .Some(_) }
 pub fn Cascade.set_all(mut c: Cascade, mut st: Style, list: Vec<Decl>, up: u32, u: Units) {
-    for x in list { if mixes_ink(x.value) { let plain = with_ink(list, c.pool[up.to_u64()].inh, u); c.set_all(mut st, plain, up, u); return } }
+    for x in list { if mixes_ink(x.value) { let plain = with_ink(list, st, c.pool[up.to_u64()].inh, u); c.set_all(mut st, plain, up, u); return } }
     // `all` wipes what stands before it, and only that. The fonts below are read ahead of the rest.
     let wipe = NONE.to_u64()
     for i in 0..list.len() { if list[i].prop == "all" { wipe = i } }
@@ -841,17 +910,19 @@ pub fn Cascade.set_all(mut c: Cascade, mut st: Style, list: Vec<Decl>, up: u32, 
     for x in list {
         if x.prop == "font-size" { continue }
         if x.prop == "line-height" { apply(mut st, x.prop, x.value, here); continue }
-        let size = st.inh.size
-        if is_wide(x.value) { let sized = st.inh.sized; c.set_wide(mut st, x, up); st.inh.size = size; st.inh.sized = sized; continue }
-        if !apply_early(mut st, x.prop, x.value, parent, u) { apply(mut st, x.prop, x.value, here) }
+        // The size was read above and stays: `font: inherit` may stand before it.
+        let (size, sized) = (st.inh.size, st.inh.sized)
+        if is_wide(x.value) { c.set_wide(mut st, x, up); st.inh.sized = sized } else if !apply_early(mut st, x.prop, x.value, parent, u) { apply(mut st, x.prop, x.value, here) }
         st.inh.size = size
     }
 }
-/// After an animation changed the size of the font: what stands in `em` is measured by the new one, and the animations lie on top of it.
-priv fn Cascade.set_again(mut c: Cascade, mut st: Style, list: Vec<Decl>, laid: Vec<Decl>, up: u32, u: Units) {
+/// After an animation changed the size of the font or the color: what stands in `em` is measured by the new size, what is mixed from `currentcolor` takes the new color, and the animations lie on top of it.
+priv fn Cascade.set_again(mut c: Cascade, mut st: Style, list: Vec<Decl>, laid: Vec<Decl>, sized: bool, up: u32, u: Units) {
     let more: Vec<Decl> = []
-    for x in list { if x.prop != "font-size" && x.prop != "font" && !x.prop.starts_with("animation") && in_ems(x.value) { more.push(x.clone()) } }
-    if more.len() == 0 { return }
+    for x in list { if x.prop != "font-size" && x.prop != "font" && x.prop != "color" && !x.prop.starts_with("animation") && ((sized && in_ems(x.value)) || mixes_ink(x.value)) { more.push(x.clone()) } }
+    let old = more.len() > 0
+    for x in laid { if mixes_ink(x.value) { old = true } }
+    if !old { return }
     for x in laid { if x.prop != "font-size" { more.push(x.clone()) } }
     c.set_all(mut st, more, up, u)
 }
@@ -887,9 +958,8 @@ priv fn Cascade.set_zoomed(mut c: Cascade, mut st: Style, list: Vec<Decl>, up: u
     for x in list {
         if x.prop == "font-size" || x.prop == "zoom" { continue }
         if x.prop == "line-height" { apply(mut st, x.prop, x.value, here); continue }
-        let size = st.inh.size
-        if is_wide(x.value) { let sized = st.inh.sized; c.set_wide(mut st, x, up); st.inh.size = size; st.inh.sized = sized; continue }
-        if !apply_early(mut st, x.prop, x.value, above, u) { apply(mut st, x.prop, x.value, here) }
+        let (size, sized) = (st.inh.size, st.inh.sized)
+        if is_wide(x.value) { c.set_wide(mut st, x, up); st.inh.sized = sized } else if !apply_early(mut st, x.prop, x.value, above, u) { apply(mut st, x.prop, x.value, here) }
         st.inh.size = size
     }
 }

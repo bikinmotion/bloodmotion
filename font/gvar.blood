@@ -1,5 +1,7 @@
 namespace kilat.font
 
+// Chrome's font scaler reckons what an axis does to a glyph in whole numbers of 1/65536 of a unit. Ours does too, because the last bit decides which 1/64 of a pixel a point comes to.
+
 /// Fills `w.sum_x` and `w.sum_y` with the deltas of a glyph's points and its four phantom points.
 /// `base` and `ends` say where the glyph starts in `p`. The sums stay empty when nothing varies.
 fn Font.vary(f: Font, coords: [i32], glyph: u64, mut p: Points, base: u64, ends: u64, mut w: Work) {
@@ -11,8 +13,8 @@ fn Font.vary(f: Font, coords: [i32], glyph: u64, mut p: Points, base: u64, ends:
     let total = p.xs.len() - base + 4
     let tuples = be16(d, s.at) & 0xFFF
     if !w.spend(total * (tuples + 1)) { return }
-    clear_to(mut w.sum_x, total, 0.0)
-    clear_to(mut w.sum_y, total, 0.0)
+    clear_to(mut w.sum_x, total, 0i64)
+    clear_to(mut w.sum_y, total, 0i64)
     let axes = f.axes.len()
     let head = s.at + 4
     let c = Cursor { at: s.at + be16(d, s.at + 2), end: s.at + s.len }
@@ -26,7 +28,7 @@ fn Font.vary(f: Font, coords: [i32], glyph: u64, mut p: Points, base: u64, ends:
         let index = be16(d, head + 2)
         let k = f.tuple_scalar(coords, head + 4, index)
         head += 4 + tuple_axes(index) * axes * 2
-        if k != 0.0 {
+        if k != 0 {
             let body = Cursor { at, end: std.num.min(at + size, s.at + s.len) }
             w.points.clear()
             let all = if index & 0x2000 != 0 { read_points(d, mut body, total, mut w.points) } else { shared_all }
@@ -35,7 +37,17 @@ fn Font.vary(f: Font, coords: [i32], glyph: u64, mut p: Points, base: u64, ends:
         }
         at += size
     }
-    if w.whole { for k in 0..total { w.sum_x[k] = std.f32.floor(w.sum_x[k] + 0.5); w.sum_y[k] = std.f32.floor(w.sum_y[k] + 0.5) } }
+}
+/// A sum in whole units, in 1/64 of a unit, and as it is.
+fn whole_units(v: i64) -> f32 { ((v + 0x8000) >> 16).to_f32() }
+fn fine_units(v: i64) -> f32 { ((v + 0x200) >> 10).to_f32() / 64.0 }
+fn all_units(v: i64) -> f32 { (v.to_f64() / 65536.0).to_f32() }
+/// a * b / c, where a half goes away from zero.
+fn share(a: i64, b: i64, c: i64) -> i64 {
+    if c == 0 { return 0 }
+    let n = std.i64.abs(a * b)
+    let q = (n + std.i64.abs(c) / 2) / std.i64.abs(c)
+    if (a < 0) != (b < 0) != (c < 0) { 0 - q } else { q }
 }
 
 priv fn clear_to<T: std.Copy>(mut v: Vec<T>, n: u64, move x: T) {
@@ -59,7 +71,8 @@ fn Font.variation_span(f: Font, glyph: u64) -> Span {
     Span { at: t.at + data + from, len: to - from }
 }
 
-fn Font.tuple_scalar(f: Font, coords: [i32], at: u64, index: u64) -> f32 {
+/// How far a tuple counts at a place on the axes, in 1/65536.
+fn Font.tuple_scalar(f: Font, coords: [i32], at: u64, index: u64) -> i64 {
     let d: [u8] = f.data
     let axes = coords.len()
     let inline = index & 0x8000 != 0
@@ -67,13 +80,15 @@ fn Font.tuple_scalar(f: Font, coords: [i32], at: u64, index: u64) -> f32 {
     let shared = f.t.gvar.at + be32(d, f.t.gvar.at + 8) + (index & 0xFFF) * axes * 2
     let peaks = if inline { at } else { shared }
     let starts = if inline { at + axes * 2 } else { at }
-    let k: f32 = 1.0
+    let k: i64 = 65536
     for a in 0..axes {
         let peak = si16(d, peaks + a * 2)
         let start = if between { si16(d, starts + a * 2) } else { std.num.min(peak, 0) }
         let end = if between { si16(d, starts + (axes + a) * 2) } else { std.num.max(peak, 0) }
-        k *= axis_scalar(coords[a], start, peak, end)
-        if k == 0.0 { return 0.0 }
+        let v = coords[a]
+        if peak == 0 || v == peak { continue }
+        if v == 0 || v < start || v > end || (between && (v == start || v == end)) { return 0 }
+        k = if v < peak { if between || peak > 0 { share(k, (v - start).to_i64(), (peak - start).to_i64()) } else { 0i64 } } else { share(k, (end - v).to_i64(), (end - peak).to_i64()) }
     }
     k
 }
@@ -109,31 +124,31 @@ priv fn read_points(d: [u8], mut c: Cursor, total: u64, mut out: Vec<u64>) -> bo
     false
 }
 
-/// Reads packed deltas for `count` points into `out` at `points`, or in order when `all`.
-priv fn read_deltas(d: [u8], mut c: Cursor, points: [u64], all: bool, mut out: Vec<f32>) {
+/// Reads packed deltas for `count` points into `out` at `points`, or in order when `all`, `k` times each.
+priv fn read_deltas(d: [u8], mut c: Cursor, points: [u64], all: bool, k: i64, mut out: Vec<i64>) {
     let count = if all { out.len() } else { points.len() }
-    let k: u64 = 0
-    while k < count && c.at < c.end {
+    let i: u64 = 0
+    while i < count && c.at < c.end {
         let run = c.byte(d)
-        for _ in 0..std.num.min((run & 0x3F) + 1, count - k) {
+        for _ in 0..std.num.min((run & 0x3F) + 1, count - i) {
             let v: i32 = 0
             if run & 0x80 == 0 {
                 v = if run & 0x40 != 0 { c.word(d).to_u16().to_i16().to_i32() } else { c.byte(d).to_u8().to_i8().to_i32() }
             }
-            let at = if all { k } else { points[k] }
-            if at < out.len() { out[at] = v.to_f32() }
-            k += 1
+            let at = if all { i } else { points[i] }
+            if at < out.len() { out[at] = v.to_i64() * k }
+            i += 1
         }
     }
 }
 
 /// Adds one tuple's deltas, scaled by `k`, inferring the points it leaves out.
-fn Work.add_tuple(mut w: Work, d: [u8], mut c: Cursor, p: Points, base: u64, ends: u64, k: f32, all: bool) {
+fn Work.add_tuple(mut w: Work, d: [u8], mut c: Cursor, p: Points, base: u64, ends: u64, k: i64, all: bool) {
     let total = w.sum_x.len()
-    clear_to(mut w.dx, total, 0.0)
-    clear_to(mut w.dy, total, 0.0)
-    read_deltas(d, mut c, w.points, all, mut w.dx)
-    read_deltas(d, mut c, w.points, all, mut w.dy)
+    clear_to(mut w.dx, total, 0i64)
+    clear_to(mut w.dy, total, 0i64)
+    read_deltas(d, mut c, w.points, all, k, mut w.dx)
+    read_deltas(d, mut c, w.points, all, k, mut w.dy)
     if !all {
         clear_to(mut w.touched, total, false)
         for q in w.points {
@@ -147,13 +162,13 @@ fn Work.add_tuple(mut w: Work, d: [u8], mut c: Cursor, p: Points, base: u64, end
         }
     }
     for q in 0..total {
-        w.sum_x[q] += w.dx[q] * k
-        w.sum_y[q] += w.dy[q] * k
+        w.sum_x[q] += w.dx[q]
+        w.sum_y[q] += w.dy[q]
     }
 }
 
 /// Gives the untouched points of the contour `from..end` a delta between those of their touched neighbours.
-priv fn infer(at: [f32], touched: [bool], base: u64, from: u64, end: u64, mut delta: Vec<f32>) {
+priv fn infer(at: [f32], touched: [bool], base: u64, from: u64, end: u64, mut delta: Vec<i64>) {
     let first = from
     while first < end && !touched[first - base] { first += 1 }
     if first == end { return }
@@ -171,25 +186,28 @@ priv fn infer(at: [f32], touched: [bool], base: u64, from: u64, end: u64, mut de
 }
 
 /// Infers points `from..end`, which lie between the touched points `a` and `b`.
-priv fn infer_span(at: [f32], base: u64, a: u64, b: u64, from: u64, end: u64, mut delta: Vec<f32>) {
+priv fn infer_span(at: [f32], base: u64, a: u64, b: u64, from: u64, end: u64, mut delta: Vec<i64>) {
     let low = if at[a] <= at[b] { a } else { b }
     let high = if at[a] <= at[b] { b } else { a }
-    let d0 = delta[low - base]
-    let d1 = delta[high - base]
-    let flat = at[low] == at[high]
-    let slope = if flat { 0.0 } else { (d1 - d0) / (at[high] - at[low]) }
+    let (d0, d1) = (delta[low - base], delta[high - base])
+    let (x0, x1) = (sixteens(at[low]), sixteens(at[high]))
+    let flat = x0 == x1
+    // The slope goes from place to place, not from delta to delta, and is rounded.
+    let slope = if flat { 0i64 } else { share(x1 + d1 - x0 - d0, 65536, x1 - x0) }
     for k in from..end {
+        let x = sixteens(at[k])
         delta[k - base] = if flat {
-            if d0 == d1 { d0 } else { 0.0 }
-        } else if at[k] <= at[low] {
+            if d0 == d1 { d0 } else { 0i64 }
+        } else if x <= x0 {
             d0
-        } else if at[k] >= at[high] {
+        } else if x >= x1 {
             d1
         } else {
-            d0 + (at[k] - at[low]) * slope
+            x0 + d0 + share(x - x0, slope, 65536) - x
         }
     }
 }
+priv fn sixteens(v: f32) -> i64 { v.to_i64() * 65536 }
 
 /// The advance delta of a font without HVAR, from its phantom points.
 fn Font.gvar_advance_delta(f: Font, coords: [i32], glyph: u64) -> f32 {
@@ -201,7 +219,13 @@ fn Font.gvar_advance_delta(f: Font, coords: [i32], glyph: u64) -> f32 {
 }
 
 test "untouched points follow their neighbours" {
-    let delta: Vec<f32> = [10.0, 0.0, 20.0, 0.0]
+    let delta: Vec<i64> = [10 * 65536, 0, 20 * 65536, 0]
     infer([0.0, 50.0, 100.0, 200.0], [true, false, true, false], 0, 0, 4, mut delta)
-    assert delta == [10.0, 15.0, 20.0, 20.0]
+    // 110 / 100 is 72089.6 / 65536, and the half of 100 steps of the rounded number is a little more than 15.
+    assert delta == [10 * 65536, 10 * 65536 + 50 * 72090 - 50 * 65536, 20 * 65536, 20 * 65536]
+}
+test "deltas come to whole units, to 1/64 of a unit and stay as they are" {
+    assert whole_units(98304) == 2.0 && whole_units(-98304) == -1.0
+    assert fine_units(512) == 1.0 / 64.0 && fine_units(511) == 0.0 && fine_units(-512) == 0.0
+    assert all_units(32768) == 0.5
 }

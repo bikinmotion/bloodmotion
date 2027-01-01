@@ -63,6 +63,11 @@ struct Rung {
     if h == 0 { MOST } else { quick_div(dx >> 10, h) }
 }
 
+/// Moves all of the edge by whole pixels.
+fn Rung.carry(mut e: Rung, x: i32, y: i32) {
+    e.x += x; e.ux += x; e.px += x; e.ex += x; e.sx += x
+    e.y += y; e.uy += y; e.ly += y; e.py += y; e.ey += y; e.sy += y
+}
 /// Moves the edge to row `y`.
 @inline @overflow(wrap) fn Rung.go(mut e: Rung, y: i32) {
     if y == e.y + ONE {
@@ -121,6 +126,8 @@ struct Rung {
     (32 - ((far + 16) >> 5).to_u32().leading_zeros().to_i32()) >> 1
 }
 @inline fn dot8(v: f32) -> i32 { (v * 256.0).to_i32() }
+/// The nearest 256th of a pixel, by way of 65536ths.
+fn near8(v: f32) -> i32 { (((std.f32.max(-FAR, std.f32.min(FAR, v)) * 65536.0).to_i64() + 128) >> 8).to_i32() }
 
 @overflow(wrap) fn Rung.quad(a: Dot, b: Dot, c: Dot) -> Option<Rung> {
     let up = dot8(a.y) > dot8(c.y)

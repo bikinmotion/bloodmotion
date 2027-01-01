@@ -225,9 +225,6 @@ fn scan(segs: [Seg], even_odd: bool, at: Area, mut a: Accum, mut c: Cover) {
     for y in 0..at.h() { a.sweep_row(y, even_odd, mut c) }
 }
 
-/// How much of the pixel [i, i + 1) lies in [l, r).
-fn overlap(i: i32, l: f32, r: f32) -> f32 { clamp01(std.f32.min(r, (i + 1).to_f32()) - std.f32.max(l, i.to_f32())) }
-
 /// The pixels whose centers lie inside the outline, whole. As in Skia: the corners are cut to 1/64 of a pixel, and an edge goes from row to row in steps of 1/65536.
 /// A center right on an edge is outside at the left and at the top, and inside at the right and at the bottom.
 fn scan_crisp(segs: [Seg], at: Area, mut c: Cover) {
@@ -264,27 +261,6 @@ fn scan_crisp(segs: [Seg], at: Area, mut c: Cover) {
 }
 /// A point in 1/64 of a pixel, held where the sums still fit.
 fn near6(v: f32) -> i64 { dot6(std.f32.max(-FAR, std.f32.min(FAR, v))) }
-/// Fills `c` with the coverage of an upright box over `at`.
-fn scan_box(x0: f32, y0: f32, x1: f32, y1: f32, at: Area, mut c: Cover) {
-    c.reset(at)
-    let l = std.num.max(at.x0, floor_px(x0))
-    let r = std.num.min(at.x1, ceil_px(x1))
-    let il = std.num.max(at.x0, ceil_px(x0))
-    let ir = std.num.min(at.x1, floor_px(x1))
-    for y in at.y0..at.y1 {
-        c.start_row()
-        let v = overlap(y, y0, y1)
-        if v <= 0.0 || l >= r { continue }
-        if il > ir {
-            c.add(l, r, byte_of(v * (x1 - x0)))
-            continue
-        }
-        if l < il { c.add(l, il, byte_of(v * overlap(l, x0, x1))) }
-        c.add(il, ir, byte_of(v))
-        if ir < r { c.add(ir, r, byte_of(v * overlap(ir, x0, x1))) }
-    }
-}
-
 @inline(always) @overflow(wrap) fn mul255(a: u32, b: u32) -> u32 {
     let v = a * b + 128
     (v + (v >> 8)) >> 8
@@ -390,7 +366,7 @@ test "a box off the pixel grid covers its edge pixels in part" {
     let at = Area { x0: 0, y0: 0, x1: 60, y1: 8 }
     let c = test_cover(p, false, at)
     let d = Cover.new()
-    scan_box(2.25, 1.5, 42.25, 4.5, at, mut d)
+    scan_box(2.25, 1.5, 42.25, 4.5, .Walked { thin: false }, at, mut d)
     for y in 0i32..8 { for x in 0i32..60 { assert test_at(c, x, y) == test_at(d, x, y) } }
     assert test_at(c, 2, 2) == 191 && test_at(c, 20, 2) == 255 && test_at(c, 20, 1) == 128 && test_at(c, 42, 3) == 64
 }
@@ -424,8 +400,8 @@ test "crossing two coverages multiplies them" {
     let a = Cover.new()
     let b = Cover.new()
     let c = Cover.new()
-    scan_box(2.0, 0.0, 10.5, 1.5, at, mut a)
-    scan_box(4.5, 0.0, 20.0, 2.0, at, mut b)
+    scan_box(2.0, 0.0, 10.5, 1.5, .Drawn, at, mut a)
+    scan_box(4.5, 0.0, 20.0, 2.0, .Drawn, at, mut b)
     cross(a, b, at, mut c)
     assert test_at(c, 3, 0) == 0 && test_at(c, 4, 0) == 128 && test_at(c, 6, 0) == 255 && test_at(c, 6, 1) == 128 && test_at(c, 4, 1) == 64
 }
@@ -433,7 +409,7 @@ test "crossing two coverages multiplies them" {
 test "an inverted coverage fills the gaps" {
     let a = Cover.new()
     let c = Cover.new()
-    scan_box(2.25, 0.0, 6.0, 1.0, Area { x0: 0, y0: 0, x1: 16, y1: 2 }, mut a)
+    scan_box(2.25, 0.0, 6.0, 1.0, .Drawn, Area { x0: 0, y0: 0, x1: 16, y1: 2 }, mut a)
     invert(a, mut c)
     assert test_at(c, 0, 0) == 255 && test_at(c, 2, 0) == 64 && test_at(c, 3, 0) == 0 && test_at(c, 9, 0) == 255 && test_at(c, 3, 1) == 255
     assert c.whole(Area { x0: 6, y0: 0, x1: 16, y1: 2 }) && !c.whole(Area { x0: 5, y0: 0, x1: 16, y1: 2 })

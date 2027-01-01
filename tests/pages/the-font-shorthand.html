@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:860px;height:400px;overflow:hidden;background:#fff}.p{position:absolute;left:10px;width:270px;font:italic 700 26px/1.6 'Playfair Display';letter-spacing:2px;color:#222}.q{position:absolute;left:300px;width:270px;font-family:Inter;font-weight:800;font-stretch:80%;font-variant:small-caps;font-feature-settings:'tnum';line-height:2;font-size:22px}#o{position:absolute;left:10px;top:250px;font:14px/20px 'JetBrains Mono',monospace;white-space:pre}button{all:unset}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="860" data-height="400">
+<div class="p" style="top:10px"><span style="font:inherit;font-size:16px">inherit, 16px</span> next</div>
+<div class="p" style="top:60px"><span style="font-size:16px;font:inherit">16px, inherit</span> next</div>
+<div class="p" style="top:110px"><span style="font:inherit;font-size:.5em">inherit, half</span> next</div>
+<div class="p" style="top:160px"><span style="font:500 20px Inter">500 20px Inter</span> next</div>
+<div class="q" style="top:10px"><span style="font:18px Inter">starts again</span> Abc 11</div>
+<div class="q" style="top:60px"><span style="font:18px/1 Inter;font-variant:normal">normal</span> Abc 11</div>
+<div class="q" style="top:110px"><span style="font:wrong">wrong word</span> Abc 11</div>
+<div class="q" style="top:160px"><span style="font-weight:300;font:unset">unset</span> Abc 11</div>
+<div style="position:absolute;left:590px;top:10px;font:700 9000px/1 Inter;transform:scale(.01);transform-origin:0 0;white-space:nowrap">CODE</div>
+<div style="position:absolute;left:590px;top:120px;font:700 14000px/1 Inter;transform:scale(.01);transform-origin:0 0;white-space:nowrap">CODE</div>
+<div id="o"></div>
+</div>
+<script>
+const list = [...document.querySelectorAll('.p span, .q span')].map(e => { const s = getComputedStyle(e); return [e.textContent, s.fontSize, s.fontWeight, s.lineHeight, s.fontStyle, s.fontFamily, s.fontVariantCaps].join(' | '); });
+document.getElementById('o').textContent = list.slice(0, 7).join('\n'); window.__timelines = {};
+</script></body></html>

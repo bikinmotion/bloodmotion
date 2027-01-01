@@ -243,7 +243,7 @@ pub fn Doc.clone_node(mut d: Doc, n: u32, deep: bool) -> u32 {
     c
 }
 
-priv fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 12 }
+pub fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 12 }
 priv fn is_alpha(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
 priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
 
@@ -402,6 +402,28 @@ priv fn parse_attrs(mut d: Doc, n: u32, s: str, mut i: u64, svg: bool) -> bool {
     closed
 }
 
+/// Is the markup in this element HTML? Three elements of SVG hold HTML too.
+priv fn Doc.holds_html(d: Doc, n: u32) -> bool {
+    if !d.nodes[n.to_u64()].svg { return true }
+    let tag = lower(d.nodes[n.to_u64()].tag)
+    tag == "foreignobject" || tag == "desc" || tag == "title"
+}
+/// The start tags that end the drawing they stand in ("The rules for parsing tokens in foreign content" of the HTML standard).
+priv fn ends_drawing(tag: str) -> bool {
+    match tag {
+        "b" | "big" | "blockquote" | "body" | "br" | "center" | "code" | "dd" | "div" | "dl" | "dt" | "em" | "embed" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "head" | "hr" | "i" | "img" | "li" | "listing" | "menu" | "meta" | "nobr" | "ol" | "p" | "pre" | "ruby" | "s" | "small" | "span" | "strong" | "strike" | "sub" | "sup" | "table" | "tt" | "u" | "ul" | "var" => true
+        _ => false
+    }
+}
+/// `<font>` ends a drawing only with one of its own attributes. They are read from `i` into an element that stays outside the page.
+priv fn Doc.styles_font(mut d: Doc, s: str, i: u64) -> bool {
+    let (n, at) = (d.make(.Element, "font", false), i)
+    parse_attrs(mut d, n, s, mut at, false)
+    d.has(n, "color") || d.has(n, "face") || d.has(n, "size")
+}
+/// Goes up from a drawing to the element that holds HTML, but not out of `root`.
+priv fn leave_drawing(d: Doc, mut at: u32, root: u32) { while at != root && !d.holds_html(at) { at = d.nodes[at.to_u64()].parent } }
+
 /// Parses markup into the children of `root`. For the document itself `root` is `d.html`, and `<head>` and `<body>` are picked up.
 pub fn Doc.parse(mut d: Doc, root: u32, s: str) {
     let whole = root == d.html
@@ -441,9 +463,20 @@ pub fn Doc.parse(mut d: Doc, root: u32, s: str) {
             let tag = lower(s[from..i].trim())
             i += 1
             if whole && tag == "head" { at = d.body; continue }
+            let html = tag == "p" || tag == "br"
+            if html { leave_drawing(d, mut at, root) }
             let k = at
-            while k != NONE && k != root && lower(d.nodes[k.to_u64()].tag) != tag { k = d.nodes[k.to_u64()].parent }
+            while k != NONE && k != root && lower(d.nodes[k.to_u64()].tag) != tag {
+                // From HTML inside a drawing, an end tag does not reach the drawing around it.
+                let up = d.nodes[k.to_u64()].parent
+                k = if up != NONE && d.nodes[up.to_u64()].svg && (html || !d.nodes[k.to_u64()].svg) { NONE } else { up }
+            }
             if k != NONE && k != root && k != d.body && k != d.head { at = d.nodes[k.to_u64()].parent }
+            else if html {
+                // The end of a paragraph that something else has ended before makes an empty one, and `</br>` is a `<br>`.
+                let n = d.make(.Element, tag, false)
+                d.append(at, n)
+            }
             continue
         }
         if !is_alpha(b) {
@@ -455,9 +488,11 @@ pub fn Doc.parse(mut d: Doc, root: u32, s: str) {
         let from = i + 1
         i += 1
         while i < s.len() && !is_space(s.byte(i)) && s.byte(i) != '>' && s.byte(i) != '/' { i += 1 }
-        let parent = d.nodes[at.to_u64()]
-        let svg = lower(s[from..i].clone()) == "svg" || (parent.svg && parent.tag != "foreignObject")
-        let tag: str = if svg { s[from..i].clone() } else { lower(s[from..i].clone()) }
+        let name = lower(s[from..i].clone())
+        let ends = !d.holds_html(at) && (ends_drawing(name) || (name == "font" && d.styles_font(s, i)))
+        if ends { leave_drawing(d, mut at, root) }
+        let svg = name == "svg" || (!ends && !d.holds_html(at))
+        let tag: str = if svg { s[from..i].clone() } else { name }
         if whole && (tag == "html" || tag == "head" || tag == "body") {
             let n = if tag == "html" { d.html } else if tag == "head" { d.head } else { d.body }
             parse_attrs(mut d, n, s, mut i, false)
@@ -562,4 +597,43 @@ pub fn Doc.inner_html(d: Doc, n: u32) -> str {
     let c = d.nodes[n.to_u64()].first
     while c != NONE { out.push(d.outer_html(c)); c = d.nodes[c.to_u64()].next }
     out
+}
+
+/// The tree in short: SVG elements with a star, children in brackets.
+fn test_tree(d: Doc, up: u32) -> str {
+    let out: str = ""
+    let n = d.nodes[up.to_u64()].first
+    while n != NONE {
+        let x = d.nodes[n.to_u64()]
+        if out != "" { out.push(" ") }
+        if x.kind == .Text { out.push("'${x.text}'") } else { out.push("${if x.svg { "*" } else { "" }}${x.tag}"); if x.first != NONE { out.push("(${test_tree(d, n)})") } }
+        n = d.nodes[n.to_u64()].next
+    }
+    out
+}
+fn test_read(tag: str, svg: bool, s: str) -> str {
+    let d = Doc.new()
+    let n = d.make(.Element, tag, svg)
+    d.parse(n, s)
+    test_tree(d, n)
+}
+// What Chrome 158 makes of the same markup through innerHTML.
+test "HTML inside a drawing stands where Chrome puts it" {
+    assert test_read("div", false, "<svg><circle/><div class=t>L</div></svg>after") == "*svg(*circle) div('L') 'after'"
+    assert test_read("div", false, "<svg><g><g><P>x</P><circle/></g></g></svg>") == "*svg(*g(*g)) p('x') circle"
+    assert test_read("div", false, "<svg><blob><circle/></blob><section>s</section><circle/></svg>z") == "*svg(*blob(*circle) *section('s') *circle) 'z'"
+    assert test_read("div", false, "<svg><text>a<br/>b</text></svg>") == "*svg(*text('a')) br 'b'"
+    assert test_read("div", false, "<svg><font id=q>e</font><g><font COLOR=red>f</font></g></svg>") == "*svg(*font('e') *g) font('f')"
+    assert test_read("div", false, "<p>q<svg><circle/><div>x</div></svg>y") == "p('q' *svg(*circle)) div('x') 'y'"
+    // Three elements of SVG hold HTML, and nothing in them ends the drawing.
+    assert test_read("div", false, "<svg><foreignObject><div>a</div></foreignObject><circle/></svg>c") == "*svg(*foreignObject(div('a')) *circle) 'c'"
+    assert test_read("div", false, "<svg><title>a<b>b</b></title><desc><div>c</div></desc><circle/></svg>") == "*svg(*title('a' b('b')) *desc(div('c')) *circle)"
+    assert test_read("div", false, "<svg><foreignObject><div><svg><circle/><p>t</p></svg>u</div></foreignObject><rect/></svg>v") == "*svg(*foreignObject(div(*svg(*circle) p('t') 'u')) *rect) 'v'"
+    // Two end tags do the same.
+    assert test_read("div", false, "<p>a<svg><g></p>b") == "p('a' *svg(*g)) 'b'"
+    assert test_read("div", false, "<svg><g></p>b</br>c") == "*svg(*g) p 'b' br 'c'"
+    assert test_read("div", false, "<p><svg><foreignObject></p>x</foreignObject></svg>y") == "p(*svg(*foreignObject(p 'x')) 'y')"
+    // Markup that a script puts into a drawing stays in the element it was given to.
+    assert test_read("g", true, "<g><div>x</div><rect/></g><rect/>") == "*g div('x') *rect *rect"
+    assert test_read("title", true, "<b>x</b>") == "b('x')"
 }

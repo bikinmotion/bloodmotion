@@ -1,7 +1,7 @@
 /// The font engine: files to metrics, shaped glyph runs and outlines, plus system font lookup.
 Package {
     name: "kilat.font"
-    version: "0.5.0"
+    version: "0.6.0"
     deps: [
         Dep { name: "kilat.geom" }
         Dep { name: "brotli", source: .Blood }

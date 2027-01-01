@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:900px;height:700px;overflow:hidden;background:#fff}.h{position:absolute;font-weight:700;line-height:1;transform-origin:0 0;white-space:nowrap}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="900" data-height="700">
+
+</div>
+<script>
+// Skia keeps the map of a text in steps of 1/1024, so letters that are scaled down a hundred times come out a little smaller.
+const r = document.getElementById('root');
+[90, 900, 1800, 3000, 5000, 9000, 10000].forEach((s, i) => ['Inter', 'Liberation Sans', 'Montserrat'].forEach((f, j) => r.insertAdjacentHTML('beforeend', `<div class="h" style="left:${20 + j * 300}px;top:${i * 100}px;font-family:'${f}';font-size:${s}px;transform:scale(${90 / s})">CODE</div>`)));
+window.__timelines = {};
+</script></body></html>

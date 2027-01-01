@@ -123,8 +123,7 @@ fn Tracer.conic(mut t: Tracer, a: Dot, b: Dot, c: Dot, w: f32, depth: u32, m: ki
         t.quad(Hom.of(m, b.x, b.y), Hom.of(m, c.x, c.y), mut out)
         return
     }
-    let (p, q, half) = cut_conic(a, b, c, w)
-    let mid = p.mix(q, 0.5)
+    let (p, mid, q, half) = cut_conic(a, b, c, w)
     t.conic(a, p, mid, half, depth - 1, m, mut out)
     t.conic(mid, q, c, half, depth - 1, m, mut out)
 }
@@ -220,16 +219,17 @@ fn ratio(have: f32, want: f32) -> f32 { if want > have { have / want } else { 1.
 fn RRect.inset(b: RRect, d: f32) -> RRect {
     RRect { x: b.x + d, y: b.y + d, w: b.w - d * 2.0, h: b.h - d * 2.0, tlx: std.f32.max(b.tlx - d, 0.0), tly: std.f32.max(b.tly - d, 0.0), trx: std.f32.max(b.trx - d, 0.0), try_: std.f32.max(b.try_ - d, 0.0), brx: std.f32.max(b.brx - d, 0.0), bry: std.f32.max(b.bry - d, 0.0), blx: std.f32.max(b.blx - d, 0.0), bly: std.f32.max(b.bly - d, 0.0) }
 }
-/// The width of a ring that is as wide everywhere, when it has round corners.
-fn thin_ring(outer: RRect, inner: RRect) -> Option<f32> {
+/// The width of a ring with round corners that Blink strokes: it is as wide everywhere, and its corners are parts of circles (`IsSimpleDRRect`).
+fn stroked_ring(outer: RRect, inner: RRect) -> Option<f32> {
+    if outer.square() || !even_ring(outer, inner) { return .None }
     let w = inner.x - outer.x
-    if outer.square() || w <= 0.0 { return .None }
-    let want = outer.fit().inset(w)
-    let have = inner.fit()
-    let same = near(want.y, have.y) && near(want.w, have.w) && near(want.h, have.h) && near(want.tlx, have.tlx) && near(want.tly, have.tly) && near(want.trx, have.trx) && near(want.try_, have.try_) && near(want.brx, have.brx) && near(want.bry, have.bry) && near(want.blx, have.blx) && near(want.bly, have.bly)
-    if same { .Some(w) } else { .None }
+    let (a, b) = (outer.fit(), inner.fit())
+    for (u, v, p, q) in [(a.tlx, a.tly, b.tlx, b.tly), (a.trx, a.try_, b.trx, b.try_), (a.brx, a.bry, b.brx, b.bry), (a.blx, a.bly, b.blx, b.bly)] {
+        if (u != 0.0 || v != 0.0 || p != 0.0 || q != 0.0) && !(near(u, v) && near(p, q) && near(u, p + w)) { return .None }
+    }
+    .Some(w)
 }
-/// Is a square box as far inside another on every side?
+/// Is a box as far inside another on every side?
 fn even_ring(outer: RRect, inner: RRect) -> bool {
     let w = inner.x - outer.x
     w > 0.0 && inner.w > 0.0 && inner.h > 0.0 && near(inner.y - outer.y, w) && near(outer.w - inner.w, 2.0 * w) && near(outer.h - inner.h, 2.0 * w)
@@ -288,4 +288,16 @@ test "a square behind a perspective map keeps only the part in front" {
 test "corner radii larger than the box shrink together" {
     let b = RRect.fit(RRect { x: 0.0, y: 0.0, w: 10.0, h: 10.0, tlx: 10.0, tly: 10.0, trx: 10.0, try_: 10.0 })
     assert b.tlx == 5.0 && b.try_ == 5.0
+}
+
+test "only a ring with corners from circles is stroked" {
+    let outer = RRect { x: 0.0, y: 0.0, w: 60.0, h: 40.0, tlx: 20.0, tly: 20.0, trx: 20.0, try_: 20.0, brx: 20.0, bry: 20.0, blx: 20.0, bly: 20.0 }
+    assert stroked_ring(outer, outer.inset(2.0)) is .Some(w) && w == 2.0
+    // A corner smaller than the border is wide, and one that is wider than high is no part of a circle.
+    let small = RRect { tlx: 1.0, tly: 1.0, ..outer }
+    assert stroked_ring(small, small.inset(2.0)) is .None
+    let long = RRect { brx: 25.0, ..outer }
+    assert stroked_ring(long, long.inset(2.0)) is .None
+    let sharp = RRect { x: 0.0, y: 0.0, w: 60.0, h: 40.0 }
+    assert stroked_ring(sharp, sharp.inset(2.0)) is .None
 }

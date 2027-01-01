@@ -4,7 +4,7 @@ namespace kilat.dom
 @derive(Copy)
 pub struct Pic { pub id: u32, pub w: f32, pub h: f32 }
 
-pub struct Images { pub by_url: Map<str, Pic>, pub by_node: Map<u32, Pic>, pub tiles: Map<str, u32>, pub vectors: Vec<Vector>, pub sharp: Vec<Sharp>, pub turn: u64, pub sign: u32 = NONE }
+pub struct Images { pub by_url: Map<str, Pic>, pub by_node: Map<u32, Pic>, pub tiles: Map<str, u32>, pub vectors: Vec<Vector>, pub sharp: Vec<Sharp>, pub turn: u64, pub sign: u32 = NONE, pub flipped: Map<u32, bool> }
 /// An SVG file used as a picture: a document of its own. `id` is the stand-in the page knows it by. A side the file gives no length for is `loose`.
 pub struct Vector {
     pub id: u32
@@ -22,10 +22,10 @@ pub struct Vector {
     pub nodes: Map<u32, Pic>
     pub rooms: Map<u32, (f32, f32)>
 }
-/// An SVG file drawn at one size, and the frame that last used it.
+/// An SVG file laid out at `tw` by `th` and drawn into a picture of `w` by `h`, and the frame that last used it.
 @derive(Copy)
-pub struct Sharp { pub of: u32, pub w: u32, pub h: u32, pub id: u32, pub turn: u64 }
-pub fn Images.new() -> Images { Images { by_url: Map.new(), by_node: Map.new(), tiles: Map.new(), vectors: [], sharp: [], turn: 0 } }
+pub struct Sharp { pub of: u32, pub w: u32, pub h: u32, pub tw: f32, pub th: f32, pub id: u32, pub turn: u64 }
+pub fn Images.new() -> Images { Images { by_url: Map.new(), by_node: Map.new(), tiles: Map.new(), vectors: [], sharp: [], turn: 0, flipped: Map.new() } }
 
 pub fn decode_image(bytes: Vec<u8>) -> Option<kilat.gfx.Image> {
     let .Some(m) = (try image.decode(bytes.view_of(), image.Caps { max_pixels: 64_000_000 })).ok() else { return .None }
@@ -72,12 +72,15 @@ priv fn read_vector(bytes: Vec<u8>) -> Option<Vector> {
     let doc = Doc.new()
     if !doc.parse_xml(s) { return .None }
     let root = doc.html
-    let b = numbers(doc.attr(root, "viewBox"))
-    let (w, h) = (side(doc.attr(root, "width")), side(doc.attr(root, "height")))
+    let b = view_box(doc.attr(root, "viewBox"))
+    let (wide, tall) = (doc.attr(root, "width"), doc.attr(root, "height"))
+    let u = if goes_by_font(wide) || goes_by_font(tall) { own_units(doc) } else { Units {} }
+    let (w, h) = (side(wide, u), side(tall, u))
     let loose = (w == 0.0, h == 0.0)
     let ratio: f32 = if b.len() == 4 && b[2] > 0.0 && b[3] > 0.0 { b[2] / b[3] } else { 0.0 }
     let kept: f32 = if w > 0.0 && h > 0.0 { w / h } else if doc.attr(root, "preserveAspectRatio").trim().starts_with("none") { -1.0 } else { ratio }
-    if w == 0.0 && h == 0.0 && ratio > 0.0 { if ratio > 2.0 { w = 300.0; h = 300.0 / ratio } else { h = 150.0; w = 150.0 * ratio } }
+    if kept < 0.0 { w = 300.0; h = 150.0 }
+    else if w == 0.0 && h == 0.0 && ratio > 0.0 { if ratio > 2.0 { w = 300.0; h = 300.0 / ratio } else { h = 150.0; w = 150.0 * ratio } }
     else if w == 0.0 { w = if ratio > 0.0 { h * ratio } else { 300.0 } }
     if h == 0.0 { h = if ratio > 0.0 { w / ratio } else { 150.0 } }
     // A drawing in a file has nothing but itself: what it names elsewhere is not looked for.
@@ -94,7 +97,25 @@ priv fn read_vector(bytes: Vec<u8>) -> Option<Vector> {
     for n in doc.select(0, parse_selectors("style"), false) { cascade.sheet.parse(doc.text_of(n)) }
     .Some(Vector { id: NONE, doc, cascade, w, h, loose, ratio: kept, runs: Map.new(), lay: Layout.new(w, h), nodes: Map.new(), rooms: Map.new() })
 }
-priv fn side(s: str) -> f32 { if s == "" || s.ends_with("%") || s == "auto" { 0.0 } else { number(s) } }
+/// The length a file gives for one of its sides, in any unit. 0 when it gives none.
+priv fn side(s: str, u: Units) -> f32 {
+    let .Some(l) = read_len(s.trim(), u) else { return 0.0 }
+    if l.kind == FIXED && l.pct == 0.0 { most(0.0, l.px) } else { 0.0 }
+}
+priv fn goes_by_font(s: str) -> bool {
+    for unit in ["em", "ex", "ch", "ic", "cap", "lh"] { if s.contains(unit) { return true } }
+    false
+}
+/// The units of a file that gives its size by its letters. They are a serif font's where the file names none.
+priv fn own_units(doc: Doc) -> Units {
+    let c = Cascade.new(0.0, 0.0)
+    c.lone = true
+    for n in doc.select(0, parse_selectors("style"), false) { c.sheet.parse(doc.text_of(n)) }
+    c.run(doc)
+    let at = c.of[doc.html.to_u64()]
+    let size = if at == NONE { 16.0f32 } else { c.pool[at.to_u64()].inh.size }
+    Units { em: size, rem: size, ex: size * 0.459, ch: size * 0.5, cap: size * 0.656, ic: size, lh: size * 1.125 }
+}
 
 /// Styles the SVG pictures that were loaded since the last look, places their text and lays out the page content in them.
 pub fn Painter.ready_vectors(mut o: Painter, mut f: Fonts, files: Files) needs { std.sys.Fs, std.sys.Stdio, kilat.media.Pipe } {
@@ -132,7 +153,7 @@ pub fn Painter.ready_vectors(mut o: Painter, mut f: Fonts, files: Files) needs {
                 nodes.insert(n, q)
                 if q.id != NONE { nat.map.insert(n, o.images.natural(q)) }
             } else if tag == "svg" {
-                let b = numbers(doc.attr(n, "viewBox"))
+                let b = view_box(doc.attr(n, "viewBox"))
                 nat.map.insert(n, (0.0, 0.0, if b.len() == 4 && b[3] > 0.0 { b[2] / b[3] } else { 0.0 }))
             }
         }
@@ -194,6 +215,13 @@ pub fn Images.sized(im: Images, p: Pic, w: f32, h: f32) -> (f32, f32, bool) {
     if !no_w || !no_h { return (p.w, p.h, true) }
     if h * ratio <= w { (h * ratio, h, true) } else { (w, w / ratio, true) }
 }
+/// 0 for a picture of pixels. An SVG file has 1 when it gives both its lengths, 2 when it gives one and its `viewBox` the other, and 3 when it has no size of its own.
+pub fn Images.open_sides(im: Images, id: u32) -> u32 {
+    let k = im.vector_of(id)
+    if k == NONE { return 0 }
+    let (w, h) = im.vectors[k.to_u64()].loose
+    if !w && !h { 1 } else if (w && h) || im.vectors[k.to_u64()].ratio <= 0.0 { 3 } else { 2 }
+}
 /// Draws SVG file `k` into a box of `tw` by `th` at the origin of `mat`.
 pub fn Painter.vector(mut o: Painter, f: Fonts, k: u64, tw: f32, th: f32, mat: kilat.geom.Mat) {
     // The file is lent out while it is drawn, and what the painter knows by the number of an element is that of the file.
@@ -212,7 +240,7 @@ pub fn Painter.vector(mut o: Painter, f: Fonts, k: u64, tw: f32, th: f32, mat: k
     o.notes.quiet += 1
     if cascade.of.len() > root.to_u64() && cascade.of[root.to_u64()] != NONE {
         // Without a viewBox a file is stretched along each side it gives a length for, and gets the room there is along the others.
-        let free = doc.has(root, "viewBox")
+        let free = view_box(doc.attr(root, "viewBox")).len() == 4
         let bw = if free || loose.0 { tw } else { vw }
         let bh = if free || loose.1 { th } else { vh }
         let st = cascade.pool[cascade.of[root.to_u64()].to_u64()].clone()
@@ -240,11 +268,16 @@ pub fn Painter.sharpen(mut o: Painter, f: Fonts, id: u32, mat: kilat.geom.Mat, t
     let at = o.filled_at(mat)
     let w = most(1.0, least(4096.0, std.f32.ceil(tw * std.f32.hypot(at.a, at.b) - 0.01))).to_u32()
     let h = most(1.0, least(4096.0, std.f32.ceil(th * std.f32.hypot(at.c, at.d) - 0.01))).to_u32()
+    (o.still(f, id, tw, th, w, h), w.to_f32(), h.to_f32())
+}
+/// SVG file `id`, laid out at `tw` by `th` and stretched to a picture of `w` by `h` pixels.
+pub fn Painter.still(mut o: Painter, f: Fonts, id: u32, tw: f32, th: f32, w: u32, h: u32) -> u32 {
+    let k = o.images.vector_of(id).to_u64()
     let turn = o.images.turn
     let spare = NONE
     for i in 0..o.images.sharp.len() {
         let s = o.images.sharp[i]
-        if s.of == id && s.w == w && s.h == h { o.images.sharp[i].turn = turn; return (s.id, w.to_f32(), h.to_f32()) }
+        if s.of == id && s.w == w && s.h == h && s.tw == tw && s.th == th { o.images.sharp[i].turn = turn; return s.id }
         if s.turn + 2 < turn { spare = i.to_u32() }
     }
     let old = std.mem.replace(mut o.ops, [])
@@ -253,8 +286,9 @@ pub fn Painter.sharpen(mut o: Painter, f: Fonts, id: u32, mat: kilat.geom.Mat, t
     o.vector(f, k, tw, th, whole)
     let ops = std.mem.replace(mut o.ops, old)
     let got: u32 = NONE
-    if spare == NONE { got = o.raster.add_blank(w, h); o.images.sharp.push(Sharp { of: id, w, h, id: got, turn }) }
-    else { got = o.images.sharp[spare.to_u64()].id; o.raster.set_blank(got, w, h); o.images.sharp[spare.to_u64()] = Sharp { of: id, w, h, id: got, turn } }
+    let now = Sharp { of: id, w, h, tw, th, id: 0, turn }
+    if spare == NONE { got = o.raster.add_blank(w, h); now.id = got; o.images.sharp.push(now) }
+    else { got = o.images.sharp[spare.to_u64()].id; o.raster.set_blank(got, w, h); now.id = got; o.images.sharp[spare.to_u64()] = now }
     o.owe(kilat.gfx.Scene { ops }, got)
-    (got, w.to_f32(), h.to_f32())
+    got
 }

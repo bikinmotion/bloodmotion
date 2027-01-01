@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Lines that wait</title>
+<!-- Dashes as long as the line, moved out of sight, the way a line waits to be drawn. Chrome measures the line at the size of the page and lays the dashes at the size of the screen, so some show a dot at their end. -->
+<style>
+body{margin:0}#root{position:relative;width:960px;height:640px;overflow:hidden;background:#f4f1ea}svg{position:absolute;left:0;top:0}
+.dr{fill:none;stroke:#e42;stroke-width:5;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="960" data-height="640"><svg width="960" height="640" viewBox="0 0 960 640" id="s"></svg></div><script>
+let q = 7; const r = () => (q = q * 16807 % 2147483647) / 2147483647, n = (a, b) => (a + r() * (b - a)).toFixed(1);
+let h = ''; for (let y = 0; y < 8; y++) for (let x = 0; x < 12; x++) { const k = [.6, .83, 1, 1.3, 1.7, 2.4, 3.1, 5][y], s = 26 / k; let e;
+  if (x < 3) e = `<ellipse rx="${n(s * .5, s)}" ry="${n(s * .5, s)}"`; else if (x < 5) e = `<circle r="${n(s * .4, s)}"`; else if (x < 7) e = `<path d="M${n(-s, 0)} ${n(-s, s)} C ${n(-s, s)} ${n(-s, s)} ${n(-s, s)} ${n(-s, s)} ${n(0, s)} ${n(-s, s)}"`; else if (x < 9) e = `<path d="M${n(-s, 0)} ${n(-s, s)} Q ${n(-s, s)} ${n(-s, s)} ${n(0, s)} ${n(-s, s)}"`; else if (x < 10) e = `<path d="M${n(-s, 0)} ${n(-s, s)} L ${n(0, s)} ${n(-s, s)}"`; else if (x < 11) e = `<rect x="${n(-s, -4)}" y="${n(-s, -4)}" width="${n(4, s)}" height="${n(4, s)}" rx="${n(1, 3)}"`; else e = `<path d="M${n(-s, 0)} ${n(-s, s)} A ${n(4, s)} ${n(4, s)} 0 1 1 ${n(0, s)} ${n(-s, s)}"`;
+  h += `<g transform="translate(${40 + x * 80} ${40 + y * 80}) scale(${k})">${e} class="dr" pathLength="1" stroke-width="${(5 / k).toFixed(2)}" style="stroke-width:${(5 / k).toFixed(2)}"/></g>`; }
+document.getElementById('s').innerHTML = h; window.__timelines = {};
+</script></body></html>

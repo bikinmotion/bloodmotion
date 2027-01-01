@@ -50,8 +50,8 @@ pub struct Prop { pub name: str, pub syntax: str, pub inherits: bool, pub first:
 pub struct Key { pub at: f64, pub ease: str, pub decls: Vec<Decl> }
 pub struct Keyframes {
     pub name: str, pub keys: Vec<Key>
-    /// Whether they move the box, change how much shows through it, and move it other than straight.
-    pub moves: bool = false, pub fades: bool = false, pub bends: bool = false
+    /// Whether they move the box, change its opacity, its filter or what its glass does, and move it other than straight.
+    pub moves: bool = false, pub fades: bool = false, pub films: bool = false, pub bends: bool = false
     /// Some value in it reads a variable.
     pub reads: bool = false
 }
@@ -88,6 +88,8 @@ pub struct Sheet {
     pub moves_vars: bool
     /// Whether keyframes change the font, whose size is what `em` measures.
     pub sizes_move: bool
+    /// Whether keyframes hold colors. One of them may be `color`, which `currentcolor` stands for.
+    pub inks_move: bool
     /// Some `@keyframes` measure by the font.
     pub gauges: bool = false
     /// Some rule names a pseudo element that only the box tree makes, such as `::marker`.
@@ -100,7 +102,7 @@ pub struct Sheet {
     priv when: u32
 }
 pub fn Sheet.new() -> Sheet {
-    Sheet { rules: [], blocks: [], frames: [], faces: [], by_id: Map.new(), by_class: Map.new(), by_tag: Map.new(), loose: [], layers: [Layer { name: "", up: NONE, rank: 0 }], whens: [], props: [], moves_vars: false, sizes_move: false, parts: false, vw: 1920.0, vh: 1080.0, layer: 0, when: NONE }
+    Sheet { rules: [], blocks: [], frames: [], faces: [], by_id: Map.new(), by_class: Map.new(), by_tag: Map.new(), loose: [], layers: [Layer { name: "", up: NONE, rank: 0 }], whens: [], props: [], moves_vars: false, sizes_move: false, inks_move: false, parts: false, vw: 1920.0, vh: 1080.0, layer: 0, when: NONE }
 }
 
 pub fn strip_comments(s: str) -> str {
@@ -185,92 +187,25 @@ fn read_decls(text: str, strict: bool) -> Vec<Decl> {
         }
         if name.len() == 0 { continue }
         let prop = if name.starts_with("--") { name } else { lower(name) }
+        if value.contains("env(") { value = with_env(value) }
         if !strict && value.len() > 0 || !refused(prop, value) { put_decl(mut out, prop, value, important) }
     }
     out
 }
-/// Whether a value makes no sense for its property. Such a declaration counts for nothing, so the one before it stays.
-/// Is there a comma with nothing before or after it? No list of CSS allows that.
-pub fn has_hole(s: str) -> bool {
-    let (odd, bare) = (false, true)
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b == ',' { if bare { odd = true }; bare = true } else if !is_space(b) { bare = false }
-    }
-    if !odd && !bare { return false }
-    if s.trim().starts_with(",") { return true }
-    let list = split(s, ',')
-    if list.len() == 0 { return true }
-    for x in list { if x.trim() == "" { return true } }
-    s.trim().ends_with(",")
+/// Puts in what `env()` stands for. A film has no notch and no keyboard, so those insets are zero. Any other name goes by its second half, and without one it leads nowhere, like a variable that nobody has set.
+pub fn with_env(s: str) -> str {
+    let a = std.text.find(s, "env(") ?? s.len()
+    if a == s.len() { return s.clone() }
+    let e = scan(s, a + 4, ')', ')', ')')
+    let rest: str = if e + 1 < s.len() { with_env(s[e + 1..].clone()) } else { "" }
+    // Some other name that ends the same way.
+    if a > 0 && (is_alpha(s.byte(a - 1)) || s.byte(a - 1) == '-') { return "${s[0..a + 4]}${with_env(s[a + 4..e].clone())})$rest" }
+    let arg = s[a + 4..e].clone()
+    let comma = scan(arg, 0, ',', ',', ',')
+    let name = arg[0..comma].trim()
+    let v: str = if name.starts_with("safe-area-") || name.starts_with("keyboard-inset-") { "0px" } else if name == "preferred-text-scale" { "1" } else if comma < arg.len() { with_env(arg[comma + 1..].trim()) } else { "var(--)" }
+    "${s[0..a]}$v$rest"
 }
-/// The same for what a script writes. The names that change every frame are never looked at.
-pub fn is_refused(prop: str, value: str) -> bool {
-    match prop { "transform" | "opacity" | "translate" | "rotate" | "scale" | "filter" | "visibility" | "stroke-dashoffset" => false, _ => value.len() < 200 && refused(prop, value) }
-}
-priv fn refused(prop: str, value: str) -> bool {
-    if value.len() == 0 { return !prop.starts_with("--") }
-    if !prop.starts_with("--") && has_hole(value) { return true }
-    if prop.starts_with("--") || prop.starts_with("-") || value.contains("var(") || value.contains("env(") || value.contains("attr(") || value.contains("if(") || value.contains("--") || is_wide(value) { return false }
-    match prop {
-        "margin" | "padding" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => {
-            if value.contains("(") { return has_strange_call(value) }
-            let list = pieces(lower(value))
-            if list.len() > (if prop == "margin" || prop == "padding" { 4u64 } else { 1 }) { return true }
-            for v in list { if v != "auto" && (read_len(v, Units {}) is .None || no_length(v)) || (is_digit(v.byte(v.len() - 1)) && number(v) != 0.0) { return true } }
-            false
-        }
-        "font" => {
-            // It needs a size and a family behind it.
-            if value.contains("clamp(") || value.contains("calc(") || value.contains("min(") || value.contains("max(") { return false }
-            let list = pieces(lower(value))
-            if list.len() == 1 { return !" caption icon menu message-box small-caption status-bar ".contains(" ${list[0]} ") }
-            for k in 0..list.len() - 1 {
-                let v: str = list[k][0..std.text.find(list[k], "/") ?? list[k].len()].clone()
-                if v != "" && (" xx-small x-small small medium large x-large xx-large xxx-large larger smaller ".contains(" $v ") || (!is_digit(v.byte(v.len() - 1)) && read_len(v, Units {}) is .Some(_))) { return false }
-            }
-            true
-        }
-        "visibility" => { let v = lower(value); v != "visible" && v != "hidden" && v != "collapse" }
-        "font-style" => { let w = words(lower(value)); w[0] != "normal" && w[0] != "italic" && w[0] != "oblique" || (w.len() > 1 && w[0] != "oblique") }
-        "font-weight" => {
-            let v = lower(value)
-            if v == "normal" || v == "bold" || v == "bolder" || v == "lighter" || v.contains("(") { return false }
-            !is_plain_number(v) || number(v) < 1.0 || number(v) > 1000.0
-        }
-        "clip-path" => value.starts_with("path(") && !value.contains("\"") && !value.contains("'")
-        "color" | "background-color" | "border-color" | "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" | "outline-color" => { for w in pieces(value) { if read_color(w) is .None { return true } }; false }
-        "background" | "background-image" => value.contains("-moz-") || value.contains("-ms-") || value.contains("-o-") || (value.contains("(") && !value.contains("url(") && has_strange_call(value))
-        "width" | "height" | "min-width" | "min-height" | "max-width" | "max-height" | "top" | "right" | "bottom" | "left" | "font-size" | "letter-spacing" | "word-spacing" | "row-gap" | "column-gap" => {
-            if value.contains("(") { return has_strange_call(value) }
-            if value.contains(" ") || value.contains("/") { return true }
-            let v = lower(value)
-            if !is_digit(v.byte(v.len() - 1)) { let i: u64 = 0; return read_number(v, mut i) is .Some(_) && (read_len(v, Units {}) is .None || no_length(v)) }
-            // A bare number is no length, except zero.
-            number(v) != 0.0
-        }
-        "display" => match lower(value) { "-ms-grid" | "-ms-flexbox" | "-moz-box" | "-webkit-flex" | "-webkit-grid" | "box" => value != "-webkit-flex", _ => false }
-        _ => false
-    }
-}
-/// A number with a unit that measures no length: an angle, a time, a share.
-priv fn no_length(s: str) -> bool {
-    let i: u64 = 0
-    while i < s.len() && !is_alpha(s.byte(i)) { i += 1 }
-    match s[i..].clone() { "fr" | "deg" | "turn" | "grad" | "rad" | "s" | "ms" | "x" | "dppx" => true, _ => false }
-}
-/// A function that no browser with HyperFrames knows.
-priv fn has_strange_call(s: str) -> bool {
-    let i: u64 = 0
-    while i < s.len() {
-        if !is_alpha(s.byte(i)) { i += 1; continue }
-        let from = i
-        while i < s.len() && (is_alpha(s.byte(i)) || is_digit(s.byte(i)) || s.byte(i) == '-') { i += 1 }
-        if i < s.len() && s.byte(i) == '(' && !CALLS.contains(" ${lower(s[from..i].clone())} ") { return true }
-    }
-    false
-}
-const CALLS: str = " calc webkit-calc min max clamp round mod rem sin cos tan asin acos atan atan2 pow sqrt hypot log exp abs sign fit-content minmax calc-size anchor anchor-size rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix light-dark contrast-color device-cmyk linear-gradient radial-gradient conic-gradient repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient webkit-linear-gradient webkit-radial-gradient webkit-repeating-linear-gradient webkit-repeating-radial-gradient webkit-gradient image-set webkit-image-set webkit-cross-fade cross-fade from to color-stop url sibling-index sibling-count progress env "
 
 /// A later declaration of the same property replaces the earlier one, and moves last so that it wins over a shorthand between them.
 pub fn put_decl(mut list: Vec<Decl>, prop: str, value: str, important: bool) {
@@ -333,7 +268,8 @@ priv fn parse_pseudo(name: str, arg: str, mut p: Selector, mut tests: Vec<Test>)
         }
         "only-of-type" => { tests.push(.Nth { a: 0, b: 1, end: true, kind: true }); tests.push(.Nth { a: 0, b: 1, end: false, kind: true }); p.weight += 1000 }
         "link" | "any-link" => { tests.push(.Attr { name: "href", op: 0, value: "" }); p.weight += 1000 }
-        "checked" | "disabled" | "open" => { tests.push(.Attr { name: name.clone(), op: 0, value: "" }); p.weight += 1000 }
+        "open" => { tests.push(.Attr { name: "open", op: 0, value: "" }); p.weight += 1000 }
+        "disabled" | "enabled" | "checked" | "required" | "optional" | "read-write" | "read-only" | "placeholder-shown" => { tests.push(.Any { list: parse_selectors(state(name)), not: false, weight: false }); p.weight += 1000 }
         "scope" => { tests.push(.Scope); p.weight += 1000 }
         "nth-of-type" => { tests.push(.Nth { a: nth.0, b: nth.1, end: false, kind: true }); p.weight += 1000 }
         "nth-last-of-type" => { tests.push(.Nth { a: nth.0, b: nth.1, end: true, kind: true }); p.weight += 1000 }
@@ -348,9 +284,23 @@ priv fn parse_pseudo(name: str, arg: str, mut p: Selector, mut tests: Vec<Test>)
         "first-letter" => p.pseudo = FIRST_LETTER
         "first-line" => p.pseudo = FIRST_LINE
         "placeholder" | "-webkit-input-placeholder" => p.pseudo = PLACEHOLDER
-        "enabled" | "optional" | "read-write" => { tests.push(.Any { list: parse_selectors(if name == "enabled" { "[disabled]" } else if name == "optional" { "[required]" } else { "[readonly],[disabled]" }), not: true, weight: false }); p.weight += 1000 }
-        "required" => { tests.push(.Attr { name: name.clone(), op: 0, value: "" }); p.weight += 1000 }
         _ => { tests.push(.Never); p.pseudo = OTHER }
+    }
+}
+
+/// The states of form controls, each said in plain selectors. So whoever hangs on such a state is styled again when a script changes one of its attributes.
+priv fn state(name: str) -> str {
+    match name {
+        // A control is also off in a fieldset that is, unless it stands in the first legend there, and an option in such a group.
+        "disabled" => ":is(button,input,select,textarea,fieldset,optgroup,option)[disabled],fieldset[disabled]>:is(button,input,select,textarea,fieldset),fieldset[disabled]>:not(legend:first-of-type) :is(button,input,select,textarea,fieldset),optgroup[disabled]>option"
+        "enabled" => ":is(button,input,select,textarea,fieldset,optgroup,option):not(:disabled)"
+        "checked" => "input:is([type=checkbox],[type=radio])[checked],option[selected]"
+        "required" => "input:not([type=hidden],[type=range],[type=color],[type=button],[type=submit],[type=reset],[type=image])[required],select[required],textarea[required]"
+        "optional" => ":is(button,input,select,textarea):not(:required)"
+        "read-write" => ":is(textarea,input:not([type=hidden],[type=range],[type=color],[type=checkbox],[type=radio],[type=file],[type=button],[type=submit],[type=reset],[type=image])):not([readonly],:disabled),[contenteditable]:not([contenteditable=false]),[contenteditable]:not([contenteditable=false]) *"
+        "read-only" => ":not(:read-write)"
+        // The text is in `kilat-value` once a script has written it.
+        _ => ":is(input,textarea)[placeholder]:is([kilat-value=\"\"],:empty:not([kilat-value]):is([value=\"\"],:not([value])))"
     }
 }
 
@@ -590,10 +540,10 @@ pub fn Sheet.at_rule(mut sh: Sheet, head: str, body: str, outer: str) {
     let word_end = name_end(head, 1)
     let word = lower(head[1..word_end].clone())
     let rest = head[word_end..].trim()
-    if word.ends_with("keyframes") { if body.contains("--") { sh.moves_vars = true }; if by_font(body) { sh.gauges = true }; if body.contains("font") { sh.sizes_move = true }; sh.frames.push(Keyframes.of(unquote(rest), parse_keys(body))) }
+    if word.ends_with("keyframes") { if body.contains("--") { sh.moves_vars = true }; if by_font(body) { sh.gauges = true }; if body.contains("font") { sh.sizes_move = true }; if body.contains("color") { sh.inks_move = true }; sh.frames.push(Keyframes.of(unquote(rest), parse_keys(body))) }
     else if word == "font-face" { parse_face(mut sh.faces, read_decls(body, false)) }
     else if word == "property" {
-        let one = Prop { name: rest.clone(), syntax: "*", inherits: true, first: "" }
+        let one = Prop { name: rest.clone(), syntax: "*", inherits: true, first: LOST }
         for d in parse_decls(body) {
             match d.prop { "syntax" => one.syntax = unquote(d.value), "inherits" => one.inherits = d.value != "false", "initial-value" => one.first = d.value.clone(), _ => () }
         }
@@ -662,7 +612,7 @@ priv fn supports_one(s: str) -> bool {
     let colon = scan(inner, 0, ':', ':', ':')
     if colon >= inner.len() || inner.starts_with("(") || lower(inner).starts_with("not ") { return supports(inner) }
     let prop = lower(inner[0..colon].trim())
-    (prop.starts_with("--") || CHROME_PROPS.contains(" $prop ")) && !refused(prop, inner[colon + 1..].trim())
+    (prop.starts_with("--") || CHROME_PROPS.contains("\n$prop\t")) && !refused(prop, with_env(inner[colon + 1..].trim()))
 }
 
 /// Whether a `@media` or `@container` condition holds for a width and height.
@@ -692,8 +642,8 @@ pub fn cond_ok(s: str, w: f32, h: f32, u: Units, all: Vec<Vars>, at: u32) -> boo
 }
 priv fn style_ok(s: str, all: Vec<Vars>, at: u32) -> bool {
     let colon = std.text.find(s, ":") ?? s.len()
-    let have = find_var(all, at, s[0..colon].trim()) ?? ""
-    if colon == s.len() { return have.trim() != "" }
+    let have = find_var(all, at, s[0..colon].trim()) ?? LOST
+    if colon == s.len() { return have != LOST }
     let want = substitute(all, at, s[colon + 1..].trim(), 0) ?? ""
     (substitute(all, at, have, 0) ?? "").trim() == want.trim()
 }

@@ -170,13 +170,13 @@ fn Sum.nodes(mut q: Sum, nodes: [FilterNode], pics: [Pic]) {
 fn Sum.op(mut q: Sum, op: Op, s: Store) {
     let pics = s.pics
     match op {
-        .Fill { path, even_odd, mat, paint, blend } => { q.word(1); q.place(mat); q.path(path); q.flag(even_odd); q.paint(paint, pics); q.word(blend.num()) }
-        .Line { path, stroke, mat, paint, blend } => {
-            q.word(2); q.place(mat); q.path(path)
+        .Fill { path, even_odd, mat, paint, blend, box } => { q.word(1); q.place(mat); q.path(path); q.flag(even_odd); q.flag(box); q.paint(paint, pics); q.word(blend.num()) }
+        .Line { path, stroke, mat, paint, blend, box } => {
+            q.word(2); q.place(mat); q.path(path); q.flag(box)
             q.word(join_num(stroke.join) * 4 + cap_num(stroke.cap))
-            q.num(stroke.width, q.size); q.num(stroke.miter, 16.0); q.num(stroke.dash_offset, q.size); q.word(stroke.dash.len())
+            q.num(stroke.width, q.size); q.num(stroke.miter, 16.0); q.num(stroke.dash_offset, q.size); q.num(stroke.room ?? -1.0, q.size); q.word(stroke.dash.len())
             for v in stroke.dash { q.num(v, q.size) }
-            q.paint(paint, pics); q.word(blend.num())
+            q.flag(box); q.paint(paint, pics); q.word(blend.num())
         }
         .Box { rect, mat, paint } => { q.word(3); q.place(mat); q.box(rect); q.paint(paint, pics) }
         .Ring { outer, inner, mat, paint } => { q.word(4); q.place(mat); q.box(outer); q.box(inner); q.paint(paint, pics) }
@@ -185,16 +185,20 @@ fn Sum.op(mut q: Sum, op: Op, s: Store) {
             for g in glyphs { q.word(if g.outline.to_u64() < s.outlines.len() { s.outlines[g.outline.to_u64()].key } else { 0 }); q.num(g.x, q.size); q.num(g.y, q.size) }
             q.paint(paint, pics)
         }
-        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend } => {
-            q.word(6); q.place(mat); q.pic(image, pics); q.box(to); q.flag(smooth); q.num(alpha, HUE); q.word(blend.num())
+        .Picture { image, sx, sy, sw, sh, to, smooth, alpha, mat, blend, hard, copied, open } => {
+            q.word(6); q.flag(copied); q.flag(open); q.place(mat); q.pic(image, pics); q.box(to); q.flag(smooth); q.flag(hard); q.num(alpha, HUE); q.word(blend.num())
             for v in [sx, sy, sw, sh] { q.num(v, q.size) }
         }
         .Shadow { rect, hole, sigma, inset, color, mat } => { q.word(7); q.place(mat); q.box(rect); q.box(hole); q.num(sigma, q.size); q.flag(inset); q.color(color) }
         .Clip { path, even_odd, mat, crisp } => { q.word(8); q.place(mat); q.path(path); q.flag(even_odd); q.flag(crisp) }
-        .ClipBox { rect, mat } => { q.word(9); q.place(mat); q.box(rect) }
+        .ClipBox { rect, mat, edge, joins } => { q.word(9); q.place(mat); q.box(rect); q.flag(edge); q.flag(joins) }
         .Push { layer } => {
-            q.word(10); q.place(layer.mat); q.num(layer.opacity, HUE); q.word(layer.blend.num()); q.flag(layer.luma); q.flag(layer.sum)
+            q.word(10); q.place(layer.mat); q.num(layer.opacity, HUE); q.word(layer.fade().to_u64()); q.word(layer.blend.num()); q.flag(layer.luma); q.flag(layer.sum); q.flag(layer.laid); q.flag(layer.copied); q.flag(layer.once)
             q.nodes(layer.filter, pics); q.nodes(layer.backdrop, pics); q.box(layer.within)
+            // Glass moves in whole pixels, so two places that are nearly the same can look different.
+            if layer.backdrop.len() > 0 { let m = pane_at(layer.within, layer.mat); q.num(m.e, 1.0); q.num(m.f, 1.0); for v in layer.holds { q.num(v, 1.0) } }
+            if layer.grid.w > 0 { q.word(layer.grid.w.to_u64()); q.word(layer.grid.h.to_u64()); q.num(layer.grid.x.to_f32(), 1.0); q.num(layer.grid.y.to_f32(), 1.0) }
+            q.flag(layer.starts)
         }
         .Pop => q.word(11)
     }

@@ -5,13 +5,11 @@ pub struct Raster { priv store: Store, priv last: Last, priv bench: Bench }
 
 pub fn Raster.new() -> Raster { Raster { store: Store.new(), last: Last.new(), bench: Bench.new() } }
 
-/// Registers a glyph outline in font units, y down.
-pub fn Raster.add_outline(mut r: Raster, move path: kilat.geom.Path) -> u32 { r.add_letter(move path, 0) }
-/// The same for a letter with Skia's own edges. `way` 2 is for an outline whose points are not cut to 1/64 of a pixel.
-pub fn Raster.add_letter(mut r: Raster, move path: kilat.geom.Path, way: u8) -> u32 {
+/// Registers the outline of a letter in font units, y down. `way` is one of `LETTER`, `FREE` and `SHAPE`.
+pub fn Raster.add_letter(mut r: Raster, move path: kilat.geom.Path, move cut: kilat.geom.Cut, way: u8) -> u32 {
     let box = path_box(path)
-    let key = mix_path(15 + way.to_u64() * 256, path)
-    r.store.outlines.push(Outline { path: move path, box, key, way })
+    let key = mix_cut(mix_path(15 + way.to_u64() * 256, path), cut)
+    r.store.outlines.push(Outline { path: move path, cut: move cut, box, key, way })
     (r.store.outlines.len() - 1).to_u32()
 }
 pub fn Raster.add_image(mut r: Raster, move image: Image) -> u32 {
@@ -72,7 +70,7 @@ pub fn Raster.expect(mut r: Raster, id: u32, ops: [Op], fresh: bool) { let n = r
 /// closes the `left` ones that are still open at its end, and the next one opens them again with its first `open` steps.
 pub fn Raster.count(r: Raster, id: u32, ops: [Op], fresh: bool, open: u64, left: u64) -> Count {
     let i = id.to_u64()
-    let blank = blank_key(r.store.pics[i].base.w, r.store.pics[i].base.h)
+    let blank = mix_grid(blank_key(r.store.pics[i].base.w, r.store.pics[i].base.h), r.store.pics[i].grid)
     let on = !fresh && open > 0 && r.store.pics[i].left == open
     let (k, sum) = if fresh { (blank, Sum.of(blank)) } else if on { r.store.pics[i].held } else { (r.store.pics[i].version, r.store.pics[i].sum) }
     let from = if on { open } else { 0 }
@@ -92,8 +90,9 @@ pub fn Raster.expect_count(mut r: Raster, id: u32, n: Count) {
 }
 /// Lets the pixels of a picture stand for what it shows, however they came about.
 pub fn Raster.know_pixels(mut r: Raster, id: u32) { let i = id.to_u64(); let key = r.store.pics[i].base.key(); r.store.pics[i].version = key; r.store.pics[i].sum = Sum.of(key); r.store.pics[i].left = 0 }
-/// Says that image `id` is a layer of the page: it is sampled as it is, also where it is drawn smaller.
-pub fn Raster.as_sheet(mut r: Raster, id: u32) { r.store.pics[id.to_u64()].sheet = true }
+/// Says that image `id` is a layer of the page, or a part of one: it is sampled as it is, also where it is drawn smaller.
+pub fn Raster.as_sheet(mut r: Raster, id: u32, grid: Grid) { r.store.pics[id.to_u64()].sheet = true; r.store.pics[id.to_u64()].grid = grid }
+pub fn Raster.grid_of(r: Raster, id: u32) -> Grid { r.store.pics[id.to_u64()].grid }
 /// Stands for what a picture shows: equal numbers mean equal pixels, in any run of this program.
 pub fn Raster.version_of(r: Raster, id: u32) -> u64 { r.store.pics[id.to_u64()].version }
 fn Raster.steps_key(r: Raster, ops: [Op]) -> u64 {
@@ -111,7 +110,8 @@ pub fn Raster.image(r: Raster, id: u32) -> view Image { r.store.pics[id.to_u64()
 pub fn Raster.fill(mut r: Raster, scene: Scene, id: u32, over: bool) needs { std.tasks.Tasks } {
     let i = id.to_u64()
     let view = r.store.pics[i].area()
-    let plan = plan_ops(scene.ops, view, Lens.none(), 0, mut r.store)
+    let grid = r.store.pics[i].grid
+    let plan = plan_ops(scene.ops, view, Lens { tiles: if grid.w > 0 { grid.tiles() } else { Tiles {} }, ..Lens.none() }, 0, mut r.store)
     let base = if plan.reads(id) { r.store.pics[i].base.clone() } else { std.mem.replace(mut r.store.pics[i].base, Image.blank(0, 0)) }
     let Image { w, h, px } = move base
     if px.len() == 0 { px = r.store.room(w.to_u64() * h.to_u64() * 4, over) }
@@ -123,7 +123,7 @@ pub fn Raster.fill(mut r: Raster, scene: Scene, id: u32, over: bool) needs { std
         if !seen.empty() { paint_band(plan, r.store, Sheet { at: view, stride: view.w() * 4 }, FRONT, [seen], .Kept, mut r.bench, mut to) }
     } else { paint(plan, r.store, view, FRONT, bands_in(view, seen), .Kept, mut to) }
     let (sum, held, left, sheet) = (r.store.pics[i].sum, r.store.pics[i].held, r.store.pics[i].left, r.store.pics[i].sheet)
-    r.store.pics[i] = Pic { sum, held, left, sheet, ..Pic.new(Image { w, h, px: move px }, r.store.pics[i].version) }
+    r.store.pics[i] = Pic { sum, held, left, sheet, grid, ..Pic.new(Image { w, h, px: move px }, r.store.pics[i].version) }
     r.store.costs.note("picture ${size_word(seen)}", seen)
     r.store.keep.step()
 }
@@ -161,4 +161,19 @@ pub fn Raster.render(mut r: Raster, scene: Scene, w: u32, h: u32, background: Co
     r.last.paint(plan, r.store, view, ground, mut out)
     r.store.costs.note("frame", view)
     r.store.keep.step()
+}
+test "what lies beside an open picture mixes into its last pixels" {
+    provide { std.tasks.PoolTasks } {
+        let r = Raster.new()
+        // Four white columns and an empty one.
+        let px: Vec<u8> = Vec.filled<u8>(5 * 4 * 4, 255)
+        for y in 0..4u64 { for k in 0..4u64 { px[(y * 5 + 4) * 4 + k] = 0 } }
+        let id = r.add_image(Image { w: 5, h: 4, px })
+        for (open, last) in [(true, 127u8), (false, 255u8)] {
+            let ops: Vec<Op> = [.Picture { image: id, sx: 0.0, sy: 0.0, sw: 4.0, sh: 4.0, to: RRect { x: 0.5, y: 0.0, w: 4.0, h: 4.0 }, smooth: true, alpha: 1.0, mat: kilat.geom.Mat {}, blend: .Over, hard: true, open }]
+            let out: Vec<u8> = []
+            r.render(Scene { ops }, 8, 4, Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, mut out)
+            assert out[0] == 0 && out[1 * 4] == 255 && out[3 * 4] == 255 && out[4 * 4] == last && out[5 * 4] == 0
+        }
+    }
 }

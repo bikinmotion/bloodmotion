@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}#root{position:relative;width:960px;height:720px;overflow:hidden;background:#fff}svg{position:absolute;width:320px;height:90px}text{fill:#111;font:700 24px Inter}path{fill:none;stroke:#ccc}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="960" data-height="720">
+
+</div>
+<script>
+const C='M10 50 C 70 10, 120 90, 170 50 S 270 20, 310 60',L='M10 50 L 310 50',V='M10 20 L 160 70',cells=[
+['none',C,'','','way of words'],['x',C,'x="20"','','way of words'],['x y',C,'x="20" y="50"','','way of words'],['y',L,'y="30"','','way of words'],['dx',L,'dx="15"','','way of words'],['dy',L,'dy="12"','','way of words'],['dy on curve',C,'dy="12"','','way of words'],
+['x and offset',L,'x="20"','startOffset="30"','way of words'],['x percent offset',L,'x="20"','startOffset="25%"','way of words'],['middle',L,'x="20" text-anchor="middle"','startOffset="50%"','way of words'],['end',L,'x="20" text-anchor="end"','startOffset="90%"','way of words'],
+['tspan x',L,'','','way <tspan x="120">of</tspan> words'],['tspan y',L,'','','way <tspan y="20">of</tspan> words'],['tspan x y',L,'','','way <tspan x="120" y="20">of</tspan> words'],['tspan dx',L,'','','way <tspan dx="20">of</tspan> words'],['tspan dy',L,'','','way <tspan dy="-9">of</tspan> words'],['tspan dy curve',C,'','','way <tspan dy="-9">of</tspan> words'],
+['x list',L,'x="0 30 60 90"','','way of words'],['dx list',L,'dx="0 5 5 5 5"','','way of words'],['dy list',L,'dy="0 4 4 4 4"','','way of words'],['rotate',L,'rotate="20"','','way of words'],['before',L,'x="20" y="80"','','way of words','<tspan>so </tspan>'],['after',L,'x="20" y="80"','','way of','',' end'],
+['on tspan path x',V,'x="30"','','way of words'],['letters',C,'x="10" y="90"','',[...'way of words'].map(c=>`<tspan>${c}</tspan>`).join('')],['spaced',C,'letter-spacing="4"','','way of words'],['length',L,'textLength="260"','','way of words'],['x with length',L,'x="20" textLength="260"','','way of words']];
+const r=document.getElementById('root');cells.forEach(([n,d,t,p,s,a,z],i)=>r.insertAdjacentHTML('beforeend',`<svg style="left:${i%3*320}px;top:${Math.floor(i/3)*72}px" data-n="${n}"><path id="p${i}" d="${d}"/><text ${t}>${a||''}<textPath href="#p${i}" ${p}>${s}</textPath>${z||''}</text></svg>`));
+window.__timelines = {};
+</script></body></html>

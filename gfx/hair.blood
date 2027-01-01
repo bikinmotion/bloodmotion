@@ -1,12 +1,16 @@
 /// Lines no wider than a pixel. Skia draws them as hairlines, each a pair of pixels per step, and thins the color instead.
 namespace kilat.gfx
 
-/// The width in pixels of a stroke that is drawn as a hairline.
+/// The width in pixels of a stroke that is drawn as a hairline. Skia measures it in a quick way that makes a turned one wider (`DrawTreatAAStrokeAsHairline`).
 fn thin(width: f32, m: kilat.geom.Mat) -> Option<f32> {
     if !kilat.geom.Mat.affine(m) { return .None }
-    let x = width * hypot(m.a, m.b)
-    let y = width * hypot(m.c, m.d)
+    let x = quick_length(width * m.a, width * m.b)
+    let y = quick_length(width * m.c, width * m.d)
     if x <= 1.0 && y <= 1.0 { .Some((x + y) * 0.5) } else { .None }
+}
+priv fn quick_length(x: f32, y: f32) -> f32 {
+    let (a, b) = (std.f32.abs(x), std.f32.abs(y))
+    if a < b { b + a / 2.0 } else { a + b / 2.0 }
 }
 
 /// The straight steps of a hairline along a path, in pixels.
@@ -18,7 +22,7 @@ fn hair_path(path: kilat.geom.Path, s: Stroke, m: kilat.geom.Mat, mut out: Vec<S
     }
     for c in contours(path) {
         if c.pieces.len() == 0 { continue }
-        if s.dash.len() == 0 { hair_contour(c, m, more, mut out) } else { for d in dashes(c, s.dash, s.dash_offset, 1.0) { hair_contour(d, m, more, mut out) } }
+        if s.dash.len() == 0 { hair_contour(c, m, more, mut out) } else { for d in dashes(c, s.dash, s.dash_offset, pen_scale(m)) { hair_contour(d, m, more, mut out) } }
     }
 }
 fn hair_contour(c: Contour, m: kilat.geom.Mat, more: f32, mut out: Vec<Seg>) {
@@ -59,8 +63,7 @@ fn hair_conic(a: Dot, b: Dot, d: Dot, w: f32, depth: u32, mut out: Vec<Seg>) {
         hair_piece(Piece { verb: kilat.geom.QUAD, a, b, c: d, d }, mut out)
         return
     }
-    let (p, q, half) = cut_conic(a, b, d, w)
-    let m = p.mix(q, 0.5)
+    let (p, m, q, half) = cut_conic(a, b, d, w)
     hair_conic(a, p, m, half, depth - 1, mut out)
     hair_conic(m, q, d, half, depth - 1, mut out)
 }
@@ -144,4 +147,6 @@ test "a level hairline between two rows covers half of each" {
 test "only strokes up to a pixel are hairlines" {
     assert thin(0.5, kilat.geom.Mat.id()) is .Some(w) && w == 0.5
     assert thin(0.75, kilat.geom.Mat.scale(2.0, 2.0)) is .None
+    assert thin(1.0, kilat.geom.Mat.id()) is .Some(v) && v == 1.0
+    assert thin(1.0, kilat.geom.Mat { a: 0.8, b: 0.6, c: -0.6, d: 0.8 }) is .None
 }

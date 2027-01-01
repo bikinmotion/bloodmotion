@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:860px;height:480px;overflow:hidden;background:linear-gradient(115deg,#0b1f3a,#7a3b52 60%,#e8c07a)}i{position:absolute;width:190px;height:130px}
+.dots{background:radial-gradient(rgba(255,255,255,.22) 1.2px,transparent 1.6px) 0 0/14px 14px}
+.grid{background:linear-gradient(rgba(120,200,255,.3) 1px,transparent 1px) 0 0/18px 18px,linear-gradient(90deg,rgba(120,200,255,.3) 1px,transparent 1px) 0 0/18px 18px}
+.weave{background:repeating-linear-gradient(45deg,rgba(255,255,255,.09) 0 2px,rgba(0,0,0,.16) 2px 5px) 0 0/31.3px 27.7px}
+.file{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='8' cy='9' r='5' fill='%23fff' fill-opacity='.35'/%3E%3C/svg%3E")}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="860" data-height="480"></div><script>
+// A picture that repeats goes through floats, from its texels to the page, and is rounded once: on whole pixels, between them, sized, turned, faint and with round corners.
+const root = document.getElementById('root'), how = ['', 'background-position:3.4px 7.7px', 'border-radius:24px;opacity:.7', 'transform:scale(.83)'];
+['dots', 'grid', 'weave', 'file'].forEach((kind, k) => how.forEach((css, i) => {
+  const e = document.createElement('i'); e.className = kind; e.style.cssText = `left:${12 + i * 212}px;top:${10 + k * 116}px;height:100px;${css}`; root.append(e);
+}));
+['dots', 'weave'].forEach((kind, k) => { const e = document.createElement('i'); e.className = kind; e.style.cssText = `left:${120 + k * 420}px;top:190px;transform:rotate(${9 - k * 24}deg)`; root.append(e); });
+window.__timelines = {};
+</script></body></html>

@@ -30,7 +30,7 @@ fn found_in(mut p: kilat.dom.Page) -> str needs { std.sys.Fs, std.sys.Stdio, std
     p.gave = ""
     p.call("__kilat.findings()", "report")
     let out = p.gave.clone()
-    for l in p.log { if l.starts_with("video not readable: ") { out.push("\nfile\t${l[7..]}\tpicture differs\t1\tvideo") } }
+    for l in p.log { if l.starts_with("video not readable: ") { out.push("\nfile\t${l[6..]}\tpicture differs\t1\tvideo") } }
     for w in p.wrong { out.push("\nscript error\t${w.replace("\n", " ").replace("\t", " ")}\tpicture differs\t1\t") }
     out
 }

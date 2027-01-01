@@ -6,6 +6,8 @@ struct Points {
     ys: Vec<f32>
     on: Vec<bool>
     ends: Vec<u64>
+    /// Which of them were moved as a part of a composed glyph.
+    parts: Vec<kilat.geom.Moved> = []
 }
 fn Points.new() -> Points { Points { xs: [], ys: [], on: [], ends: [] } }
 fn Points.shift(mut p: Points, from: u64, x: f32, y: f32) {
@@ -25,11 +27,12 @@ struct Pen {
 /// Scratch for one glyph. `left` is the work a hostile file may still cause.
 struct Work {
     points: Vec<u64>
-    dx: Vec<f32>
-    dy: Vec<f32>
+    dx: Vec<i64>
+    dy: Vec<i64>
     touched: Vec<bool>
-    sum_x: Vec<f32>
-    sum_y: Vec<f32>
+    /// What the axes add to each point, in 1/65536 of a unit.
+    sum_x: Vec<i64>
+    sum_y: Vec<i64>
     left: u64
     /// Every step ends on whole units, as hinting needs it.
     whole: bool = false
@@ -47,30 +50,42 @@ fn Work.spend(mut w: Work, n: u64) -> bool {
     true
 }
 
-/// A glyph's outline in font units with y down and the pen at 0, 0. Appends nothing for a blank glyph.
-pub fn Font.outline(f: Font, mut i: Inst, glyph: u32, mut out: kilat.geom.Path) { f.draw(i.coords, glyph, mut out) }
+/// A glyph's outline in font units with y down and the pen at 0, 0, and how it comes to a size. The path is empty for a blank glyph.
+pub fn Font.outline(f: Font, mut i: Inst, glyph: u32) -> (kilat.geom.Path, kilat.geom.Cut) { f.draw(i.coords, glyph) }
 
-fn Font.draw(f: Font, coords: [i32], glyph: u32, mut out: kilat.geom.Path) {
+fn Font.draw(f: Font, coords: [i32], glyph: u32) -> (kilat.geom.Path, kilat.geom.Cut) {
+    let out = kilat.geom.Path.new()
+    let cut = kilat.geom.Cut { units: f.units.to_i32() }
     if f.t.cff.has() && !f.t.glyf.has() {
         f.cff_outline(glyph.to_u64(), mut out)
-        return
+        return (out, cut)
     }
     let p = Points.new()
     let w = Work.new()
     let pen = f.load(coords, glyph.to_u64(), mut p, mut w, 0)
-    trace(p, pen.left, mut out)
+    cut.varied = coords.len() > 0 && f.t.gvar.has()
+    trace(p, pen.left, mut out, mut cut)
+    (out, cut)
 }
 
-priv fn trace(p: Points, left: f32, mut out: kilat.geom.Path) {
+priv fn trace(p: Points, left: f32, mut out: kilat.geom.Path, mut cut: kilat.geom.Cut) {
+    let parts = p.parts.clone()
+    if left != 0.0 { parts.push(kilat.geom.Moved { from: 0, to: p.xs.len(), x: 0.0 - left, y: 0.0 }) }
     let from: u64 = 0
     for end in p.ends {
-        if end > from { trace_contour(p, from, end, left, mut out) }
+        if end > from {
+            let first = out.pts.len() / 2
+            trace_contour(p, from, end, left, mut out, mut cut)
+            for q in parts { if q.from <= from && end <= q.to { cut.parts.push(kilat.geom.Moved { from: first, to: out.pts.len() / 2, x: q.x, y: q.y }) } }
+        }
         from = end
     }
 }
 
 /// Quadratic runs with their implied on-curve points written out.
-priv fn trace_contour(p: Points, from: u64, end: u64, left: f32, mut out: kilat.geom.Path) {
+priv fn trace_contour(p: Points, from: u64, end: u64, left: f32, mut out: kilat.geom.Path, mut cut: kilat.geom.Cut) {
+    let start = (out.pts.len() / 2).to_u32()
+    let split = false
     let last = end - 1
     let first = from
     let stop = end
@@ -85,6 +100,7 @@ priv fn trace_contour(p: Points, from: u64, end: u64, left: f32, mut out: kilat.
     } else {
         x0 = (x0 + p.xs[last]) / 2.0
         y0 = (y0 + p.ys[last]) / 2.0
+        split = true
     }
     out.move_to(x0 - left, 0.0 - y0)
     let bent = false
@@ -98,12 +114,21 @@ priv fn trace_contour(p: Points, from: u64, end: u64, left: f32, mut out: kilat.
             bent = false
             continue
         }
-        if bent { out.quad_to(cx - left, 0.0 - cy, (cx + x) / 2.0 - left, 0.0 - (cy + y) / 2.0) }
+        if bent {
+            out.quad_to(cx - left, 0.0 - cy, (cx + x) / 2.0 - left, 0.0 - (cy + y) / 2.0)
+            let k = (out.pts.len() / 2).to_u32()
+            cut.between.push((k - 1, k - 2, k))
+        }
         cx = x
         cy = y
         bent = true
     }
     if bent { out.quad_to(cx - left, 0.0 - cy, x0 - left, 0.0 - y0) }
+    if split {
+        let k = (out.pts.len() / 2).to_u32()
+        cut.between.push((start, k - 2, start + 1))
+        cut.between.push((k - 1, k - 2, start + 1))
+    }
     out.close()
 }
 
@@ -135,8 +160,8 @@ fn Font.load(f: Font, coords: [i32], glyph: u64, mut out: Points, mut w: Work, d
     let count = out.xs.len() - base
     f.vary(coords, glyph, mut out, base, ends, mut w)
     for k in 0..std.num.min(count, w.sum_x.len()) {
-        out.xs[base + k] += w.sum_x[k]
-        out.ys[base + k] += w.sum_y[k]
+        out.xs[base + k] += if w.whole { whole_units(w.sum_x[k]) } else { fine_units(w.sum_x[k]) }
+        out.ys[base + k] += if w.whole { whole_units(w.sum_y[k]) } else { fine_units(w.sum_y[k]) }
     }
     w.move_pen(pen, count)
 }
@@ -144,7 +169,8 @@ fn Font.load(f: Font, coords: [i32], glyph: u64, mut out: Points, mut w: Work, d
 /// `count` is how many points come before the phantom ones.
 fn Work.move_pen(w: Work, pen: Pen, count: u64) -> Pen {
     if w.sum_x.len() < count + 2 { return pen }
-    Pen { left: pen.left + w.sum_x[count], right: pen.right + w.sum_x[count + 1] }
+    let (l, r) = (w.sum_x[count], w.sum_x[count + 1])
+    if w.whole { Pen { left: pen.left + whole_units(l), right: pen.right + whole_units(r) } } else { Pen { left: pen.left + all_units(l), right: pen.right + all_units(r) } }
 }
 
 priv const ON: u64 = 1
@@ -270,8 +296,9 @@ fn Font.load_composite(f: Font, coords: [i32], glyph: u64, s: Span, pen: Pen, mu
     let moved = w.move_pen(pen, parts.len())
     for k in 0..std.num.min(parts.len(), w.sum_x.len()) {
         if parts[k].flags & OFFSETS != 0 {
-            spots.xs[k] += w.sum_x[k]
-            spots.ys[k] += w.sum_y[k]
+            // Parts are moved by whole units.
+            spots.xs[k] += whole_units(w.sum_x[k])
+            spots.ys[k] += whole_units(w.sum_y[k])
         }
     }
     let base = out.xs.len()
@@ -308,6 +335,7 @@ priv fn place_part(p: Part, x: f32, y: f32, base: u64, from: u64, whole: bool, m
             return
         }
         out.shift(from, x * kx, y * ky)
+        if x != 0.0 || y != 0.0 { out.parts.push(kilat.geom.Moved { from, to: out.xs.len(), x: x * kx, y: 0.0 - y * ky }) }
         return
     }
     let parent = base + p.first.to_u32().to_u64()
@@ -319,8 +347,10 @@ priv fn place_part(p: Part, x: f32, y: f32, base: u64, from: u64, whole: bool, m
 
 test "a contour with no on-curve point starts between its first and last" {
     let p = Points { xs: [0.0, 10.0, 10.0, 0.0], ys: [0.0, 0.0, 10.0, 10.0], on: [false, false, false, false], ends: [4] }
-    let out = kilat.geom.Path.new()
-    trace(p, 0.0, mut out)
+    let (out, cut) = (kilat.geom.Path.new(), kilat.geom.Cut {})
+    trace(p, 0.0, mut out, mut cut)
     assert out.verbs == [0, 2, 2, 2, 2, 4]
     assert out.pts[0] == 0.0 && out.pts[1] == -5.0
+    // The first and the last point are one, between the last control point and the first.
+    assert cut.between == [(2, 1, 3), (4, 3, 5), (6, 5, 7), (0, 7, 1), (8, 7, 1)]
 }

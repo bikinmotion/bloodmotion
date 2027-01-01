@@ -1,1 +1,1 @@
-Package { name: "kilat.gfx", version: "0.5.0", deps: [Dep { name: "kilat.geom" }] }
+Package { name: "kilat.gfx", version: "0.6.0", deps: [Dep { name: "kilat.geom" }] }

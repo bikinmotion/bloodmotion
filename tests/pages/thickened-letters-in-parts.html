@@ -1,0 +1,5 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Thickened letters that are put together from parts</title><style>
+@font-face{font-family:A;src:url(jetbrains-mono.woff2);font-weight:100 400}@font-face{font-family:B;src:url(ub.ttf);font-weight:400}@font-face{font-family:C;src:url(jakarta.ttf);font-weight:200 400}@font-face{font-family:D;src:url(eb-garamond-italic.woff2);font-weight:400}
+body{margin:0;background:#fff}#r{position:relative;width:900px;height:640px;color:#123;font-weight:700;overflow:hidden}p{position:absolute;margin:0;white-space:nowrap}</style></head><body><div id="r" data-composition-id="main" data-start="0" data-duration="1" data-width="900" data-height="640"></div><script>
+let y = 6; for (const f of 'ABCD') for (const s of [14, 22, 41]) { const p = document.createElement('p'); p.style.cssText = `left:10px;top:${y}px;font:700 ${s}px/1.2 ${f}`; p.textContent = 'ij éèåñ ü;:!?% ŐģŮ ąęŻ «» “” äöÅ'; document.getElementById('r').append(p); y += s * 1.2 + 6; }
+window.__timelines = {};</script></body></html>

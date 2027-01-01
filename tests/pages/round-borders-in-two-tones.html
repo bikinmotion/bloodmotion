@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0}#root{position:relative;width:1000px;height:500px;overflow:hidden;background:#e8e0d0}#root>div{position:absolute;width:70px;height:40px;border-radius:16px}
+</style></head><body><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="1000" data-height="500"></div><script>
+// The sides of a border in two tones are whole bars, cut to the round ring. The tones come from floats that are cut to bytes.
+const root = document.getElementById('root');
+['', 'background:#ffd040', 'background:rgba(255,255,255,.4)', 'border-color:#c03040 #30a060', 'border-width:9px 4px 6px 12px'].forEach((more, y) =>
+  ['8px ridge #3070b0', '8px groove #3070b0', '8px inset #3070b0', '8px outset #3070b0', '9px double #3070b0', '7px ridge rgba(48,112,176,.5)', '3px double #3070b0', '5px inset #111'].forEach((line, x) => {
+    const d = document.createElement('div'); d.style.cssText = `left:${15 + x * 123}px;top:${12 + y * 98}px;border:${line};${more}`; root.append(d);
+  }));
+window.__timelines = {};
+</script></body></html>

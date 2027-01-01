@@ -150,7 +150,7 @@ pub fn Painter.reshape(mut o: Painter, from: u64, box: kilat.gfx.RRect, k: [f32;
                 curved(box, inner, k, mut p)
                 o.ops.push(.Fill { path: p, even_odd: true, mat, paint: paint.clone(), blend: .Over })
             }
-            .ClipBox { rect, mat } => if has_corner(rect) { o.ops.push(.Clip { path: curved_path(box, rect, k), even_odd: false, mat }) } else { o.ops.push(op.clone()) }
+            .ClipBox { rect, mat, .. } => if has_corner(rect) { o.ops.push(.Clip { path: curved_path(box, rect, k), even_odd: false, mat }) } else { o.ops.push(op.clone()) }
             .Picture { to, image, sx, sy, sw, sh, smooth, alpha, mat, blend } => if has_corner(to) {
                 o.ops.push(.Clip { path: curved_path(box, to, k), even_odd: false, mat })
                 o.ops.push(.Picture { to: kilat.gfx.RRect { x: to.x, y: to.y, w: to.w, h: to.h }, image, sx, sy, sw, sh, smooth, alpha, mat, blend })
