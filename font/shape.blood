@@ -94,7 +94,10 @@ fn Font.shape_run(f: Font, mut i: Inst, text: str, from: u64, end: u64, script: 
     r.fuel = 100_000 + (end - from) * 20_000
     f.fill(text, from, end, mut r)
     if i.plans[p].fractions { mark_fractions(mut r) }
-    if script == ARABIC { join_letters(mut r) }
+    if script == ARABIC {
+        f.order_marks(mut r)
+        join_letters(mut r)
+    }
     if back { f.mirror(mut r) }
     for k in i.plans[p].gsub { f.run_lookup(.Sub, i.gdef, k, mut r) }
     f.start_positions(mut i, mut r)
@@ -147,6 +150,48 @@ fn Font.fill(f: Font, text: str, from: u64, end: u64, mut r: Run) {
         }
         if grows && f.join_accent(mut r.items[n - 1], c.c) { continue }
         f.push_char(mut r, c.c, if grows { r.items[n - 1].cluster } else { cluster })
+    }
+}
+
+/// Puts the marks of each Arabic letter into the order that fonts expect, whatever order they were typed in: first the marks
+/// that belong to the letter, such as a hamza, then the shadda, then the vowels. Most texts have the vowel before the shadda,
+/// because Unicode sorts them so, but fonts join the two only in the other order. HarfBuzz does the same, with the numbers of `mark_order`.
+fn Font.order_marks(f: Font, mut r: Run) {
+    let from: u64 = 0
+    while from < r.items.len() {
+        let end = from
+        while end < r.items.len() && mark_order(r.items[end].cp) != 0 { end += 1 }
+        if end == from {
+            from += 1
+            continue
+        }
+        // HarfBuzz leaves longer rows of marks alone too, because sorting them takes ever longer.
+        if end - from > 1 && end - from <= 32 {
+            for k in from + 1..end {
+                let at = k
+                while at > from && mark_order(r.items[at - 1].cp) > mark_order(r.items[at].cp) { at -= 1; r.items.swap(at, at + 1) }
+            }
+            let to = from
+            for order in [220u32, 230u32] {
+                let at = from
+                while at < end && mark_order(r.items[at].cp) != order { at += 1 }
+                while at < end && mark_order(r.items[at].cp) == order && is_modifier(r.items[at].cp) {
+                    for back in 0..at - to { r.items.swap(at - back, at - back - 1) }
+                    at += 1
+                    to += 1
+                }
+            }
+            // A hamza or a madda may have been kept from its letter by a vowel.
+            let at = from
+            while from > 0 && at < end {
+                let first = at == from || mark_order(r.items[at - 1].cp) < mark_order(r.items[at].cp)
+                if first && f.join_accent(mut r.items[from - 1], r.items[at].cp) {
+                    let _ = (try r.items.remove(at)).ok()
+                    end -= 1
+                } else { at += 1 }
+            }
+        }
+        from = std.num.max(end, from + 1)
     }
 }
 
