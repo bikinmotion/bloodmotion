@@ -59,12 +59,14 @@ pub fn from_base64(s: str) -> Vec<u8> {
     out
 }
 
+priv fn is_hex(b: u8) -> bool { is_digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') }
+
 pub fn unescape_url(s: str) -> str {
     if !s.contains("%") { return s.clone() }
     let out: Vec<u8> = []
     let i: u64 = 0
     while i < s.len() {
-        if s.byte(i) == '%' && i + 2 < s.len() + 0 { out.push((hex_digit(s.byte(i + 1)) * 16 + hex_digit(s.byte(i + 2))).to_u8()); i += 3 } else { out.push(s.byte(i)); i += 1 }
+        if s.byte(i) == '%' && i + 2 < s.len() && is_hex(s.byte(i + 1)) && is_hex(s.byte(i + 2)) { out.push((hex_digit(s.byte(i + 1)) * 16 + hex_digit(s.byte(i + 2))).to_u8()); i += 3 } else { out.push(s.byte(i)); i += 1 }
     }
     std.text.from_utf8(out) ?? s.clone()
 }
@@ -78,7 +80,7 @@ priv fn Files.allows(f: Files, at: str) -> bool needs { std.sys.Fs } {
     if f.inside == "" { return true }
     // A path that begins so leads to another computer on Windows, and looking there already tells that one who asks.
     if kilat.media.WINDOWS && kilat.media.tidy(at).starts_with("//") { return false }
-    let .Some(real) = (try resolved(at)).ok() else { return true }
+    let .Some(real) = (try resolved(at)).ok() else { return false }
     lies_in(real, f.inside) || lies_in(real, f.pack) || lies_in(real, f.web)
 }
 priv fn resolved(p: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { kilat.media.tidy(std.sys.Fs.resolve(p)?) }
@@ -98,20 +100,23 @@ priv fn Files.place(f: Files, url: str) -> str needs { std.sys.Fs, kilat.media.P
     // Scripts see the page in a folder of its own, so addresses they build lead back here.
     if name.starts_with("/@page/") { return "${f.base}/${name[7..]}" }
     // The page is the top of its site: `../` cannot lead out of it, as on a server.
-    while name.starts_with("../") && !((try std.sys.Fs.exists("${f.base}/$name")).ok() ?? false) { name = name[3..].clone() }
+    while name.starts_with("../") && !(f.allows("${f.base}/$name") && ((try std.sys.Fs.exists("${f.base}/$name")).ok() ?? false)) { name = name[3..].clone() }
     if kilat.media.rooted(name) { name } else { "${f.base}/$name" }
 }
 
 /// The project's own copy of a script from a CDN: `assets/<name>` next to the page or in a folder above it, for a composition opened on its own.
 pub fn Files.nearby(f: Files, url: str) -> str needs { std.sys.Fs, kilat.media.Pipe } {
     let from: u64 = 0
-    let to = std.text.find(url, "?") ?? url.len()
+    let q = std.text.find(url, "?") ?? url.len()
+    let hash = std.text.find(url, "#") ?? url.len()
+    let to = std.num.min(q, hash)
     for i in 0..to { if url.byte(i) == '/' { from = i + 1 } }
     let name = url[from..to].clone()
     if name == "" || name == "gsap" || name == "gsap.js" || name.starts_with("gsap@") { name = "gsap.min.js" }
     let up: str = "assets/$name"
     for _ in 0..6 {
-        if (try std.sys.Fs.exists("${f.base}/$up")).ok() ?? false { return "${f.base}/$up" }
+        let candidate = "${f.base}/$up"
+        if f.allows(candidate) && ((try std.sys.Fs.exists(candidate)).ok() ?? false) { return candidate }
         up = "../$up"
     }
     "assets/$name"
