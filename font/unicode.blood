@@ -297,6 +297,34 @@ priv fn decompose(cp: u32) -> (u32, u32) {
     (0, 0)
 }
 
+/// Where the marks of Arabic stand among each other: their combining classes, as first << 32 | last << 16 | class. The shadda
+/// (33 in Unicode) goes before the vowels (27 to 32), the way HarfBuzz numbers them.
+priv const ARABIC_MARKS: [u64; 48] = [
+    0x610061700e6, 0x6180618001f, 0x61906190020, 0x61a061a0021, 0x64b064b001c, 0x64c064c001d,
+    0x64d064d001e, 0x64e064e001f, 0x64f064f0020, 0x65006500021, 0x6510651001b, 0x65206520022,
+    0x653065400e6, 0x655065600dc, 0x657065b00e6, 0x65c065c00dc, 0x65d065e00e6, 0x65f065f00dc,
+    0x67006700023, 0x6d606dc00e6, 0x6df06e200e6, 0x6e306e300dc, 0x6e406e400e6, 0x6e706e800e6,
+    0x6ea06ea00dc, 0x6eb06ec00e6, 0x6ed06ed00dc, 0x897089800e6, 0x899089b00dc, 0x89c089f00e6,
+    0x8ca08ce00e6, 0x8cf08d300dc, 0x8d408e100e6, 0x8e308e300dc, 0x8e408e500e6, 0x8e608e600dc,
+    0x8e708e800e6, 0x8e908e900dc, 0x8ea08ec00e6, 0x8ed08ef00dc, 0x8f008f0001c, 0x8f108f1001d,
+    0x8f208f2001e, 0x8f308f500e6, 0x8f608f600dc, 0x8f708f800e6, 0x8f908fa00dc, 0x8fb08ff00e6,
+]
+/// The place of a mark of Arabic among its neighbours, 0 for everything else.
+priv fn mark_order(cp: u32) -> u32 {
+    if cp < 0x610 || cp > 0x8FF { return 0 }
+    for m in ARABIC_MARKS {
+        if cp.to_u64() <= (m >> 16) & 0xFFFF { return if cp.to_u64() >= m >> 32 { (m & 0xFFFF).to_u32() } else { 0 } }
+    }
+    0
+}
+/// Marks that change their letter and so stay next to it, from Unicode's report 53.
+priv fn is_modifier(cp: u32) -> bool {
+    match cp {
+        0x654 | 0x655 | 0x658 | 0x6DC | 0x6E3 | 0x6E7 | 0x6E8 | 0x8CA | 0x8CB | 0x8CD | 0x8CE | 0x8CF | 0x8D3 | 0x8F3 => true
+        _ => false
+    }
+}
+
 /// Characters that show nothing when the font has no use for them.
 priv fn is_ignorable(cp: u32) -> bool {
     if cp < 0xAD { return false }
@@ -330,4 +358,9 @@ test "scripts and marks" {
     assert script_of('a') == tag("latn") && script_of('1') == COMMON && script_of(0xE01) == tag("thai")
     assert script_of(0x4E2D) == tag("hani") && script_of(0x301) == COMMON
     assert is_mark(0x301) && !is_mark(0x2C0) && is_mark(0xFE0F) && !is_mark('a')
+}
+
+test "marks of Arabic have an order" {
+    assert mark_order(0x651) < mark_order(0x64B) && mark_order(0x64E) < mark_order(0x652) && mark_order(0x650) < mark_order(0x655)
+    assert mark_order(0x8F6) == 220 && mark_order(0x8F7) == 230 && mark_order(0x627) == 0 && mark_order(0x6DD) == 0 && mark_order(0x301) == 0
 }

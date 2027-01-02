@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Arabic with all its marks.** A shadda and a vowel on one letter stand above each other as in Chrome. They lay on top of each other where the text had the vowel first, which is the order most texts have.
 ## 0.6.0
 
 - **Canvas patterns** now move with partial matrix transforms, including when a pattern is moved after being assigned to a fill or stroke. Previously it could disappear or stay in its old position.

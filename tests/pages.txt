@@ -257,6 +257,7 @@ logical-and-zoom 0.999999
 looks-of-controls 0.999657
 margins-at-line-ends 0.999902
 margins-through-hollow-blocks 1.000000
+marks-on-arabic-letters 0.999996
 masks-in-a-round-box 0.999997
 masks-on-plain-colors 0.999998
 masks-over-what-lies-behind 0.999074
