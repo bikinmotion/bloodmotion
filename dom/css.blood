@@ -631,10 +631,14 @@ pub fn cond_ok(s: str, w: f32, h: f32, u: Units, all: Vec<Vars>, at: u32) -> boo
         if turned { word = lower(list[i]); i += 1 }
         let raw = list[i - 1].trim()
         let hit = if raw.starts_with("(") {
-            let inner = raw[1..raw.len() - 1].trim()
-            let low = lower(inner)
-            if inner.starts_with("(") || low.starts_with("not ") || low.starts_with("style(") { cond_ok(inner, w, h, u, all, at) } else { feature_ok(low, w, h, u) }
-        } else if word.starts_with("style(") { style_ok(raw[6..raw.len() - 1].trim(), all, at) } else { word == "all" || word == "screen" }
+            if raw.len() < 2 || !raw.ends_with(")") { false } else {
+                let inner = raw[1..raw.len() - 1].trim()
+                let low = lower(inner)
+                if inner.starts_with("(") || low.starts_with("not ") || low.starts_with("style(") { cond_ok(inner, w, h, u, all, at) } else { feature_ok(low, w, h, u) }
+            }
+        } else if word.starts_with("style(") {
+            if raw.len() < 7 || !raw.ends_with(")") { false } else { style_ok(raw[6..raw.len() - 1].trim(), all, at) }
+        } else { word == "all" || word == "screen" }
         if turned { hit = !hit }
         if how == 1 { ok = ok || hit; how = 0 } else { ok = ok && hit }
     }
@@ -1103,4 +1107,16 @@ test "conditions of @supports" {
     assert !supports("(-webkit-touch-callout: none)") && !supports("(-moz-appearance: none)") && !supports("(font: -apple-system-body)")
     assert supports("(line-clamp: 3) or (gap: 1px)") && supports("selector(:has(a))") && !supports("(display)")
     assert !supports("(((-webkit-hyphens: none)) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b))))")
+}
+
+test "malformed media and style conditions do not trap" {
+    let u = Units { vw: 800.0, vh: 600.0, cqw: 800.0, cqh: 600.0 }
+    assert !cond_ok("(", 800.0, 600.0, u, [], NONE)
+    assert !cond_ok("(é", 800.0, 600.0, u, [], NONE)
+    assert !cond_ok("style(", 800.0, 600.0, u, [], NONE)
+    assert !cond_ok("style(é", 800.0, 600.0, u, [], NONE)
+    assert !cond_ok("style(a:1", 800.0, 600.0, u, [], NONE)
+    assert !cond_ok("style(--x)", 800.0, 600.0, u, [], NONE)
+    assert cond_ok("(min-width: 100px)", 800.0, 600.0, u, [], NONE)
+    assert cond_ok("all", 800.0, 600.0, u, [], NONE)
 }

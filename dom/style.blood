@@ -1233,7 +1233,7 @@ pub fn call_own(sh: Sheet, all: Vec<Vars>, at: u32, text: str, depth: u32) -> st
                 let colon = scan(one, 0, ':', ':', ':')
                 if colon >= one.len() { continue }
                 let cond = one[0..colon].trim()
-                let ok = cond == "else" || (if cond.starts_with("style(") { style_ok(cond[6..cond.len() - 1].clone(), all, at) } else if cond.starts_with("media(") { cond_ok(cond[5..].clone(), sh.vw, sh.vh, Units { vw: sh.vw, vh: sh.vh, cqw: sh.vw, cqh: sh.vh }, [], NONE) } else { cond.starts_with("supports(") })
+                let ok = cond == "else" || (if cond.starts_with("style(") { cond.len() >= 7 && cond.ends_with(")") && style_ok(cond[6..cond.len() - 1].clone(), all, at) } else if cond.starts_with("media(") { cond_ok(cond[5..].clone(), sh.vw, sh.vh, Units { vw: sh.vw, vh: sh.vh, cqw: sh.vw, cqh: sh.vh }, [], NONE) } else { cond.starts_with("supports(") })
                 if ok { out.push(call_own(sh, all, at, one[colon + 1..].trim(), depth + 1)); break }
             }
             continue
