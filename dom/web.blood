@@ -234,7 +234,7 @@ test "a page of somebody else reads its own folder and nothing around it" {
         if kilat.media.WINDOWS { kilat.media.output("cd '$top/film' && cmd.exe /c rmdir up && cmd.exe /c rmdir more") }
         std.sys.Fs.remove_tree(top)?
         // Which servers stand in the network around this computer.
-        let said = kilat.media.output("$FETCH\nfor a in localhost x.localhost printer.local 127.0.0.1 127.1 10.0.0.8 172.16.0.1 172.31.9.9 192.168.1.1 169.254.169.254 100.100.1.1 0.0.0.0 ::1 fd12::3 FE80::1 example.com 10.example.com fd.example.com 172.32.0.1 100.128.0.1 8.8.8.8 2606:4700::1111; do near $$a && printf '%s ' $$a; done; :")
-        assert said.trim() == "localhost x.localhost printer.local 127.0.0.1 127.1 10.0.0.8 172.16.0.1 172.31.9.9 192.168.1.1 169.254.169.254 100.100.1.1 0.0.0.0 ::1 fd12::3 FE80::1"
+        let said = kilat.media.output("$FETCH\nfor a in localhost x.localhost printer.local LOCALHOST localhost. foo.LOCALHOST 127.0.0.1 127.1 2130706433 0x7f000001 0177.0.0.1 10.0.0.8 172.16.0.1 172.31.9.9 192.168.1.1 169.254.169.254 100.100.1.1 0.0.0.0 :: ::1 0:0:0:0:0:0:0:1 0:0:0:0:0:ffff:7f00:1 0:0:0:0:0:ffff:127.0.0.1 ::ffff:169.254.169.254 2002:7f00:1:: fd12::3 FE80::1 fe80::1%eth0 example.com 10.example.com fd.example.com 172.32.0.1 100.128.0.1 8.8.8.8 2606:4700::1111 ::ffff:8.8.8.8; do near $$a && printf '%s ' $$a; done; :")
+        assert said.trim() == "localhost x.localhost printer.local LOCALHOST localhost. foo.LOCALHOST 127.0.0.1 127.1 2130706433 0x7f000001 0177.0.0.1 10.0.0.8 172.16.0.1 172.31.9.9 192.168.1.1 169.254.169.254 100.100.1.1 0.0.0.0 :: ::1 0:0:0:0:0:0:0:1 0:0:0:0:0:ffff:7f00:1 0:0:0:0:0:ffff:127.0.0.1 ::ffff:169.254.169.254 2002:7f00:1:: fd12::3 FE80::1 fe80::1%eth0"
     }
 }
