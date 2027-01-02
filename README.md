@@ -13,6 +13,8 @@
 
 <a href="https://bikinmotion.id/motion-engine"><img src="examples/launch-film.webp" width="100%" alt="Seven seconds of the bloodmotion launch film: particles, WebGL glass and a GSAP timeline, all rendered from an HTML page to video without a browser"></a>
 
+<a href="https://www.producthunt.com/products/bloodmotion"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/top-post-badge.svg?post_id=1390441&amp;theme=dark&amp;period=daily"><img src="https://api.producthunt.com/widgets/embed-image/v1/top-post-badge.svg?post_id=1390441&amp;theme=light&amp;period=daily" width="250" height="54" alt="bloodmotion on Product Hunt: #3 Product of the Day, 30 December 2026"></picture></a>
+
 Sponsored by
 
 <a href="https://kenari.id"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/sponsors/kenari-on-canvas.svg"><img src="docs/sponsors/kenari.svg" height="48" alt="kenari"></picture></a>
