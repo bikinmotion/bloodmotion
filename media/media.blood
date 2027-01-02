@@ -166,7 +166,8 @@ pub fn Clip.open(path: str, t: str) -> Option<Clip> {
     let matrix = value(t, "color_space")
     let codec = value(t, "codec_name")
     if matrix == "" || matrix == "unknown" { matrix = if h >= 720 { "bt709" } else { "smpte170m" } }
-    let alpha = value(t, "TAG:alpha_mode") == "1" || pix.starts_with("yuva") || pix.starts_with("rgba") || pix.starts_with("argb") || pix.starts_with("bgra") || pix.starts_with("gbrap")
+    // Matroska writes the tag in capitals when it was set by hand or copied, as in our own WebM files. ffprobe hands on what the file says.
+    let alpha = value(t, "TAG:alpha_mode") == "1" || value(t, "TAG:ALPHA_MODE") == "1" || pix.starts_with("yuva") || pix.starts_with("rgba") || pix.starts_with("argb") || pix.starts_with("bgra") || pix.starts_with("gbrap")
     // The usual kind is taken as it is, without ffmpeg turning it into colors: that costs more than the decoding.
     let usual = (pix == "yuv420p" || pix == "yuvj420p") && !alpha && w % 2 == 0 && h % 2 == 0
     let planes = usual && match matrix { "bt709" => true, "bt470bg" => true, "smpte170m" => true, "fcc" => true, "smpte240m" => true, "bt2020nc" => true, "bt2020c" => true, _ => false }
@@ -240,6 +241,13 @@ priv fn Clip.read_to(mut c: Clip, k: i64) needs { Pipe } {
     }
 }
 
+test "a clip is see-through however its alpha tag is spelled" {
+    let about: str = "codec_name=vp9\nwidth=64\nheight=36\npix_fmt=yuv420p\n"
+    for (tag, want) in [("TAG:alpha_mode=1\n", true), ("TAG:ALPHA_MODE=1\n", true), ("TAG:ALPHA_MODE=0\n", false), ("", false)] {
+        let .Some(c) = Clip.open("a.webm", "$about$tag") else { assert false; return }
+        assert c.alpha == want && c.planes == !want
+    }
+}
 test "times go to ffmpeg without an exponent" {
     assert plain(-0.000033333) == "-0.000033333" && plain(0.0000005) == "0.000000500" && plain(1.5) == "1.500000000"
     assert plain(-0.0) == "0.000000000" && plain(3723.0999999999) == "3723.100000000"
